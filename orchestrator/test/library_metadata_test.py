@@ -10,6 +10,7 @@ from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
 
 from api.zenstream import library_routes
+from app.catalog import Catalog
 from app.database import DatabaseHandler
 from app.library import (
     EPISODE_RE,
@@ -669,6 +670,89 @@ class LibraryMetadataTest(unittest.TestCase):
             self.assertEqual(update["progress_stage_total"], 1)
         finally:
             db.close()
+
+    def test_movie_year_filters_use_same_nfo_fallback_in_both_catalog_paths(self):
+        db, scanner = self._scanner_db()
+        self.addCleanup(db.close)
+        for statement in (
+            "CREATE TABLE catalog_search(entity_id TEXT,library_id TEXT,locale TEXT,title TEXT)",
+            "CREATE TABLE catalog_search_grams(gram TEXT,entity_id TEXT,locale TEXT,library_id TEXT,parent_id TEXT,PRIMARY KEY(gram,entity_id,locale))",
+            "CREATE TABLE catalog_item_projection(entity_id TEXT,locale TEXT,library_id TEXT,parent_id TEXT,entity_type TEXT,payload TEXT,title_sort TEXT,rating_sort REAL,release_sort TEXT,runtime_sort REAL,updated_at TEXT,generation INTEGER DEFAULT 1,PRIMARY KEY(entity_id,locale))",
+            "CREATE TABLE catalog_entity_summary(entity_id TEXT, added_sort_ns INTEGER,last_added_sort_ns INTEGER)",
+        ):
+            db.execute(statement)
+        movies = {
+            "Malformed": "<year>Unknown</year><premiered>2020-03-12</premiered>",
+            "Partial": "<year>202x</year><premiered>2020-03-12</premiered>",
+            "Zero": "<year>0000</year><premiered>2020-03-12</premiered>",
+            "DateOnly": "<premiered>2020-03-12</premiered>",
+            "ValidYear": "<year>2020</year><premiered>2019-03-12</premiered>",
+            "Missing": "",
+            "Older": "<year>2019</year>",
+            "Newer": "<year>2021</year>",
+        }
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            for title, content in movies.items():
+                movie = root / title
+                movie.mkdir()
+                (movie / f"{title}.mkv").write_bytes(b"fixture")
+                (movie / "movie.nfo").write_text(
+                    f"<movie><title>{title}</title>{content}</movie>", encoding="utf8"
+                )
+            self._prepare_incremental_scan(scanner)
+            with (
+                patch.object(scanner, "_resolve_movie_row"),
+                patch.object(MetadataLanguageSettings, "get", return_value=["en"]),
+            ):
+                scanner._scan_movies("library-1", root, "job-1", lambda: False)
+
+        local = {
+            entity: json.loads(payload)
+            for entity, payload in db.execute(
+                "SELECT provider_id,payload FROM metadata_cache WHERE provider='local'"
+            )
+        }
+        self.assertEqual(len(local), len(movies))
+        self.assertEqual(
+            db.execute(
+                "SELECT COUNT(*) FROM catalog_item_projection WHERE locale='en'"
+            ),
+            [(len(movies),)],
+        )
+        catalog = Catalog.__new__(Catalog)
+        catalog.db = db
+        catalog.require_library = MagicMock(
+            return_value={"id": "library-1", "type": "movies"}
+        )
+        catalog.metadata = lambda _user, entity, _language: {"metadata": local[entity]}
+        catalog._state = MagicMock(return_value={})
+        catalog._date_values = MagicMock(return_value={})
+        catalog._projected_page_rows = MagicMock(return_value=None)
+        catalog._seed_hydration_rows = MagicMock()
+        catalog._preload_state_relationships = MagicMock()
+        catalog._preload_projected_states = MagicMock()
+        catalog._preload_projected_metadata = MagicMock()
+        catalog._serialize = lambda _user, row, _metadata, **_kw: {
+            "id": row[0],
+            "name": local[row[0]]["title"],
+        }
+        matching = {"Malformed", "Partial", "Zero", "DateOnly", "ValidYear"}
+        for ready in (False, True):
+            for filters, expected in (
+                ({"year_from": 2020}, matching | {"Newer"}),
+                ({"year_to": 2020}, matching | {"Older"}),
+                ({"year_from": 2020, "year_to": 2020}, matching),
+            ):
+                with (
+                    self.subTest(indexed=ready, filters=filters),
+                    patch.object(catalog, "_read_model_ready", return_value=ready),
+                ):
+                    result = catalog.list_items("user", "library-1", "en", **filters)
+                    self.assertEqual(
+                        {item["name"] for item in result["items"]}, expected
+                    )
+                    self.assertEqual(result["total"], len(expected))
 
     def test_incremental_movie_scan_preserves_ids_and_reconciles_files(self):
         db, scanner = self._scanner_db()

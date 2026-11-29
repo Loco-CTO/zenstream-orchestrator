@@ -25,54 +25,65 @@ jobs:
         with:
           node-version: 22
           package-manager-cache: false
-      - name: Install dashboard dependencies
-        working-directory: frontend
-        run: npm install --no-package-lock --no-audit --no-fund
-      - name: Format dashboard files with Prettier
-        working-directory: frontend
-        run: npm run format
-      - name: Install launcher dependencies
-        working-directory: launcher
-        run: npm ci --ignore-scripts --no-audit --no-fund
-      - name: Format launcher files
-        working-directory: launcher
-        run: npm run lint:fix
-      - name: Apply Ruff lint fixes
+      - name: Set up Ruff
         uses: astral-sh/ruff-action@v3
         with:
           version: "0.16.0"
-          args: check --fix-only
-      - name: Format Python
-        uses: astral-sh/ruff-action@v3
-        with:
-          version: "0.16.0"
-          args: format
-      - name: Update tracked counter
-        id: counter
+          args: "--version"
+      - name: Format and update tracked counter
         shell: bash
         run: |
           set -euo pipefail
-          if [[ "$(git log -1 --format=%s)" =~ ^chore:\ release\ v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
-            count=0
-          else
-            tag=$(git tag --merged HEAD --list 'v[0-9]*' --sort=-version:refname | head -n 1)
-            if [ -n "$tag" ]; then
-              count=$(git rev-list "$tag..HEAD" --count)
-            else
-              count=$(git rev-list HEAD --count)
-            fi
-          fi
-          printf '{\n  "main": %s\n}\n' "$count" > .main-version.json
-          if git diff --quiet; then
-            echo "changed=false" >> "$GITHUB_OUTPUT"
-          else
-            echo "changed=true" >> "$GITHUB_OUTPUT"
-          fi
-      - name: Commit counter
-        if: steps.counter.outputs.changed == 'true'
-        run: |
           git config user.name 'github-actions[bot]'
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
-          git add --update
-          git commit -m "chore: update main version counter"
-          git push origin HEAD:main
+
+          # A user push can advance main while this job is formatting.
+          for attempt in 1 2; do
+            base=$(git rev-parse HEAD)
+            (
+              cd frontend
+              npm install --no-package-lock --no-audit --no-fund
+              npm run format
+            )
+            (
+              cd launcher
+              npm ci --ignore-scripts --no-audit --no-fund
+              npm run lint:fix
+            )
+            ruff check --fix-only
+            ruff format
+            if [[ "$(git log -1 --format=%s)" =~ ^chore:\ release\ v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+              count=0
+            else
+              tag=$(git tag --merged HEAD --list 'v[0-9]*' --sort=-version:refname | head -n 1)
+              if [ -n "$tag" ]; then
+                count=$(git rev-list "$tag..HEAD" --count)
+              else
+                count=$(git rev-list HEAD --count)
+              fi
+            fi
+            printf '{\n  "main": %s\n}\n' "$count" > .main-version.json
+            if git diff --quiet; then
+              exit 0
+            fi
+
+            git add --update
+            git commit -m 'chore: update main version counter'
+            if push_output=$(git push --porcelain origin HEAD:main 2>&1); then
+              printf '%s\n' "$push_output"
+              exit 0
+            fi
+            printf '%s\n' "$push_output" >&2
+            if [[ "$attempt" != 1 ]] ||
+              ! grep -Eq '\[rejected\].*\((fetch first|non-fast-forward)\)' <<<"$push_output"; then
+              exit 1
+            fi
+
+            git fetch --tags origin refs/heads/main
+            current=$(git rev-parse FETCH_HEAD)
+            if [[ "$current" == "$base" ]] || ! git merge-base --is-ancestor "$base" "$current"; then
+              exit 1
+            fi
+            # This checkout is disposable; repeat formatting against the new tip.
+            git reset --hard "$current"
+          done

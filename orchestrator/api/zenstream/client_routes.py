@@ -11,6 +11,7 @@ from collections import defaultdict, deque
 from pathlib import Path
 from typing import Annotated
 
+from app import deezer_artwork, licensed_artwork, utaite_artwork
 from app.artwork_variants import (
     ArtworkVariantSource,
     cache_for,
@@ -1749,6 +1750,12 @@ async def item_image(
     requested_version = request.query_params.get("v")
     requested_width = _requested_variant_width(request)
     account = await _require_image_access(request)
+    provider_version = (
+        requested_version
+        if requested_version
+        and licensed_artwork.VERSION_PATTERN.fullmatch(requested_version)
+        else None
+    )
 
     def resolve_cached_image() -> ArtworkVariantSource | None:
         row = catalog.require_entity(account["id"], entity_id)
@@ -1786,15 +1793,21 @@ async def item_image(
             )
             if projected:
                 selected_path, selected_version = projected[0]
-                if requested_version and requested_version != selected_version:
-                    # Versioned URLs are immutable.  Never substitute a
-                    # different fallback file under a stale client URL.
+                path = Path(selected_path) if selected_path else None
+                if (
+                    requested_version
+                    and requested_version != selected_version
+                    and (
+                        provider_version is None
+                        or (path is not None and path.is_file())
+                    )
+                ):
+                    # Never serve different bytes on a stale client URL.
                     raise HTTPException(404, "Image version is no longer available.")
-                if selected_path and Path(selected_path).is_file():
-                    path = Path(selected_path)
+                if path is not None and path.is_file():
                     version = source_version(path, selected_version)
                     return ArtworkVariantSource(path, version)
-                if requested_version:
+                if requested_version and provider_version is None:
                     raise HTTPException(404, "Image version is no longer available.")
                 return None
         # Legacy/cache-only fallback is used only when no canonical selection
@@ -1819,7 +1832,7 @@ async def item_image(
                     raise HTTPException(404, "Image version is no longer available.")
                 path = Path(rows[0][0])
                 return ArtworkVariantSource(path, source_version(path))
-        if requested_version:
+        if requested_version and provider_version is None:
             raise HTTPException(404, "Image version is no longer available.")
         return None
 
@@ -1828,6 +1841,36 @@ async def item_image(
         return await _artwork_file_response(
             cached_image, requested_width, requested_version
         )
+    if image_type == "Primary" and (requested_version is None or provider_version):
+        references = await run_control(
+            catalog.artist_artwork_references, account["id"], entity_id
+        )
+        providers = {
+            utaite_artwork.NAME: utaite_artwork.lookup,
+            deezer_artwork.NAME: deezer_artwork.lookup,
+        }
+        for provider, remote_id in references:
+            result = await asyncio.to_thread(
+                providers[provider].get, remote_id, catalog.db, version=provider_version
+            )
+            if result is None:
+                continue
+            data, media_type, version = result
+            return Response(
+                data,
+                media_type=media_type,
+                headers={
+                    "Cache-Control": (
+                        "private, max-age=31536000, immutable"
+                        if provider_version
+                        else "private, max-age=300"
+                    ),
+                    "ETag": f'"{version}"',
+                    "X-Content-Type-Options": "nosniff",
+                },
+            )
+    if requested_version is not None:
+        raise HTTPException(404, "Image version is no longer available.")
     return Response(
         status_code=202,
         headers={"Retry-After": "2", "X-ZenStream-Image-State": "pending"},

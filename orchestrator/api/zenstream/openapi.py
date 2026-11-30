@@ -1262,6 +1262,11 @@ class MetadataLanguageSettingsResponse(DocsModel):
     preferNoLanguageForBackdrop: bool | None = Field(default=None, examples=[False])
 
 
+class ArtistArtworkSettings(DocsModel):
+    deezer: bool = Field(examples=[False])
+    utaitedb: bool = Field(examples=[False])
+
+
 class MetadataRefreshSettings(DocsModel):
     checks: dict[str, bool] = Field(default_factory=dict)
     providerDocumentAgeDays: int | None = Field(default=None, examples=[30])
@@ -1687,6 +1692,7 @@ DOC_MODELS: tuple[type[BaseModel], ...] = (
     BazarrDownloadResponse,
     MetadataProviderSettings,
     MetadataLanguageSettingsResponse,
+    ArtistArtworkSettings,
     MetadataRefreshSettings,
     MetadataRefreshRequest,
     ProviderCredentialRequest,
@@ -2324,6 +2330,8 @@ _SUMMARY_OVERRIDES = {
     ("GET", "/api/admin/metadata/providers"): "Get metadata provider status",
     ("GET", "/api/admin/metadata/languages"): "Get metadata language settings",
     ("PUT", "/api/admin/metadata/languages"): "Update metadata language settings",
+    ("GET", "/api/admin/metadata/artist-artwork"): "Get artist artwork settings",
+    ("PUT", "/api/admin/metadata/artist-artwork"): "Update artist artwork settings",
     ("GET", "/api/admin/metadata/refresh/settings"): "Get metadata refresh settings",
     ("PUT", "/api/admin/metadata/refresh/settings"): "Update metadata refresh settings",
     ("POST", "/api/admin/metadata/refresh"): "Queue metadata refresh",
@@ -2656,6 +2664,7 @@ _REQUEST_MODELS: dict[tuple[str, str], type[BaseModel]] = {
     ("PUT", "/api/admin/calendar/settings"): CalendarSettingsUpdate,
     ("PATCH", "/api/notifications/{notification_id}"): NotificationPatchRequest,
     ("PUT", "/api/admin/metadata/languages"): MetadataLanguageSettingsResponse,
+    ("PUT", "/api/admin/metadata/artist-artwork"): ArtistArtworkSettings,
     ("PUT", "/api/admin/metadata/refresh/settings"): MetadataRefreshSettings,
     ("POST", "/api/admin/metadata/refresh"): MetadataRefreshRequest,
     ("PUT", "/api/admin/metadata/providers/{provider}"): ProviderCredentialRequest,
@@ -2884,6 +2893,8 @@ _RESPONSE_MODELS: dict[tuple[str, str], type[BaseModel]] = {
     ("GET", "/api/admin/metadata/providers"): MetadataProviderSettings,
     ("GET", "/api/admin/metadata/languages"): MetadataLanguageSettingsResponse,
     ("PUT", "/api/admin/metadata/languages"): MetadataLanguageSettingsResponse,
+    ("GET", "/api/admin/metadata/artist-artwork"): ArtistArtworkSettings,
+    ("PUT", "/api/admin/metadata/artist-artwork"): ArtistArtworkSettings,
     ("GET", "/api/admin/metadata/refresh/settings"): MetadataRefreshSettings,
     ("PUT", "/api/admin/metadata/refresh/settings"): MetadataRefreshSettings,
     ("POST", "/api/admin/metadata/refresh"): RefreshQueueResponse,
@@ -3667,13 +3678,18 @@ def _response_for(path: str, method: str) -> dict[str, Any]:
         or "/people/" in path
         or (path.endswith("/avatar") and method == "GET")
     ):
-        media_types = (
-            ("image/webp", "image/gif") if path.endswith("/avatar") else ("image/webp",)
-        )
+        item_artwork = path == "/api/catalog/items/{entity_id}/images/{image_type}"
+        media_types = ("image/webp",)
+        if path.endswith("/avatar"):
+            media_types += ("image/gif",)
+        elif item_artwork:
+            media_types += ("image/jpeg", "image/png")
         result = {
             "200": _binary_response(
                 media_types,
-                "Private image content.",
+                "Private image content. Optional artist artwork may return unmodified original bytes."
+                if item_artwork
+                else "Private image content.",
                 {
                     "Cache-Control": {
                         "description": "Private cache policy for the selected image.",

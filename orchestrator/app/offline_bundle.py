@@ -5,6 +5,7 @@ from urllib.parse import parse_qsl, quote, urlencode, urlsplit
 
 from app.account_sync import field_revision
 from app.ffmpeg_supervisor import FFmpegCancelled, FFmpegError, run_ffmpeg
+from app.licensed_artwork import ARTIST_PROVIDERS, VERSION_PATTERN
 from app.offline_selections import OfflineSelections
 from app.playback import ffmpeg_path
 from fastapi import HTTPException
@@ -314,6 +315,12 @@ def artwork_descriptors(items, language):
             if kind not in {"Primary", "Backdrop"} or not isinstance(image, dict):
                 continue
             url = urlsplit(str(image.get("url") or ""))
+            if image.get("provider") in ARTIST_PROVIDERS or any(
+                key == "v" and VERSION_PATTERN.fullmatch(value)
+                for key, value in parse_qsl(url.query)
+            ):
+                continue
+                continue
             path = (
                 url.path
                 if not url.netloc and url.path.startswith("/api/catalog/items/")

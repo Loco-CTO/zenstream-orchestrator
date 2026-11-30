@@ -17,6 +17,7 @@ from app.logging_config import get_logger
 from app.metadata_domain import choose_artwork
 from app.metadata_services import MetadataIngestService, MetadataReadService
 from app.models.admin import ADMIN_SESSION_COOKIE, Admin
+from app.models.artist_artwork import ArtistArtworkSettings
 from app.models.metadata import (
     IMAGE_LANGUAGE_SCHEMA,
     MetadataCredentials,
@@ -734,6 +735,22 @@ async def update_metadata_languages(
         raise HTTPException(400, str(error)) from error
     run = await run_control(scheduler.enqueue_metadata_refresh, {"refreshAll": True})
     return {**saved, "backfill": run}
+
+
+@router.get("/metadata/artist-artwork")
+async def metadata_artist_artwork():
+    require_admin()
+    return await run_control(ArtistArtworkSettings().get)
+
+
+@router.put("/metadata/artist-artwork")
+async def update_metadata_artist_artwork(request: Request):
+    require_admin()
+    try:
+        values = await request.json()
+        return await run_control(ArtistArtworkSettings().update, values)
+    except (TypeError, ValueError) as error:
+        raise HTTPException(400, str(error)) from error
 
 
 def _get_metadata_refresh_settings_sync() -> dict:

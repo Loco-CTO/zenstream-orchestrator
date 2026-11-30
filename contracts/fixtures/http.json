@@ -7654,7 +7654,7 @@
       },
       "response": {
         "body": "fixture-binary-payload",
-        "contentType": "image/webp",
+        "contentType": "image/jpeg",
         "status": 200
       }
     },

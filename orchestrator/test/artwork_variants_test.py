@@ -189,7 +189,9 @@ class ArtworkVariantCacheTest(unittest.TestCase):
             ):
                 _, small, generate_small = executor.submissions[0]
                 small.set_result(generate_small())
-                executor.submissions[1][1].set_exception(TimeoutError("encoder stalled"))
+                executor.submissions[1][1].set_exception(
+                    TimeoutError("encoder stalled")
+                )
                 self.assertEqual(prewarmer.status()["state"], "degraded")
 
                 sweep()

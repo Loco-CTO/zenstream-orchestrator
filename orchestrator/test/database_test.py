@@ -2,6 +2,7 @@ import tempfile
 import threading
 import time
 import unittest
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from pathlib import Path
 from unittest.mock import patch
 
@@ -10,38 +11,41 @@ from sqlalchemy.exc import TimeoutError as SQLAlchemyTimeoutError
 
 
 class DatabaseHandlerTest(unittest.TestCase):
-    def test_file_reads_use_a_connection_per_thread(self):
+    def test_concurrent_file_reads_use_distinct_connections(self):
         with tempfile.TemporaryDirectory() as directory:
             database = DatabaseHandler(
                 "sqlite", {}, str(Path(directory) / "orchestrator.db")
             )
-            database.execute("CREATE TABLE values_table(value INTEGER)")
-            database.execute("INSERT INTO values_table VALUES(1)")
-            connections = []
-            lock = threading.Lock()
-            barrier = threading.Barrier(2)
+            try:
+                database.execute("CREATE TABLE values_table(value INTEGER)")
+                database.execute("INSERT INTO values_table VALUES(1)")
+                both_checked_out = threading.Barrier(2, timeout=5)
 
-            def read_value():
-                barrier.wait()
-                with database.read_session(label="test:per_thread"):
-                    self.assertEqual(
-                        database.read_execute("SELECT value FROM values_table"),
-                        [(1,)],
-                    )
-                    with lock:
-                        connections.append(id(database.read_local.connection))
+                def read_value():
+                    with database.read_session(label="test:per_thread"):
+                        connection = database.read_local.connection.connection
+                        # Sequential leases may legitimately reuse one pooled
+                        # connection. Keep both leases open until both check out.
+                        both_checked_out.wait()
+                        self.assertEqual(
+                            database.read_execute("SELECT value FROM values_table"),
+                            [(1,)],
+                        )
+                        return connection.driver_connection
 
-            first = threading.Thread(target=read_value)
-            second = threading.Thread(target=read_value)
-            first.start()
-            second.start()
-            first.join()
-            second.join()
-            database.close()
-
-        self.assertEqual(len(set(connections)), 2)
-        self.assertIsNone(getattr(database.read_local, "connection", None))
-        self.assertEqual(database.metrics()["reader_active"], 0)
+                with ThreadPoolExecutor(max_workers=2) as pool:
+                    jobs = [pool.submit(read_value) for _ in range(2)]
+                    try:
+                        first, second = (
+                            job.result() for job in as_completed(jobs, timeout=10)
+                        )
+                    finally:
+                        both_checked_out.abort()
+                    self.assertIsNot(first, second)
+                self.assertIsNone(getattr(database.read_local, "connection", None))
+                self.assertEqual(database.metrics()["reader_active"], 0)
+            finally:
+                database.close()
 
     def test_reader_leases_release_on_success_and_exception(self):
         with tempfile.TemporaryDirectory() as directory:

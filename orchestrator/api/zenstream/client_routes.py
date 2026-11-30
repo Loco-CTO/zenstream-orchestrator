@@ -1842,7 +1842,9 @@ async def item_image(
             "X-Content-Type-Options": "nosniff",
         }
         if artist_id and (
-            result := await asyncio.to_thread(deezer_artwork.lookup.get, artist_id)
+            result := await asyncio.to_thread(
+                deezer_artwork.lookup.get, artist_id, db_file=catalog.db.db_file
+            )
         ):
             data, content_type = result
             return Response(data, media_type=content_type, headers=headers)

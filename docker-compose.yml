@@ -16,6 +16,7 @@ services:
       ZENSTREAM_PUBLIC_WEB_URL: "${ZENSTREAM_PUBLIC_WEB_URL:-}"
       ZENSTREAM_NETEASE_LYRICS: "${ZENSTREAM_NETEASE_LYRICS-1}"
       ZENSTREAM_DEEZER_ARTWORK_AUTHORIZED: "${ZENSTREAM_DEEZER_ARTWORK_AUTHORIZED:-0}"
+      ZENSTREAM_DEEZER_ARTWORK_STORAGE_AUTHORIZED: "${ZENSTREAM_DEEZER_ARTWORK_STORAGE_AUTHORIZED:-0}"
       CORS_ORIGINS: "${CORS_ORIGINS:-http://localhost:3000,http://localhost:8000}"
       # The host METADATA_PATH is mounted here; application paths must use the
       # writable in-container destination rather than the host source path.

@@ -7,9 +7,11 @@ import os
 import re
 import threading
 import time
+from pathlib import Path
 from urllib.parse import urlsplit
 
 import httpx
+from app import licensed_artwork
 
 API_HOST = "api.deezer.com"
 CDN_HOSTS = frozenset(
@@ -24,12 +26,18 @@ _PROFILE = re.compile(
 _RELATIONS = frozenset({"free streaming", "streaming", "other databases"})
 _TIMEOUT = 3.0
 _JSON_LIMIT = 64 * 1024
-_IMAGE_LIMIT = 2 * 1024 * 1024
 
 
 def authorized() -> bool:
     """Require operator confirmation that permission covers the actual use."""
     return os.getenv("ZENSTREAM_DEEZER_ARTWORK_AUTHORIZED", "").strip() == "1"
+
+
+def storage_allowed() -> bool:
+    return (
+        authorized()
+        and os.getenv("ZENSTREAM_DEEZER_ARTWORK_STORAGE_AUTHORIZED", "").strip() == "1"
+    )
 
 
 def valid_id(value: object) -> bool:
@@ -81,45 +89,36 @@ def _artist_image_url(value: object) -> str | None:
     return None
 
 
-def _accepted_image(content_type: str, body: bytes) -> bool:
-    # Only known raster formats. Do not parse or serve SVG or remote HTML.
-    if content_type == "image/jpeg":
-        return (
-            len(body) > 16
-            and body.startswith(b"\xff\xd8\xff")
-            and body.endswith(b"\xff\xd9")
-        )
-    if content_type == "image/png":
-        return body.startswith(b"\x89PNG\r\n\x1a\n") and body.endswith(
-            b"\x00\x00\x00\x00IEND\xaeB\x60\x82"
-        )
-    if content_type == "image/webp":
-        return (
-            len(body) >= 20
-            and body.startswith(b"RIFF")
-            and body[8:12] == b"WEBP"
-            and int.from_bytes(body[4:8], "little") + 8 == len(body)
-        )
-    return False
-
-
 class DeezerArtwork:
-    """Fetch at most one explicitly linked image in-flight; don't retain bytes."""
+    """Fetch at most one explicitly linked image in-flight."""
 
     def __init__(self, transport: httpx.BaseTransport | None = None):
         self._transport = transport
         self._lock = threading.Lock()
         self._retry_at = 0.0
 
-    def get(self, artist_id: int) -> tuple[bytes, str] | None:
+    def get(
+        self, artist_id: int, *, db_file: str | Path | None = None
+    ) -> tuple[bytes, str] | None:
         if not authorized() or not valid_id(artist_id):
             return None
+        target = (
+            licensed_artwork.cache_path(db_file, SOURCE_QUERY, str(artist_id))
+            if storage_allowed()
+            else None
+        )
+        if cached := licensed_artwork.read_image(target):
+            return cached
         if not self._lock.acquire(blocking=False):
             return None
         try:
+            if cached := licensed_artwork.read_image(target):
+                return cached
             if time.monotonic() < self._retry_at:
                 return None
-            with httpx.Client(timeout=_TIMEOUT, transport=self._transport) as client:
+            with httpx.Client(
+                timeout=_TIMEOUT, transport=self._transport, trust_env=False
+            ) as client:
                 document = self._get(
                     client,
                     f"https://{API_HOST}/artist/{artist_id}",
@@ -141,9 +140,16 @@ class DeezerArtwork:
                 # Even vendor cookies from the first response don't travel to the image host.
                 client.cookies.clear()
                 image = self._get(
-                    client, picture, _IMAGE_LIMIT, "image/jpeg, image/png, image/webp"
+                    client,
+                    picture,
+                    licensed_artwork.IMAGE_LIMIT,
+                    licensed_artwork.IMAGE_ACCEPT,
                 )
-                return image if image and _accepted_image(image[1], image[0]) else None
+                if not image or not licensed_artwork.accepted_image(image[1], image[0]):
+                    return None
+                if target is not None and storage_allowed():
+                    licensed_artwork.write_image(target, image)
+                return image
         except (httpx.HTTPError, ValueError, RecursionError):
             return None
         finally:
@@ -155,7 +161,10 @@ class DeezerArtwork:
         deadline = time.monotonic() + _TIMEOUT
         # Don't pass through request credentials, Referer, cookies or Range headers.
         with client.stream(
-            "GET", url, headers={"Accept": accept}, follow_redirects=False
+            "GET",
+            url,
+            headers={"Accept": accept, "Accept-Encoding": "identity"},
+            follow_redirects=False,
         ) as response:
             if response.status_code == 429:
                 try:
@@ -163,7 +172,10 @@ class DeezerArtwork:
                 except ValueError:
                     delay = 60
                 self._retry_at = time.monotonic() + max(60, delay)
-            if response.status_code != 200:
+            if (
+                response.status_code != 200
+                or response.headers.get("content-encoding", "identity") != "identity"
+            ):
                 return None
             content_type = (
                 response.headers.get("content-type", "")

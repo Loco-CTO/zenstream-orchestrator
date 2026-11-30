@@ -21,6 +21,7 @@ from fastapi import FastAPI, HTTPException
 from fastapi.testclient import TestClient
 
 _ENV = "ZENSTREAM_DEEZER_ARTWORK_AUTHORIZED"
+_STORAGE_ENV = "ZENSTREAM_DEEZER_ARTWORK_STORAGE_AUTHORIZED"
 _MBID = "425ea6b5-766d-4fe6-baf5-fd14cda7bceb"
 _OTHER_MBID = "aea6ccea-deb0-44bb-886e-d91aa4c358bf"
 _PROFILE = "https://www.deezer.com/en/artist/42"
@@ -245,7 +246,7 @@ class DeezerArtistRoutesTest(unittest.TestCase):
             route = "/api/catalog/music/artists/local-artist?language=en"
             artwork = "/api/catalog/items/local-artist/images/Primary?language=en"
             with (
-                patch.dict(os.environ, {_ENV: "1"}),
+                patch.dict(os.environ, {_ENV: "1", _STORAGE_ENV: "0"}),
                 patch.object(
                     deezer_artwork,
                     "lookup",
@@ -338,6 +339,40 @@ class DeezerArtistRoutesTest(unittest.TestCase):
                         .json()["artist"]["metadata"]
                         .get("images", {}),
                     )
+                recorded = path / "metadata-cache" / "images" / "deezer"
+                self.assertFalse(recorded.exists())
+                with patch.dict(os.environ, {_STORAGE_ENV: "1"}):
+                    written = client.get(source_url, headers=approved)
+                    self.assertEqual(written.content, _PNG)
+                    files = list(recorded.iterdir())
+                    self.assertEqual(len(files), 1)
+                    self.assertEqual(files[0].read_bytes(), _PNG)
+                    self.assertEqual(files[0].suffix, ".png")
+                    self.assertEqual(len(calls), 4)
+                    # Ignore width and return original bytes without another lookup, even after restart.
+                    with patch.object(
+                        deezer_artwork,
+                        "lookup",
+                        deezer_artwork.DeezerArtwork(httpx.MockTransport(upstream)),
+                    ):
+                        reused = client.get(source_url + "&w=160", headers=approved)
+                        self.assertEqual(reused.content, _PNG)
+                        self.assertEqual(reused.headers["Content-Type"], "image/png")
+                        self.assertEqual(
+                            reused.headers["Cache-Control"], "private, no-store"
+                        )
+                        self.assertEqual(len(calls), 4)
+                        self.assertEqual(list(recorded.iterdir()), files)
+                    with patch.dict(os.environ, {_ENV: "0"}):
+                        self.assertEqual(
+                            client.get(source_url, headers=approved).status_code, 404
+                        )
+                        self.assertEqual(len(calls), 4)
+                # Storage disabled: don't read the previously cached bytes.
+                self.assertEqual(client.get(source_url, headers=approved).content, _PNG)
+                self.assertEqual(len(calls), 6)
+                self.assertEqual(list(recorded.iterdir()), files)
+
                 cache.put(
                     "musicbrainz",
                     "artist",
@@ -358,7 +393,7 @@ class DeezerArtistRoutesTest(unittest.TestCase):
                 self.assertEqual(
                     client.get(source_url, headers=approved).status_code, 404
                 )
-                self.assertEqual(len(calls), 2)
+                self.assertEqual(len(calls), 6)
 
                 # Prior artwork already in the canonical image selection wins.
                 cache.put(
@@ -382,4 +417,4 @@ class DeezerArtistRoutesTest(unittest.TestCase):
                     response = client.get(source_url, headers=approved)
                     self.assertEqual(response.status_code, 200)
                     self.assertEqual(response.content, local.read_bytes())
-                self.assertEqual(len(calls), 2)
+                self.assertEqual(len(calls), 6)

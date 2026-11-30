@@ -3,8 +3,10 @@ import hashlib
 import os
 import tempfile
 import unittest
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import ExitStack
 from pathlib import Path
+from threading import Barrier
 from unittest.mock import patch
 
 import httpx
@@ -184,7 +186,7 @@ class ProviderArtistArtworkTest(unittest.TestCase):
         return response
 
     def _save(self, **settings):
-        result = self.client.put(
+        result = self.client.patch(
             _SETTINGS, json={**_OFF, **settings}, headers={"Origin": _ORIGIN}
         )
         self.assertEqual(result.status_code, 200, result.text)
@@ -222,23 +224,32 @@ class ProviderArtistArtworkTest(unittest.TestCase):
             )
             self.assertEqual(self.calls, [])
         for values in (
-            {"deezer": True},
-            {**_OFF, "deezer": 1},
+            {},
+            [],
+            {"deezer": 1},
+            {"deezer": "true"},
+            {"utaitedb": None},
             {**_OFF, "extra": True},
         ):
             self.assertEqual(
-                self.client.put(
+                self.client.patch(
                     _SETTINGS, json=values, headers={"Origin": _ORIGIN}
                 ).status_code,
                 400,
             )
         self.assertEqual(
-            self.client.put(
+            self.client.patch(
                 _SETTINGS,
                 json={"deezer": True, "utaitedb": True},
                 headers={"Origin": "https://elsewhere.invalid"},
             ).status_code,
             403,
+        )
+        self.assertEqual(
+            self.client.put(
+                _SETTINGS, json={**_OFF, "deezer": True}, headers={"Origin": _ORIGIN}
+            ).status_code,
+            405,
         )
         self.assertEqual(self.client.get(_SETTINGS).json(), _OFF)
         self.client.cookies.clear()
@@ -249,7 +260,7 @@ class ProviderArtistArtworkTest(unittest.TestCase):
             401,
         )
         self.assertEqual(
-            self.client.put(
+            self.client.patch(
                 _SETTINGS,
                 json={**_OFF, "deezer": True},
                 headers={"Origin": _ORIGIN, **self.approved},
@@ -257,6 +268,57 @@ class ProviderArtistArtworkTest(unittest.TestCase):
             401,
         )
         self.assertEqual(ArtistArtworkSettings(self.db).get(), _OFF)
+
+    def test_partial_saves_preserve_other_switch_and_return_full_state(self):
+        headers = {"Origin": _ORIGIN}
+        for first, second in (
+            ({"deezer": False}, {"utaitedb": True}),
+            ({"utaitedb": True}, {"deezer": False}),
+        ):
+            with self.subTest(first=first):
+                initial = self._save(deezer=True)
+                first_response = self.client.patch(
+                    _SETTINGS, json=first, headers=headers
+                )
+                self.assertEqual(first_response.status_code, 200)
+                self.assertEqual(first_response.json(), {**initial, **first})
+                second_response = self.client.patch(
+                    _SETTINGS, json=second, headers=headers
+                )
+                self.assertEqual(second_response.status_code, 200)
+                self.assertEqual(
+                    second_response.json(), {"deezer": False, "utaitedb": True}
+                )
+                self.assertEqual(
+                    self.client.get(_SETTINGS).json(), second_response.json()
+                )
+                # A deliberately edited same switch still follows the latest explicit save.
+                explicit = self.client.patch(
+                    _SETTINGS, json={"deezer": True}, headers=headers
+                )
+                self.assertEqual(explicit.json(), {"deezer": True, "utaitedb": True})
+
+    def test_partial_saves_are_atomic_across_sqlite_connections(self):
+        other = DatabaseHandler("sqlite", {}, str(self.dbpath))
+        self.addCleanup(other.close)
+        settings = ArtistArtworkSettings(self.db)
+        other_settings = ArtistArtworkSettings(other)
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            for _ in range(6):
+                settings.update({"deezer": True, "utaitedb": False})
+                barrier = Barrier(2, timeout=5)
+
+                def update(writer, changes, barrier=barrier):
+                    barrier.wait()
+                    return writer.update(changes)
+
+                disable = pool.submit(update, settings, {"deezer": False})
+                enable = pool.submit(update, other_settings, {"utaitedb": True})
+                results = [disable.result(timeout=5), enable.result(timeout=5)]
+                expected = {"deezer": False, "utaitedb": True}
+                self.assertIn(expected, results)
+                self.assertEqual(settings.get(), expected)
+                self.assertEqual(other_settings.get(), expected)
 
     def test_both_providers_persist_and_serve_marker_free_versioned_images(self):
         for provider, artist_id in (("deezer", 42), ("utaitedb", 52)):

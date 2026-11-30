@@ -743,7 +743,7 @@ async def metadata_artist_artwork():
     return await run_control(ArtistArtworkSettings().get)
 
 
-@router.put("/metadata/artist-artwork")
+@router.patch("/metadata/artist-artwork")
 async def update_metadata_artist_artwork(request: Request):
     require_admin()
     try:

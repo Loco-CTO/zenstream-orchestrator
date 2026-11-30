@@ -23,6 +23,7 @@ from fastapi import FastAPI
 from fastapi.openapi.utils import get_openapi
 from fastapi.routing import APIRoute
 from pydantic import BaseModel, ConfigDict, Field
+from pydantic.json_schema import SkipJsonSchema
 
 SCHEMA_REF = "#/components/schemas/{model}"
 
@@ -1267,6 +1268,14 @@ class ArtistArtworkSettings(DocsModel):
     utaitedb: bool = Field(examples=[False])
 
 
+class ArtistArtworkSettingsPatch(DocsModel):
+    """Only explicitly edited provider switches; omitted values stay unchanged."""
+
+    model_config = ConfigDict(extra="forbid", json_schema_extra={"minProperties": 1})
+    deezer: bool | SkipJsonSchema[None] = Field(default_factory=lambda: None)
+    utaitedb: bool | SkipJsonSchema[None] = Field(default_factory=lambda: None)
+
+
 class MetadataRefreshSettings(DocsModel):
     checks: dict[str, bool] = Field(default_factory=dict)
     providerDocumentAgeDays: int | None = Field(default=None, examples=[30])
@@ -1693,6 +1702,7 @@ DOC_MODELS: tuple[type[BaseModel], ...] = (
     MetadataProviderSettings,
     MetadataLanguageSettingsResponse,
     ArtistArtworkSettings,
+    ArtistArtworkSettingsPatch,
     MetadataRefreshSettings,
     MetadataRefreshRequest,
     ProviderCredentialRequest,
@@ -2331,7 +2341,7 @@ _SUMMARY_OVERRIDES = {
     ("GET", "/api/admin/metadata/languages"): "Get metadata language settings",
     ("PUT", "/api/admin/metadata/languages"): "Update metadata language settings",
     ("GET", "/api/admin/metadata/artist-artwork"): "Get artist artwork settings",
-    ("PUT", "/api/admin/metadata/artist-artwork"): "Update artist artwork settings",
+    ("PATCH", "/api/admin/metadata/artist-artwork"): "Update artist artwork settings",
     ("GET", "/api/admin/metadata/refresh/settings"): "Get metadata refresh settings",
     ("PUT", "/api/admin/metadata/refresh/settings"): "Update metadata refresh settings",
     ("POST", "/api/admin/metadata/refresh"): "Queue metadata refresh",
@@ -2664,7 +2674,7 @@ _REQUEST_MODELS: dict[tuple[str, str], type[BaseModel]] = {
     ("PUT", "/api/admin/calendar/settings"): CalendarSettingsUpdate,
     ("PATCH", "/api/notifications/{notification_id}"): NotificationPatchRequest,
     ("PUT", "/api/admin/metadata/languages"): MetadataLanguageSettingsResponse,
-    ("PUT", "/api/admin/metadata/artist-artwork"): ArtistArtworkSettings,
+    ("PATCH", "/api/admin/metadata/artist-artwork"): ArtistArtworkSettingsPatch,
     ("PUT", "/api/admin/metadata/refresh/settings"): MetadataRefreshSettings,
     ("POST", "/api/admin/metadata/refresh"): MetadataRefreshRequest,
     ("PUT", "/api/admin/metadata/providers/{provider}"): ProviderCredentialRequest,
@@ -2894,7 +2904,7 @@ _RESPONSE_MODELS: dict[tuple[str, str], type[BaseModel]] = {
     ("GET", "/api/admin/metadata/languages"): MetadataLanguageSettingsResponse,
     ("PUT", "/api/admin/metadata/languages"): MetadataLanguageSettingsResponse,
     ("GET", "/api/admin/metadata/artist-artwork"): ArtistArtworkSettings,
-    ("PUT", "/api/admin/metadata/artist-artwork"): ArtistArtworkSettings,
+    ("PATCH", "/api/admin/metadata/artist-artwork"): ArtistArtworkSettings,
     ("GET", "/api/admin/metadata/refresh/settings"): MetadataRefreshSettings,
     ("PUT", "/api/admin/metadata/refresh/settings"): MetadataRefreshSettings,
     ("POST", "/api/admin/metadata/refresh"): RefreshQueueResponse,
@@ -3506,6 +3516,8 @@ def _security_for(path: str, method: str) -> list[dict[str, list[Any]]] | list[A
         "/api/admin/login",
     }:
         return []
+    if path == "/api/admin/metadata/artist-artwork":
+        return [{"AdminSessionCookie": []}]
     if path.startswith("/api/admin/"):
         return [
             {"AdminSessionCookie": []},
@@ -3868,6 +3880,8 @@ def _apply_operation_contract(
             "required": False,
             "content": _json_content(model, _REQUEST_EXAMPLES.get(model)),
         }
+        if (method, path) == ("PATCH", "/api/admin/metadata/artist-artwork"):
+            body["required"] = True
         if path == "/api/account/avatar":
             body = {
                 "required": True,

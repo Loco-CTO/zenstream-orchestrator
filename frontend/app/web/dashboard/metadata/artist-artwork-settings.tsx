@@ -32,10 +32,13 @@ export function ArtistArtworkSettings({
 	const [busy, setBusy] = useState(false);
 	const [notice, setNotice] = useState("");
 	const [error, setError] = useState("");
-	const dirty =
-		values !== null &&
-		saved !== null &&
-		(values.deezer !== saved.deezer || values.utaitedb !== saved.utaitedb);
+	const changes: Partial<Settings> = {};
+	if (values && saved) {
+		for (const { key } of providers) {
+			if (values[key] !== saved[key]) changes[key] = values[key];
+		}
+	}
+	const dirty = Object.keys(changes).length > 0;
 
 	useEffect(() => {
 		if (!session) return;
@@ -68,9 +71,9 @@ export function ArtistArtworkSettings({
 		setError("");
 		try {
 			const response = await adminFetch(path, session, {
-				method: "PUT",
+				method: "PATCH",
 				headers: { "Content-Type": "application/json" },
-				body: JSON.stringify(values),
+				body: JSON.stringify(changes),
 			});
 			if (!response.ok) throw new Error();
 			const data = (await response.json()) as Settings;

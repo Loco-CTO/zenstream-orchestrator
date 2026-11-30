@@ -676,6 +676,23 @@
         "title": "ArtistArtworkSettings",
         "type": "object"
       },
+      "ArtistArtworkSettingsPatch": {
+        "additionalProperties": false,
+        "description": "Only explicitly edited provider switches; omitted values stay unchanged.",
+        "minProperties": 1,
+        "properties": {
+          "deezer": {
+            "title": "Deezer",
+            "type": "boolean"
+          },
+          "utaitedb": {
+            "title": "Utaitedb",
+            "type": "boolean"
+          }
+        },
+        "title": "ArtistArtworkSettingsPatch",
+        "type": "object"
+      },
       "ArtworkVariantStatus": {
         "additionalProperties": true,
         "properties": {
@@ -21126,10 +21143,6 @@
         "security": [
           {
             "AdminSessionCookie": []
-          },
-          {
-            "AdminTokenHeader": [],
-            "AdminUsernameHeader": []
           }
         ],
         "summary": "Get artist artwork settings",
@@ -21137,18 +21150,18 @@
           "Admin · Metadata & Integrations"
         ]
       },
-      "put": {
-        "description": "Update artist artwork settings. This administrator operation manages provider, locale, refresh, or calendar integration state. Method: `PUT`; path: `/api/admin/metadata/artist-artwork`.",
-        "operationId": "put_api_admin_metadata_artist_artwork",
+      "patch": {
+        "description": "Update artist artwork settings. This administrator operation manages provider, locale, refresh, or calendar integration state. Method: `PATCH`; path: `/api/admin/metadata/artist-artwork`.",
+        "operationId": "patch_api_admin_metadata_artist_artwork",
         "requestBody": {
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/ArtistArtworkSettings"
+                "$ref": "#/components/schemas/ArtistArtworkSettingsPatch"
               }
             }
           },
-          "required": false
+          "required": true
         },
         "responses": {
           "200": {
@@ -21215,10 +21228,6 @@
         "security": [
           {
             "AdminSessionCookie": []
-          },
-          {
-            "AdminTokenHeader": [],
-            "AdminUsernameHeader": []
           }
         ],
         "summary": "Update artist artwork settings",

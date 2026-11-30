@@ -20,6 +20,8 @@ NFO sidecars are bounded `metadata` rows for supported movie, series, season, ep
 
 Artwork variants use the database-adjacent `artwork-variant-cache`, with source-versioned 160 px and 320 px WebP files. Prewarming is bounded background work. There is intentionally no byte-cap or LRU eviction; cleanup removes incomplete temporary files and variants for sources no longer selected. The administrator status endpoint is read-only and returns the in-memory snapshot without conversions or a recursive cache scan.
 
+An unresolved conversion failure for a selected variant degrades prewarm status. A successful retry clears that failure. The conversion failure count remains cumulative for the lifetime of the backend process.
+
 ## Source and verification
 
 Start with `orchestrator/app/catalog.py`, `filesystem_watcher.py`, `artwork_variants.py`, the targeted reconcile services, and their tests under `orchestrator/test/`. Keep behavior changes scoped to the affected root or cache lifecycle and cover deferral and cleanup boundaries.

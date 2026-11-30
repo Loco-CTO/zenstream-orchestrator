@@ -2,11 +2,12 @@ import logging
 import os
 import tempfile
 import unittest
+from datetime import datetime
 from pathlib import Path
 from unittest.mock import patch
 
 from app import logging_config
-from app.logging_config import log_directory
+from app.logging_config import TimestampedLogHandler, log_directory
 from app.paths import PROJECT_ROOT, metadata_directory
 
 
@@ -50,8 +51,6 @@ class LoggingConfigurationTest(unittest.TestCase):
                     ):
                         logging_config.configure_logging()
 
-                        log_path = Path(directory) / "logs" / "orchestrator.log"
-                        self.assertTrue(log_path.is_file())
                         self.assertEqual(lumi_logger.level, logging.INFO)
                         self.assertFalse(lumi_logger.propagate)
                         self.assertEqual(lumi_logger.handlers, root.handlers)
@@ -61,6 +60,10 @@ class LoggingConfigurationTest(unittest.TestCase):
                         )
                         for handler in lumi_logger.handlers:
                             handler.flush()
+                        (log_path,) = (Path(directory) / "logs").glob("*.log")
+                        self.assertRegex(
+                            log_path.name, r"^\d{4}-\d{2}-\d{2}_\d{2}-\d{2}-\d{2}\.log$"
+                        )
                         self.assertIn(
                             "lumi.runtime.llama_cpp Lumi runtime request started turn_id=test",
                             log_path.read_text(encoding="utf-8"),
@@ -76,6 +79,73 @@ class LoggingConfigurationTest(unittest.TestCase):
             lumi_logger.handlers[:] = existing_lumi_handlers
             lumi_logger.setLevel(existing_lumi_level)
             lumi_logger.propagate = existing_lumi_propagate
+
+
+class TimestampedLogHandlerTest(unittest.TestCase):
+    def handle(self, handler, message):
+        handler.handle(
+            logging.LogRecord("zenstream.test", logging.INFO, "", 0, message, (), None)
+        )
+
+    def test_rollover_uses_current_time_with_a_reader_on_the_previous_log(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory)
+            handler = TimestampedLogHandler(path, max_bytes=10, backup_count=5)
+            try:
+                with patch.object(logging_config, "datetime") as clock:
+                    clock.now.return_value = datetime(2026, 8, 16, 17, 38, 36)
+                    self.handle(handler, "first")
+                    first_log = path / "2026-08-16_17-38-36.log"
+                    with first_log.open("r", encoding="utf-8") as reader:
+                        clock.now.return_value = datetime(2026, 8, 16, 17, 40, 15)
+                        self.handle(handler, "second")
+                        self.assertEqual(reader.read(), "first\n")
+                self.assertEqual(
+                    (path / "2026-08-16_17-40-15.log").read_text(encoding="utf-8"),
+                    "second\n",
+                )
+                self.assertEqual(len(list(path.iterdir())), 2)
+            finally:
+                handler.close()
+
+    def test_same_second_preserves_other_writers_and_prunes_only_closed_logs(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory)
+            legacy_log = path / "orchestrator.log"
+            legacy_log.write_text("legacy", encoding="utf-8")
+            first = TimestampedLogHandler(path, max_bytes=6, backup_count=1)
+            second = TimestampedLogHandler(path, max_bytes=6, backup_count=1)
+            try:
+                with patch.object(logging_config, "datetime") as clock:
+                    clock.now.return_value = datetime(2026, 8, 16, 17, 38, 36)
+                    self.handle(first, "first")
+                    self.handle(second, "one")
+                    self.handle(second, "two")
+                    self.assertEqual(
+                        (path / "2026-08-16_17-38-36.log").read_text(encoding="utf-8"),
+                        "first\n",
+                    )
+                    self.assertEqual(
+                        (path / "2026-08-16_17-38-36_001.log").read_text(encoding="utf-8"),
+                        "one\n",
+                    )
+                    first.close()
+                    self.handle(second, "last")
+                    self.assertFalse((path / "2026-08-16_17-38-36.log").exists())
+                    self.handle(second, "final")
+                    clock.now.return_value = datetime(2026, 8, 16, 17, 40, 15)
+                    self.handle(second, "three")
+                self.assertEqual(
+                    {entry.name for entry in path.iterdir()},
+                    {
+                        "2026-08-16_17-38-36_004.log",
+                        "2026-08-16_17-40-15.log",
+                        "orchestrator.log",
+                    },
+                )
+            finally:
+                first.close()
+                second.close()
 
 
 if __name__ == "__main__":

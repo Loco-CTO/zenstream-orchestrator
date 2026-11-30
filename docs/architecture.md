@@ -21,6 +21,8 @@ The Web and Android repositories maintain their client models and consume the sh
 - `frontend/` is the separately authenticated administrator dashboard. Its production routes live under `frontend/app/web/`; keep the `/web/*` path contract stable.
 - `launcher/` is the Windows x64 Electron host. It starts and supervises one native Orchestrator process; it does not own catalog or account behavior.
 
+Backend file logs live under the metadata directory's `logs/` folder. Each log starts with a local timestamp such as `2026-08-16_17-38-36.log`, and rollover opens a new file with the current time at 10 MiB. If two logs start in the same second, a numeric suffix keeps their filenames unique. Retention keeps the six newest timestamped files and defers cleanup of older files while a writer still has them open.
+
 ## Repository map
 
 - `orchestrator/api/` — route boundaries and OpenAPI documentation assembly.

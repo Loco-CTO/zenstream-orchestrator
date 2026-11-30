@@ -154,11 +154,41 @@ artist, release, or recording identity types.
 
 Set `ZENSTREAM_UTAITE_METADATA=1` in the backend environment or `.env` to opt in, then restart the native backend or recreate the Docker Compose service. The default is off. No UtaiteDB account or key is needed.
 
-On a fresh MusicBrainz artist lookup, ZenStream follows a single exact, active UtaiteDB artist relationship. It does not search UtaiteDB by name, follow redirects or merged IDs, or send local filenames, tags, or credentials. The optional import keeps Japanese, romanized, and English names and the canonical UtaiteDB profile link. It does not change the artist's MusicBrainz ID, title, artwork, or local tags, and does not fetch lyrics or media.
+On a fresh MusicBrainz artist lookup, ZenStream follows a single exact, active UtaiteDB artist relationship. It does not search UtaiteDB by name, follow redirects or merged IDs, or send local filenames, tags, or credentials. The optional import keeps Japanese, romanized, and English names and the canonical UtaiteDB profile link. It does not change the artist's MusicBrainz ID, title, artwork, or local tags. This text setting does not fetch images, lyrics, or media.
 
 Imported fields are available on the existing full artist detail endpoint, `GET /api/catalog/music/artists/{artist_id}`, under `artist.metadata.providers.musicbrainz.utaitedb`. The nested `source` and `profileUrl` identify UtaiteDB as the source; the MusicBrainz namespace records how the artist was linked. This is backend data only; the Web and Android artist screens do not yet render these fields.
 
 Existing MusicBrainz cache entries are not fetched again just by enabling the option. Use the **Refresh media metadata** task with **Refresh all indexed media metadata** and **Preserve cached assets**, or wait for a future refresh that fetches the artist from MusicBrainz. If a fresh UtaiteDB lookup is unavailable, artist metadata still loads from MusicBrainz and local data; the optional UtaiteDB fields are absent until a later successful lookup. Set `ZENSTREAM_UTAITE_METADATA=0` and restart or recreate the service to stop future requests. Previously imported details disappear after the next successful MusicBrainz refresh for that artist.
+
+### Individually approved UtaiteDB artist artwork
+
+Artwork is off by default and independent of `ZENSTREAM_UTAITE_METADATA`.
+The [database license](https://wiki.vocadb.net/docs/license) does not cover user-uploaded artist pictures. The public API returning a picture does not grant reuse permission. There is no blanket artwork toggle.
+
+For each picture, retain a private record from the rightsholder or a verifiable image-specific license that permits downloading, persistent storage, and display for your use. Only use approvals compatible with your clients' handling of responses. The API exposes the supplied credit and exact source URL, but clients do not render a credit next to the picture; do not enter an approval requiring on-screen attribution. If the origin returns a redirect or signed URL, do not use it with this adapter.
+
+Set `ZENSTREAM_UTAITE_ARTWORK_APPROVALS` in the backend environment or `.env` to a JSON array. The following illustrative entry is **not** an approval or an existing picture:
+
+```json
+[
+  {
+    "musicbrainzId": "00000000-0000-0000-0000-000000000001",
+    "utaiteArtistId": 1,
+    "pictureUrl": "https://static.utaitedb.net/example.png",
+    "mime": "image/png",
+    "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+    "credit": "Credit for the individually approved picture",
+    "permissionReference": "Opaque ID of the private permission record",
+    "expiresOn": "2027-01-01"
+  }
+]
+```
+
+Use one entry per MusicBrainz and UtaiteDB artist, and set `expiresOn` to the first UTC date the approval is no longer valid. Use an opaque reference, not a secret, a private URL, or license correspondence. A malformed or duplicate entry rejects the manifest. In `.env`, put the JSON on one line in single quotes. Restart or recreate the service and run **Refresh media metadata** with **Refresh all indexed media metadata** and **Preserve cached assets** to load a fresh MusicBrainz artist link.
+
+Only when no regular primary artwork exists, the online artist detail can use the approved original picture. Before the first download, ZenStream checks the fresh MusicBrainz artist relationship and verifies that UtaiteDB reports the exact approved artist, `MainPicture.UrlOriginal`, and MIME. Only supported HTTPS UtaiteDB origins and a bounded JPEG, PNG, or WebP are accepted. Replacement bytes that do not match the SHA-256 are never saved or served. The image is kept in `metadata-cache/images/utaitedb/` next to the database, without variant generation; the response is still `private, no-store` and this fallback is not offered to offline bundles.
+
+Remove the entry and restart or recreate the service to revoke access. An expired entry stops being served automatically, but neither expiry nor removal deletes existing files. To purge saved UtaiteDB bytes (including after a license expires), stop the service and remove `metadata-cache/images/utaitedb/` and any copies in backups as required; do not remove the parent image cache. Other still-approved pictures can download again when requested.
 
 ## Local artwork
 

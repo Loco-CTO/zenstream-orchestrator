@@ -11,6 +11,7 @@ from collections import defaultdict, deque
 from pathlib import Path
 from typing import Annotated
 
+from app import utaite_artwork
 from app.artwork_variants import (
     ArtworkVariantSource,
     cache_for,
@@ -1828,6 +1829,26 @@ async def item_image(
         return await _artwork_file_response(
             cached_image, requested_width, requested_version
         )
+    if (
+        image_type == "Primary"
+        and requested_version is None
+        and request.query_params.get("source") == utaite_artwork.SOURCE_QUERY
+    ):
+        approval = await run_control(
+            catalog.utaite_artist_artwork, account["id"], entity_id
+        )
+        headers = {
+            "Cache-Control": "private, no-store",
+            "X-Content-Type-Options": "nosniff",
+        }
+        if approval and (
+            result := await asyncio.to_thread(
+                utaite_artwork.lookup.get, approval, catalog.db.db_file
+            )
+        ):
+            data, content_type = result
+            return Response(data, media_type=content_type, headers=headers)
+        return Response(status_code=404, headers=headers)
     return Response(
         status_code=202,
         headers={"Retry-After": "2", "X-ZenStream-Image-State": "pending"},

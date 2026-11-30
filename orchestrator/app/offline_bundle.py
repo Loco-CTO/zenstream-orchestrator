@@ -314,6 +314,11 @@ def artwork_descriptors(items, language):
             if kind not in {"Primary", "Backdrop"} or not isinstance(image, dict):
                 continue
             url = urlsplit(str(image.get("url") or ""))
+            if image.get("provider") == "utaitedb" or (
+                "source",
+                "utaitedb",
+            ) in parse_qsl(url.query):
+                continue
             path = (
                 url.path
                 if not url.netloc and url.path.startswith("/api/catalog/items/")

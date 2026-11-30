@@ -18,7 +18,7 @@ from urllib.parse import quote, unquote, urljoin, urlsplit, urlunsplit
 
 import httpx
 import pycountry
-from app import utaite_metadata
+from app import utaite_artwork, utaite_metadata
 from app.language_registry import language_options as registry_language_options
 from app.language_registry import normalize_language
 from app.logging_config import get_logger
@@ -1492,8 +1492,11 @@ class MusicBrainzClient(ProviderClient):
             "work": "work",
         }.get(entity_type, "release")
         use_utaite = endpoint == "artist" and utaite_metadata.enabled()
+        artwork_approval = (
+            utaite_artwork.approval_for(provider_id) if endpoint == "artist" else None
+        )
         includes = self._lookup_includes(entity_type)
-        if use_utaite:
+        if use_utaite or artwork_approval:
             includes += "+url-rels"
         payload = self._request(
             f"/{endpoint}/{quote(provider_id)}",
@@ -1918,8 +1921,13 @@ class MusicBrainzClient(ProviderClient):
             "images": images,
             "extraImages": extra_images,
         }
-        if entity_type == "artist" and (enrichment := payload.get("_utaiteDB")):
-            result["providers"] = {"musicbrainz": {"utaitedb": enrichment}}
+        if entity_type == "artist":
+            if enrichment := payload.get("_utaiteDB"):
+                result["providers"] = {"musicbrainz": {"utaitedb": enrichment}}
+            if (
+                utaite_metadata.enabled() or utaite_artwork.approval_for(provider_id)
+            ) and (utaite_id := utaite_metadata.linked_artist_id(payload, provider_id)):
+                result[utaite_artwork.RELATION_ID_FIELD] = utaite_id
         return result
 
 

@@ -4,12 +4,15 @@ import contextvars
 import hashlib
 import json
 import math
+import os
 import threading
 import time
 from datetime import datetime, timezone
 from functools import wraps
 from pathlib import Path
+from urllib.parse import quote, urlencode
 
+from app import utaite_artwork
 from app.config import Config
 from app.images import LocalArtworkCache
 from app.local_metadata import LOCAL_ARTWORK_NAMES, local_artwork_type
@@ -28,7 +31,11 @@ from app.metadata_services import (
     _sanitize_lastfm_payload,
     merge_music_projection_fallback,
 )
-from app.models.metadata import MetadataLanguageSettings, normalize_metadata_locale
+from app.models.metadata import (
+    MetadataLanguageSettings,
+    iso_now,
+    normalize_metadata_locale,
+)
 from app.providers import IMAGE_TYPES, PRIMARY_PROVIDER_BY_ENTITY
 from app.search_scoring import (
     catalog_label_key,
@@ -1211,6 +1218,47 @@ class Catalog:
                 MetadataLanguageSettings().prefer_no_language_for_backdrop()
             ),
         )
+
+    def utaite_artist_artwork(
+        self, user_id: str, entity_id: str
+    ) -> utaite_artwork.Approval | None:
+        # No catalog lookups for the default configuration.
+        if not os.getenv(utaite_artwork.MANIFEST_ENV, "").strip():
+            return None
+        row = self.require_entity(user_id, entity_id)
+        if row[3] != "artist" or not self._has_table("metadata_cache"):
+            return None
+        mbids = {
+            item["id"]
+            for item in self._provider_ids(entity_id, "artist")
+            if item["provider"] == "musicbrainz" and item["type"] == "artist"
+        }
+        if len(mbids) != 1 or not (
+            approval := utaite_artwork.approval_for(next(iter(mbids)))
+        ):
+            return None
+        field = f"$.{utaite_artwork.RELATION_ID_FIELD}"
+        relation = (
+            "CASE WHEN json_valid(payload) "
+            f"THEN CASE WHEN json_type(payload,'{field}')='integer' "
+            f"THEN json_extract(payload,'{field}') END END"
+        )
+        cache_scope = (
+            " FROM metadata_cache WHERE provider='musicbrainz' AND entity_type='artist' "
+            "AND locale='' AND expires_at>?"
+        )
+        now = iso_now()
+        found = self.db.execute(
+            "SELECT " + relation + cache_scope + " AND provider_id=?",
+            (now, approval.musicbrainz_id),
+        )
+        if not found or found[0][0] != approval.artist_id:
+            return None
+        reused = self.db.execute(
+            "SELECT 1" + cache_scope + f" AND provider_id<>? AND {relation}=? LIMIT 1",
+            (now, approval.musicbrainz_id, approval.artist_id),
+        )
+        return None if reused else approval
 
     @_catalog_read
     def item(self, user_id: str, entity_id: str, language: str) -> dict:
@@ -4047,6 +4095,27 @@ class Catalog:
             children=[row[0] for row in album_rows],
             language=language,
         )
+        # Only the online full artist detail advertises the authorized source.
+        metadata = artist["metadata"]
+        images = metadata.get("images") or {}
+        if not images.get("Primary") and (
+            approval := self.utaite_artist_artwork(user_id, artist_id)
+        ):
+            query = urlencode(
+                {"language": language, "source": utaite_artwork.SOURCE_QUERY}
+            )
+            artist["metadata"] = {
+                **metadata,
+                "images": {
+                    **images,
+                    "Primary": {
+                        "url": f"/api/catalog/items/{quote(artist_id, safe='')}/images/Primary?{query}",
+                        "provider": utaite_artwork.SOURCE_QUERY,
+                        "sourceUrl": approval.picture_url,
+                        "credit": approval.credit,
+                    },
+                },
+            }
         albums = [
             self._music_album_value(
                 user_id,

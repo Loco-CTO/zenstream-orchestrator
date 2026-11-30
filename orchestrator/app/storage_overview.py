@@ -10,6 +10,7 @@ from pathlib import Path
 from typing import Literal
 
 from app.artwork_variants import VARIANT_CACHE_DIRECTORY
+from app.avatar import AVATAR_CACHE_DIRECTORY
 from app.library import LibraryStore
 from app.logging_config import get_logger
 from app.lumi_host import lumi_host
@@ -153,6 +154,7 @@ def scan_storage() -> StorageOverview:
             [
                 data / "image-cache",
                 data / VARIANT_CACHE_DIRECTORY,
+                data / AVATAR_CACHE_DIRECTORY,
                 data / "metadata-cache" / "images",
                 data / "future-metadata-cache",
                 data / "people-cache",

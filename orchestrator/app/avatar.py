@@ -19,6 +19,7 @@ AVATAR_SIZE = 500
 AVATAR_MAX_DIMENSION = 10_000
 AVATAR_MAX_PIXELS = 100_000_000
 AVATAR_FORMATS = {"jpeg", "png", "webp", "gif"}
+AVATAR_CACHE_DIRECTORY = "avatar-cache"
 
 
 class AvatarError(ValueError):
@@ -259,7 +260,7 @@ class UserAvatarStore:
         self.db = db or Config().database
         db_file = getattr(self.db, "db_file", None)
         self.root = (
-            Path(db_file).parent / "avatar-cache"
+            Path(db_file).parent / AVATAR_CACHE_DIRECTORY
             if db_file and db_file != ":memory:"
             else None
         )

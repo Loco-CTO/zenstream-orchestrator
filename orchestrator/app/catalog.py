@@ -31,6 +31,8 @@ from app.metadata_services import (
 from app.models.metadata import MetadataLanguageSettings, normalize_metadata_locale
 from app.providers import IMAGE_TYPES, PRIMARY_PROVIDER_BY_ENTITY
 from app.search_scoring import (
+    CATALOG_FILTER_YEAR_FIELDS,
+    catalog_filter_year,
     catalog_label_key,
     match_score,
     normalize_search_text,
@@ -161,16 +163,10 @@ def _catalog_metadata_matches(
         if rating not in rating_keys:
             return False
     if year_from is not None or year_to is not None:
-        raw_year = metadata.get("year") or metadata.get("productionYear")
-        if not raw_year:
-            raw_year = (
-                metadata.get("releaseDate")
-                or metadata.get("premiereDate")
-                or metadata.get("date")
-            )
-        try:
-            item_year = int(str(raw_year)[:4])
-        except (TypeError, ValueError):
+        item_year = catalog_filter_year(
+            *(metadata.get(field) for field in CATALOG_FILTER_YEAR_FIELDS)
+        )
+        if item_year is None:
             return False
         if year_from is not None and item_year < year_from:
             return False
@@ -2161,18 +2157,18 @@ class Catalog:
             )
             params.extend(rating_keys)
         if year_from is not None or year_to is not None:
-            year_expression = (
-                "COALESCE("
-                f"NULLIF(CAST(json_extract({projection_alias}.payload,'$.year') AS INTEGER),0),"
-                f"NULLIF(CAST(json_extract({projection_alias}.payload,'$.productionYear') AS INTEGER),0),"
-                f"NULLIF(CAST(substr(COALESCE(json_extract({projection_alias}.payload,'$.releaseDate'),"
-                f"json_extract({projection_alias}.payload,'$.premiereDate'),"
-                f"json_extract({projection_alias}.payload,'$.date')),1,4) AS INTEGER),0))"
+            year_values = ",".join(
+                f"json_extract({projection_alias}.payload,'$.{field}')"
+                for field in CATALOG_FILTER_YEAR_FIELDS
             )
-            if year_from is not None:
+            year_expression = f"catalog_filter_year({year_values})"
+            if year_from is not None and year_to is not None:
+                clauses.append(f"{year_expression} BETWEEN ? AND ?")
+                params.extend((year_from, year_to))
+            elif year_from is not None:
                 clauses.append(f"{year_expression} >= ?")
                 params.append(year_from)
-            if year_to is not None:
+            else:
                 clauses.append(f"{year_expression} <= ?")
                 params.append(year_to)
         if favorites_only:

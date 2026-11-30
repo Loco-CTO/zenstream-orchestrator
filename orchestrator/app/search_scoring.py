@@ -4,6 +4,14 @@ from __future__ import annotations
 
 import unicodedata
 
+CATALOG_FILTER_YEAR_FIELDS = (
+    "year",
+    "productionYear",
+    "releaseDate",
+    "premiereDate",
+    "date",
+)
+
 
 def normalize_search_text(value: object) -> str:
     """Normalize search text consistently across indexes and ranking."""
@@ -18,6 +26,17 @@ def normalize_search_text(value: object) -> str:
 def catalog_label_key(value: object) -> str:
     """Case-fold an exact facet label without dropping its punctuation."""
     return str(value or "").strip().casefold()
+
+
+def catalog_filter_year(*values: object) -> int | None:
+    """Return the first usable year or date prefix, ignoring malformed values."""
+    for value in values:
+        prefix = str(value or "").strip()[:4]
+        if len(prefix) != 4 or not prefix.isascii() or not prefix.isdigit():
+            continue
+        if year := int(prefix):
+            return year
+    return None
 
 
 def trigram_set(value: object) -> set[str]:
@@ -92,6 +111,12 @@ def register_sqlite_functions(dbapi_connection) -> None:
     """Register catalog functions on every SQLite connection."""
     dbapi_connection.create_function(
         "catalog_label_key", 1, catalog_label_key, deterministic=True
+    )
+    dbapi_connection.create_function(
+        "catalog_filter_year",
+        len(CATALOG_FILTER_YEAR_FIELDS),
+        catalog_filter_year,
+        deterministic=True,
     )
     dbapi_connection.create_function(
         "catalog_match_score", 2, match_score, deterministic=True

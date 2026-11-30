@@ -18,6 +18,7 @@ from urllib.parse import quote, unquote, urljoin, urlsplit, urlunsplit
 
 import httpx
 import pycountry
+from app import deezer_artwork
 from app.language_registry import language_options as registry_language_options
 from app.language_registry import normalize_language
 from app.logging_config import get_logger
@@ -1473,7 +1474,11 @@ class MusicBrainzClient(ProviderClient):
     def _lookup_includes(entity_type: str) -> str:
         """Return only the include parameters supported by each MB resource."""
         return {
-            "artist": "aliases+tags",
+            "artist": (
+                "aliases+tags+url-rels"
+                if deezer_artwork.authorized()
+                else "aliases+tags"
+            ),
             "release": "artist-credits+labels+recordings+release-groups+media+discids+isrcs+tags",
             "release_group": "artist-credits+tags",
             "track": "artist-credits+isrcs+tags",
@@ -1882,7 +1887,13 @@ class MusicBrainzClient(ProviderClient):
             if entity_type in {"track", "recording"} and tracks
             else None
         )
+        deezer_id = (
+            deezer_artwork.linked_artist_id(payload, provider_id)
+            if entity_type == "artist" and deezer_artwork.authorized()
+            else None
+        )
         return {
+            **({deezer_artwork.RELATION_ID_FIELD: deezer_id} if deezer_id else {}),
             "title": payload.get("name") or payload.get("title"),
             "overview": None,
             "description": None,

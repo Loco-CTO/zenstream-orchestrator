@@ -150,6 +150,16 @@ Remote IDs are read from `<uniqueid type="...">` and the conventional
 typed for the owning entity; MusicBrainz IDs are constrained to the matching
 artist, release, or recording identity types.
 
+## Optional Deezer artist artwork
+
+This fallback is **off by default**. Enable it only if Deezer has approved the application and given written permission for the intended API access, image proxying and display, and any caching by the clients you use. The setting is an operator acknowledgement, not a way to get permission or authenticate to Deezer. See the [Deezer Developer Terms](https://developers.deezer.com/termsofuse). This adapter uses the public artist endpoint; do not enable it if your agreement requires an access mechanism it does not support.
+
+If your installation is authorized, set `ZENSTREAM_DEEZER_ARTWORK_AUTHORIZED=1` in the backend environment or `.env`, then restart the native backend or recreate the Docker Compose service. On the next fresh MusicBrainz lookup, ZenStream records a link only if it points to one active Deezer artist profile. To refresh existing records, use the **Refresh media metadata** task with **Refresh all indexed media metadata** and **Preserve cached assets**. The link comes from MusicBrainz; Deezer does not set or change artist identity. ZenStream does not search by name or use reused or expired links.
+
+In the artist detail screen, local, custom, and existing provider artwork have priority. If no primary artwork exists, an authorized online request can use the linked Deezer artist photo. The server only accepts bounded raster images from its supported Deezer HTTPS CDN hosts, does not follow redirects, and serves the response with `Cache-Control: private, no-store`. Orchestrator does not save Deezer image bytes or include this fallback in an offline bundle. Client and intermediary caches are outside this server guarantee.
+
+Set `ZENSTREAM_DEEZER_ARTWORK_AUTHORIZED=0` and restart or recreate the service to disable the fallback and stop all Deezer requests. Unavailable artwork falls back to the normal placeholder.
+
 ## Local artwork
 
 Admitted image files are materialized into the authenticated local artwork

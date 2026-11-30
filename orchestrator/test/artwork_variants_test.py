@@ -165,6 +165,47 @@ class ArtworkVariantCacheTest(unittest.TestCase):
         self.assertEqual(status["state"], "degraded")
         self.assertTrue(status["lastError"])
 
+    def test_retry_clears_degraded_status_and_retains_failure_count(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            cache = ArtworkVariantCache(str(root / "orchestrator.db"))
+            source = ArtworkVariantSource(root / "poster.webp", "revision-1")
+            source.path.write_bytes(b"source")
+            prewarmer = ArtworkVariantPrewarmer(cache)
+            executor = PendingExecutor()
+
+            def sweep():
+                prewarmer.mark_sweep_started()
+                prewarmer.update_selection([source], True)
+                prewarmer.enqueue([source], executor)
+                prewarmer.complete_sweep()
+
+            sweep()
+            with patch(
+                "app.artwork_variants.encode_webp_variant",
+                side_effect=lambda _source, target, _width: target.write_bytes(
+                    b"variant"
+                ),
+            ):
+                _, small, generate_small = executor.submissions[0]
+                small.set_result(generate_small())
+                executor.submissions[1][1].set_exception(TimeoutError("encoder stalled"))
+                self.assertEqual(prewarmer.status()["state"], "degraded")
+
+                sweep()
+                _, retry, generate_retried_variant = executor.submissions[2]
+                retry.set_result(generate_retried_variant())
+                recovered = prewarmer.status()
+                sweep()
+                after_sweep = prewarmer.status()
+
+        for status in (recovered, after_sweep):
+            self.assertEqual(status["state"], "ready")
+            self.assertEqual(status["readyVariants"], 2)
+            self.assertEqual(status["remainingVariants"], 0)
+            self.assertEqual(status["failedConversions"], 1)
+            self.assertIsNone(status["lastError"])
+
     def test_repeated_sweeps_preserve_existing_progress_and_source_versions_refresh_work(
         self,
     ):

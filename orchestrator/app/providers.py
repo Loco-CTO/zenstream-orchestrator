@@ -18,6 +18,7 @@ from urllib.parse import quote, unquote, urljoin, urlsplit, urlunsplit
 
 import httpx
 import pycountry
+from app import utaite_metadata
 from app.language_registry import language_options as registry_language_options
 from app.language_registry import normalize_language
 from app.logging_config import get_logger
@@ -1490,10 +1491,21 @@ class MusicBrainzClient(ProviderClient):
             "recording": "recording",
             "work": "work",
         }.get(entity_type, "release")
+        use_utaite = endpoint == "artist" and utaite_metadata.enabled()
+        includes = self._lookup_includes(entity_type)
+        if use_utaite:
+            includes += "+url-rels"
         payload = self._request(
             f"/{endpoint}/{quote(provider_id)}",
-            {"inc": self._lookup_includes(entity_type)},
+            {"inc": includes},
         )
+        if endpoint == "artist":
+            payload.pop("_utaiteDB", None)
+        if use_utaite and (
+            utaite_id := utaite_metadata.linked_artist_id(payload, provider_id)
+        ):
+            if enrichment := utaite_metadata.artist_lookup.get(utaite_id):
+                payload["_utaiteDB"] = enrichment
         if endpoint in {"release", "release-group"}:
             try:
                 payload["_coverArt"] = self._get(
@@ -1697,11 +1709,10 @@ class MusicBrainzClient(ProviderClient):
         for relationship in (
             payload.get("relations", []) or payload.get("relationships", []) or []
         ):
-            resource = (
-                ((relationship.get("url") or {}).get("resource") or "")
-                if isinstance(relationship, dict)
-                else ""
-            )
+            url = relationship.get("url") if isinstance(relationship, dict) else None
+            resource = url.get("resource") if isinstance(url, dict) else None
+            if not isinstance(resource, str):
+                continue
             match = re.search(
                 r"(?:themoviedb\.org/(?:movie|tv)|thetvdb\.com/(?:series|movies)|imdb\.com/title)/(?:.*?/)?(\d+|tt\d+)",
                 resource,
@@ -1882,7 +1893,7 @@ class MusicBrainzClient(ProviderClient):
             if entity_type in {"track", "recording"} and tracks
             else None
         )
-        return {
+        result = {
             "title": payload.get("name") or payload.get("title"),
             "overview": None,
             "description": None,
@@ -1907,6 +1918,9 @@ class MusicBrainzClient(ProviderClient):
             "images": images,
             "extraImages": extra_images,
         }
+        if entity_type == "artist" and (enrichment := payload.get("_utaiteDB")):
+            result["providers"] = {"musicbrainz": {"utaitedb": enrichment}}
+        return result
 
 
 class _LastFmArtistPhotoParser(HTMLParser):

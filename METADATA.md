@@ -150,6 +150,16 @@ Remote IDs are read from `<uniqueid type="...">` and the conventional
 typed for the owning entity; MusicBrainz IDs are constrained to the matching
 artist, release, or recording identity types.
 
+## Optional UtaiteDB artist enrichment
+
+Set `ZENSTREAM_UTAITE_METADATA=1` in the backend environment or `.env` to opt in, then restart the native backend or recreate the Docker Compose service. The default is off. No UtaiteDB account or key is needed.
+
+On a fresh MusicBrainz artist lookup, ZenStream follows a single exact, active UtaiteDB artist relationship. It does not search UtaiteDB by name, follow redirects or merged IDs, or send local filenames, tags, or credentials. The optional import keeps Japanese, romanized, and English names and the canonical UtaiteDB profile link. It does not change the artist's MusicBrainz ID, title, artwork, or local tags, and does not fetch lyrics or media.
+
+Imported fields are available on the existing full artist detail endpoint, `GET /api/catalog/music/artists/{artist_id}`, under `artist.metadata.providers.musicbrainz.utaitedb`. The nested `source` and `profileUrl` identify UtaiteDB as the source; the MusicBrainz namespace records how the artist was linked. This is backend data only; the Web and Android artist screens do not yet render these fields.
+
+Existing MusicBrainz cache entries are not fetched again just by enabling the option. Use the **Refresh media metadata** task with **Refresh all indexed media metadata** and **Preserve cached assets**, or wait for a future refresh that fetches the artist from MusicBrainz. If a fresh UtaiteDB lookup is unavailable, artist metadata still loads from MusicBrainz and local data; the optional UtaiteDB fields are absent until a later successful lookup. Set `ZENSTREAM_UTAITE_METADATA=0` and restart or recreate the service to stop future requests. Previously imported details disappear after the next successful MusicBrainz refresh for that artist.
+
 ## Local artwork
 
 Admitted image files are materialized into the authenticated local artwork

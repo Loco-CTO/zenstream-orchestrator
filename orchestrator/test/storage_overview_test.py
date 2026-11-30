@@ -28,6 +28,7 @@ class StorageMeasurementTest(unittest.TestCase):
                 "data/subtitle-cache/subtitle.vtt": 7,
                 "data/metadata-cache/images/poster.webp": 11,
                 "data/artwork-variant-cache/poster.webp": 19,
+                "data/avatar-cache/user-id/version.webp": 17,
                 "data/trickplay-cache/sheet.webp": 23,
                 "temp/transcodes/session/segment.ts": 29,
                 "data/offline-prepared-cache/bundle.zip": 31,
@@ -38,18 +39,19 @@ class StorageMeasurementTest(unittest.TestCase):
                 path = root / relative
                 path.parent.mkdir(parents=True, exist_ok=True)
                 path.write_bytes(bytes(size))
+            libraries = [
+                {"type": "movies", "directory": str(root / "movies")},
+                {"type": "music", "directory": str(root / "data")},
+                {"type": "tv_series", "directory": str(root / "movies")},
+                {"type": "movies", "directory": str(root / "missing")},
+                {
+                    "type": "collection",
+                    "directory": str(root / "ignored-collection"),
+                },
+            ]
             store = SimpleNamespace(
                 db=SimpleNamespace(db_file=str(data / "orchestrator.db")),
-                list=lambda: [
-                    {"type": "movies", "directory": str(root / "movies")},
-                    {"type": "music", "directory": str(root / "data")},
-                    {"type": "tv_series", "directory": str(root / "movies")},
-                    {"type": "movies", "directory": str(root / "missing")},
-                    {
-                        "type": "collection",
-                        "directory": str(root / "ignored-collection"),
-                    },
-                ],
+                list=lambda: libraries,
             )
             with (
                 patch.dict(os.environ, {"METADATA_PATH": str(data)}),
@@ -61,8 +63,15 @@ class StorageMeasurementTest(unittest.TestCase):
                 ),
                 patch.object(storage.lumi_host, "data_directory", data / "lumi"),
             ):
+                overlapping = storage.scan_storage()
+                libraries[:] = [
+                    library
+                    for library in libraries
+                    if library["directory"] != str(data)
+                ]
                 result = storage.scan_storage()
 
+        self.assertEqual(overlapping.categories, result.categories)
         self.assertEqual(
             [
                 (entry.category, entry.bytes, entry.unreadablePaths)
@@ -71,14 +80,14 @@ class StorageMeasurementTest(unittest.TestCase):
             [
                 ("media", 113, 1),
                 ("metadata", 42, 0),
-                ("artwork", 30, 0),
+                ("artwork", 47, 0),
                 ("trickplay", 23, 0),
                 ("transcodes", 29, 0),
                 ("offline", 31, 0),
                 ("lumi", 37, 0),
             ],
         )
-        self.assertEqual(result.totalBytes, 305)
+        self.assertEqual(result.totalBytes, 322)
 
     def test_file_identity_counts_hard_links_once(self):
         info = os.stat_result((stat.S_IFREG, 42, 7, 2, 0, 0, 113, 0, 0, 0))

@@ -6740,9 +6740,14 @@ class LibraryScanner:
                 return owner
         with self.db.transaction():
             linked_owner = self._music_artist_ids(owner) if owner else set()
-            if owner and primary and self._music_artist_manual(owner):
-                entity = owner
-            elif provider_id and owner and provider_id in linked_owner:
+            if (
+                owner
+                and primary
+                and self._music_artist_manual(owner)
+                or provider_id
+                and owner
+                and provider_id in linked_owner
+            ):
                 entity = owner
             else:
                 entity = (

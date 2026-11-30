@@ -126,7 +126,9 @@ class TimestampedLogHandlerTest(unittest.TestCase):
                         "first\n",
                     )
                     self.assertEqual(
-                        (path / "2026-08-16_17-38-36_001.log").read_text(encoding="utf-8"),
+                        (path / "2026-08-16_17-38-36_001.log").read_text(
+                            encoding="utf-8"
+                        ),
                         "one\n",
                     )
                     first.close()

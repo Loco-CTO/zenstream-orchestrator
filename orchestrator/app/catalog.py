@@ -2707,12 +2707,27 @@ class Catalog:
         context = self._context(user_id)
         if context is not None and library_id in context.music_artist_links:
             return context.music_artist_links[library_id]
+        cache = self._has_table("metadata_cache")
+        title = (
+            "CASE WHEN json_valid(local.payload) "
+            "THEN CASE WHEN json_type(local.payload,'$.title')='text' "
+            "THEN json_extract(local.payload,'$.title') END END"
+            if cache
+            else "NULL"
+        )
+        join = (
+            " LEFT JOIN metadata_cache local ON local.provider='local' "
+            "AND local.entity_type='artist' AND local.provider_id=artist.id AND local.locale=''"
+            if cache
+            else ""
+        )
         rows = self.db.execute(
-            "SELECT artist.id,artist.relative_path,identity.provider_id "
+            f"SELECT artist.id,COALESCE({title},artist.relative_path),identity.provider_id "
             "FROM library_entities artist LEFT JOIN entity_provider_ids identity "
             "ON identity.entity_id=artist.id AND identity.provider='musicbrainz' "
-            "AND identity.identifier_type='artist' "
-            "WHERE artist.library_id=? AND artist.entity_type='artist' ORDER BY artist.id",
+            "AND identity.identifier_type='artist'"
+            + join
+            + " WHERE artist.library_id=? AND artist.entity_type='artist' ORDER BY artist.id",
             (library_id,),
         )
         ids = {artist_id: artist_id for artist_id, _, _ in rows}

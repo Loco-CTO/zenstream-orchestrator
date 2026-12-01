@@ -12,6 +12,8 @@ Music artists with track credits can exist without artist directories. Missing-p
 
 Target comparisons and root locks use platform-aware path normalization. A stale reconcile with no due targets completes without scanning or unscoped cleanup. Persist the first target immediately, batch repeated event counters and revisions, and flush before selection and shutdown.
 
+A watcher move between two top-level roots links both roots in the durable queue. Changes to either root debounce the whole linked set (up to 30 seconds from its first linked move), without delaying unrelated roots. Chained moves remain linked, and a scan acknowledges the set only if no newer revision arrived.
+
 Windows watcher registration is owned by `orchestrator/app/filesystem_watcher.py`. Its native `ReadDirectoryChangesW` mask excludes last-access notifications so scanner reads do not trigger another reconcile. Do not change the machine-wide Windows last-access policy or patch the installed Watchdog package.
 
 ## Local metadata and artwork

@@ -2765,6 +2765,11 @@ class LibraryScanner:
                             "UPDATE collection_members SET source_entity_id=? WHERE source_entity_id=?",
                             (old_id, new_id),
                         )
+                    moved_episode_nfo = (
+                        self._adopt_moved_episode_nfo(cursor, tables, old_id, new_id)
+                        if key[0] == "episode"
+                        else None
+                    )
                     if "user_item_state" in tables:
                         cursor.execute(
                             "DELETE FROM user_item_state WHERE entity_id=? AND user_id IN (SELECT user_id FROM user_item_state WHERE entity_id=?)",
@@ -2806,6 +2811,9 @@ class LibraryScanner:
             self._scan_created_ids = [
                 value for value in self._scan_created_ids if value != new_id
             ]
+            if moved_episode_nfo is not None:
+                self._project_local_nfo(old_id, "episode", moved_episode_nfo)
+                self._mark_changed(old_id, metadata_changed=True)
 
     def _remove_created_entities(self) -> None:
         if not self._scan_created_ids:
@@ -2957,6 +2965,47 @@ class LibraryScanner:
                 "INSERT INTO metadata_cache(provider,entity_type,provider_id,locale,payload,fetched_at,expires_at) VALUES(?,?,?,?,?,?,?)",
                 ("local", entity_type, entity_id, "", encoded, timestamp, expires_at),
             )
+
+    def _adopt_moved_episode_nfo(
+        self, cursor, tables: set[str], stable_id: str, provisional_id: str
+    ) -> dict | None:
+        """Keep parsed episode fields without adopting a provisional provider match."""
+        document = self._local_nfo_document(provisional_id)
+        if document is None:
+            return None
+        from app.metadata_services import MetadataSearchProjection
+
+        previous = self._local_nfo_document(stable_id)
+        previous_ids = (previous or {}).get("ids")
+        document["providerId"] = stable_id
+        document["ids"] = [
+            {"provider": "local", "identifierType": "episode", "id": stable_id},
+            *(
+                identity
+                for identity in (previous_ids if isinstance(previous_ids, list) else [])
+                if isinstance(identity, dict) and identity.get("provider") != "local"
+            ),
+        ]
+        changed = previous != document
+        if changed:
+            self._write_local_nfo_cache(stable_id, "episode", document)
+        cursor.execute(
+            "INSERT OR IGNORE INTO entity_provider_ids"
+            "(entity_id,provider,identifier_type,provider_id,is_primary) "
+            "VALUES(?,'local','episode',?,0)",
+            (stable_id, stable_id),
+        )
+        cursor.execute(
+            "DELETE FROM metadata_cache WHERE provider='local' "
+            "AND entity_type='episode' AND provider_id=?",
+            (provisional_id,),
+        )
+        # The stable episode is indexed in its own right; remapping the provisional
+        # FTS row would duplicate it and leave the row-ID lookup inconsistent.
+        MetadataSearchProjection._delete_legacy_search_rows(
+            cursor, tables, provisional_id
+        )
+        return document if changed else None
 
     def _project_local_nfo(
         self, entity_id: str, entity_type: str, document: dict

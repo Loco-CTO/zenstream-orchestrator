@@ -16,6 +16,26 @@ Target comparisons and root locks use platform-aware path normalization. A stale
 
 Windows watcher registration is owned by `orchestrator/app/filesystem_watcher.py`. Its native `ReadDirectoryChangesW` mask excludes last-access notifications so scanner reads do not trigger another reconcile. Do not change the machine-wide Windows last-access policy or patch the installed Watchdog package.
 
+### Content evidence for track moves
+
+First admission of audio still avoids bulk file reads. Saving a favorite, playback
+position, or play start can queue a best-effort background SHA-256 for a track
+with exactly one indexed source of at most 16 MiB. The same applies to committed
+offline account sync. The single worker admits at most 32 pending tracks; it
+does not add file reads to the state request. It checks the scanned file
+binding before saving evidence and ignores unstable files.
+
+When reconciling a vanished track with recorded evidence, the scanner compares
+same-size candidates in the affected library. It may read at most 16 candidate
+files and 64 MiB in a reconcile, and it will not accept a partially checked
+group. The existing track, source, and account state survive only a unique
+full-file match. If evidence is stale, mismatched, ambiguous, or unavailable,
+the scanner does not substitute the weaker stat fingerprint for a witnessed
+track. An observed in-place file update invalidates the old evidence. Tracks
+that have never been witnessed still use the existing scan behavior; this is
+not a historical repair or a guarantee for large, unavailable, or recently
+queued tracks.
+
 ## Local metadata and artwork
 
 NFO sidecars are bounded `metadata` rows for supported movie, series, season, episode, artist, release, and track entities. Normalized local fields take precedence over provider values. Conventional artwork selection must remain consistent across scanning, projections, and image routes.

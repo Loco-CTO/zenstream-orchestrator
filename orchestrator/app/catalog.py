@@ -4706,6 +4706,14 @@ class Catalog:
             return result
         return self.update_state(user_id, entity_id, changes)
 
+    def _queue_track_move_witness(self, entity_id: str) -> None:
+        # Account sync owns an outer transaction and schedules its work
+        # after that transaction commits, not from inside the nested write.
+        if getattr(getattr(self.db, "write_local", None), "cursor", None) is None:
+            from app.track_move_witness import enqueue_track_witness
+
+            enqueue_track_witness(self.db, entity_id)
+
     def record_play_start(self, user_id: str, entity_id: str, changes: dict) -> dict:
         row = self.require_entity(user_id, entity_id)
         if row[3] != "track":
@@ -4773,6 +4781,7 @@ class Catalog:
                         cursor, user_id, entity_id, parent_ids, 1, now
                     )
         if inserted:
+            self._queue_track_move_witness(entity_id)
             self._invalidate_home_cache(user_id)
         result = self._direct_state(self._state_row(user_id, entity_id))
         result.pop("following", None)
@@ -5004,6 +5013,8 @@ class Catalog:
                     1 if played else -1,
                     now,
                 )
+        if entity[3] == "track" and (favorite or persisted_position or played):
+            self._queue_track_move_witness(entity_id)
         self._invalidate_home_cache(user_id)
         result = self._direct_state(self._state_row(user_id, entity_id))
         if summary_ready:

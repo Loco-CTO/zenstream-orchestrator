@@ -123,6 +123,19 @@ class AccountSyncService:
                         else None,
                     }
                 )
+            if (
+                outcome == "applied"
+                and state is not None
+                and operation.kind
+                in {"favorite", "watched", "checkpoint", "complete", "music_play"}
+                and (
+                    state.get("favorite")
+                    or state.get("positionSeconds")
+                    or state.get("playCount")
+                    or state.get("played")
+                )
+            ):
+                self.catalog._queue_track_move_witness(operation.targetId)
         return {
             "serverTime": datetime.now(UTC).isoformat(),
             **epochs(self.db, user_id),

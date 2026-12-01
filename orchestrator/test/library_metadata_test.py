@@ -1066,6 +1066,93 @@ class LibraryMetadataTest(unittest.TestCase):
         finally:
             db.close()
 
+    def test_witnessed_track_move_keeps_file_source_state_and_digest_binding(self):
+        from app.track_move_witness import TrackFile, read_witness
+
+        db, scanner = self._scanner_db()
+        self.addCleanup(db.close)
+        db.execute("ALTER TABLE media_files ADD COLUMN file_hash TEXT")
+        db.execute(
+            "CREATE TABLE media_sources(id TEXT,entity_id TEXT,media_file_id TEXT)"
+        )
+        db.execute(
+            "CREATE TABLE user_item_state(user_id TEXT,entity_id TEXT,favorite INTEGER,position_seconds REAL)"
+        )
+        root = Path(self.enterContext(tempfile.TemporaryDirectory())).resolve()
+        old_path = root / "Original/song.mp3"
+        old_path.parent.mkdir()
+        old_path.write_bytes(b"same audio bytes")
+        self._prepare_incremental_scan(scanner)
+        old_id = scanner._entity("library-1", None, "track", "Original/song.mp3")
+
+        def add_file(entity_id, file_id, path, *, with_witness=False):
+            path_stat = path.stat()
+            row = TrackFile(
+                entity_id,
+                file_id,
+                path.relative_to(root).as_posix(),
+                path_stat.st_size,
+                path_stat.st_mtime_ns,
+                None,
+            )
+            marker = None
+            if with_witness:
+                digest, _ = read_witness(root, row)
+                marker = row.bind_digest(digest)
+            fingerprint = _audio_inventory_fingerprint(row.size, row.modified_ns)
+            db.execute(
+                "INSERT INTO media_files(id,entity_id,relative_path,role,size,modified_ns,quick_fingerprint,file_hash) VALUES(?,?,?,'media',?,?,?,?)",
+                (
+                    file_id,
+                    entity_id,
+                    row.relative_path,
+                    row.size,
+                    row.modified_ns,
+                    fingerprint,
+                    marker,
+                ),
+            )
+            db.execute(
+                "INSERT INTO media_sources VALUES(?,?,?)",
+                (file_id + "-source", entity_id, file_id),
+            )
+            return row, marker
+
+        old_file, old_marker = add_file(old_id, "original", old_path, with_witness=True)
+        db.execute("INSERT INTO user_item_state VALUES('account',?,1,10)", (old_id,))
+        old_path.parent.rename(root / "Renamed")
+        destination = root / "Renamed/song.mp3"
+        os.utime(
+            destination, ns=(old_file.modified_ns, old_file.modified_ns + 3_000_000_000)
+        )
+        self._prepare_incremental_scan(scanner)
+        new_id = scanner._entity("library-1", None, "track", "Renamed/song.mp3")
+        new_file, _ = add_file(new_id, "replacement", destination)
+        scanner._reconcile_moved_entities("library-1", root, {"Original", "Renamed"})
+        self.assertEqual(
+            db.execute("SELECT id,relative_path FROM library_entities"),
+            [(old_id, "Renamed/song.mp3")],
+        )
+        digest = TrackFile(
+            old_id,
+            old_file.file_id,
+            old_file.relative_path,
+            old_file.size,
+            old_file.modified_ns,
+            old_marker,
+        ).witness_digest
+        self.assertEqual(
+            db.execute("SELECT id,relative_path,file_hash FROM media_files"),
+            [("original", "Renamed/song.mp3", new_file.bind_digest(digest))],
+        )
+        self.assertEqual(
+            db.execute("SELECT * FROM media_sources"),
+            [("original-source", old_id, "original")],
+        )
+        self.assertEqual(
+            db.execute("SELECT * FROM user_item_state"), [("account", old_id, 1, 10.0)]
+        )
+
     def test_movie_root_requires_a_playable_video(self):
         db, scanner = self._scanner_db()
         try:

@@ -22,6 +22,11 @@ the following names before a deterministic directory-order fallback:
 | Release | `album.nfo`, `release.nfo`, `<album-name>.nfo` |
 | Track | `track.nfo`, `recording.nfo`, `<media-name>.nfo` |
 
+A movie file directly in the library root uses its same-stem NFO (for example,
+`Example.mkv` and `Example.nfo`). A root-level NFO is not assigned if multiple
+video files have that stem. The generic `movie.nfo` name still applies in a
+dedicated movie directory.
+
 Generic episode and track names are associated when their directory contains a
 single media file. If a directory contains multiple episodes or tracks, use
 the media-name form to make the association unambiguous.

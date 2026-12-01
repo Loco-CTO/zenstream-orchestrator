@@ -1941,6 +1941,11 @@ class LibraryScanner:
         self._scan_complete = False
         try:
             self._check_termination(should_terminate)
+            movie_root_entries = None
+            if library["type"] == "movies" and targets is not None:
+                targets, movie_root_entries = self._movie_reconcile_targets(
+                    root, targets
+                )
             stage_context = {"root": str(root)}
             if targets is not None:
                 stage_context["targetCount"] = len(targets)
@@ -1957,7 +1962,12 @@ class LibraryScanner:
             )
             if library["type"] == "movies":
                 count = self._scan_movies(
-                    library_id, root, job_id, should_terminate, targets
+                    library_id,
+                    root,
+                    job_id,
+                    should_terminate,
+                    targets,
+                    root_entries=movie_root_entries,
                 )
             elif library["type"] == "tv_series":
                 count = self._scan_series(
@@ -3051,11 +3061,13 @@ class LibraryScanner:
                 "DELETE FROM metadata_cache WHERE provider='local' AND entity_type=? AND provider_id=?",
                 (entity_type, entity_id),
             )
+            # The local projection needs this association to find the entity
+            # and restore the previous provider fields before unlinking it.
+            self._project_local_nfo(entity_id, entity_type, {})
             self.db.execute(
                 "DELETE FROM entity_provider_ids WHERE entity_id=? AND provider='local'",
                 (entity_id,),
             )
-            self._project_local_nfo(entity_id, entity_type, {})
             self._mark_changed(entity_id, metadata_changed=True)
             return True
 
@@ -6010,6 +6022,62 @@ class LibraryScanner:
                 plan.append((season_dir, season_folder_number, episode_records))
         return plan
 
+    @staticmethod
+    def _movie_reconcile_targets(
+        root: Path, targets: set[str]
+    ) -> tuple[set[str], list[Path] | None]:
+        """Resolve edits/removals of flat movie files or NFOs by root-local stem."""
+        stems = set()
+        for target in targets:
+            path = Path(os.fspath(target).replace("\\", "/"))
+            if (
+                len(path.parts) == 1
+                and not path.is_absolute()
+                and not path.drive
+                and path.suffix.casefold() in VIDEO_EXTENSIONS | NFO_EXTENSIONS
+            ):
+                stems.add(_path_key(path.stem))
+        if not stems:
+            return targets, None
+        entries = list(root.iterdir())
+        return targets | {
+            path.name
+            for path in entries
+            if path.suffix.casefold() in VIDEO_EXTENSIONS
+            and _path_key(path.stem) in stems
+        }, entries
+
+    @classmethod
+    def _flat_movie_nfos(
+        cls, entries: list[Path]
+    ) -> dict[Path, tuple[Path, os.stat_result]]:
+        videos: dict[str, list[Path]] = {}
+        sidecars: dict[str, list[Path]] = {}
+        for path in entries:
+            suffix = path.suffix.casefold()
+            if suffix in NFO_EXTENSIONS:
+                sidecars.setdefault(_path_key(path.stem), []).append(path)
+            elif suffix in VIDEO_EXTENSIONS:
+                videos.setdefault(_path_key(path.stem), []).append(path)
+        result = {}
+        for stem, candidates in sidecars.items():
+            matches = [
+                path for path in videos.get(stem, []) if cls._is_supported_video(path)
+            ]
+            if len(matches) != 1:
+                continue
+            admitted = []
+            for path in candidates:
+                try:
+                    file_stat = path.lstat()
+                except OSError:
+                    continue
+                if stat.S_ISREG(file_stat.st_mode):
+                    admitted.append((path, file_stat))
+            if len(admitted) == 1:
+                result[matches[0]] = admitted[0]
+        return result
+
     def _scan_movies(
         self,
         library_id: str,
@@ -6017,6 +6085,8 @@ class LibraryScanner:
         job_id: str,
         should_terminate: Callable[[], bool],
         targets: set[str] | None = None,
+        *,
+        root_entries: list[Path] | None = None,
     ) -> int:
         self._set_stage(
             job_id,
@@ -6029,15 +6099,25 @@ class LibraryScanner:
             targets=sorted(targets) if targets else None,
         )
         enumeration_started = time.monotonic()
+        candidates = self._target_entries(root, targets)
         entries = sorted(
             (
                 path
-                for path in self._target_entries(root, targets)
+                for path in candidates
                 if self._is_directory_or_inaccessible(path)
                 or path.suffix.lower() in VIDEO_EXTENSIONS
             ),
             key=lambda path: _path_key(relative(str(root), str(path))),
         )
+        if root_entries is None:
+            root_entries = (
+                candidates
+                if targets is None
+                else list(root.iterdir())
+                if any(path.suffix.casefold() in VIDEO_EXTENSIONS for path in entries)
+                else []
+            )
+        flat_nfos = self._flat_movie_nfos(root_entries)
         logger.info(
             "library scan root enumeration complete library_id=%s job_id=%s type=movies root=%s entries=%s duration_seconds=%.1f",
             library_id,
@@ -6061,6 +6141,8 @@ class LibraryScanner:
             else:
                 try:
                     files = [(entry, entry.stat())]
+                    if entry in flat_nfos:
+                        files.append(flat_nfos[entry])
                 except OSError:
                     self._record_access_error(entry)
                     files = []

@@ -9,6 +9,7 @@ import time
 from datetime import datetime, timezone
 from functools import wraps
 from pathlib import Path
+from uuid import UUID
 
 from app.config import Config
 from app.images import LocalArtworkCache
@@ -274,6 +275,7 @@ class _CatalogReadContext:
         self.user_id = user_id
         self.entity_rows: dict[str, tuple | None] = {}
         self.provider_ids: dict[str, list[dict]] = {}
+        self.artist_follow_identities: dict[str, dict | None] = {}
         self.graph: tuple[dict, dict, dict] | None = None
         self.relationship_roots: set[str] = set()
         self.relationship_entities: dict[str, tuple[str | None, str]] = {}
@@ -811,6 +813,73 @@ class Catalog:
         if context is not None:
             context.provider_ids[entity_id] = values
         return values
+
+    def _artist_follow_identity_batch(
+        self, user_id: str, entity_ids: list[str]
+    ) -> dict[str, dict | None]:
+        observations: dict[str, dict | None] = dict.fromkeys(entity_ids)
+        if (
+            not entity_ids
+            or not self._has_table("entity_provider_ids")
+            or not self._has_table("account_sync_fields")
+        ):
+            return observations
+        for offset in range(0, len(entity_ids), 400):
+            ids = entity_ids[offset : offset + 400]
+            params = ",".join("?" for _ in ids)
+            rows = self.db.execute(
+                "SELECT e.id,p.provider_id,COALESCE(sync.revision,0) "
+                "FROM library_entities e JOIN entity_provider_ids p ON p.entity_id=e.id "
+                "JOIN user_library_access access ON access.library_id=e.library_id AND access.user_id=? "
+                "LEFT JOIN account_sync_fields sync ON sync.user_id=access.user_id "
+                "AND sync.target_id=e.id AND sync.field='following' "
+                f"WHERE e.id IN ({params}) AND e.entity_type='artist' "
+                "AND p.provider='musicbrainz' AND p.identifier_type='artist' AND NOT EXISTS ("
+                "SELECT 1 FROM entity_provider_ids other "
+                "JOIN library_entities duplicate ON duplicate.id=other.entity_id "
+                "WHERE other.provider=p.provider AND other.provider_id=p.provider_id "
+                "AND other.identifier_type=p.identifier_type AND duplicate.library_id=e.library_id "
+                "AND duplicate.entity_type='artist' AND duplicate.id<>e.id)",
+                [user_id, *ids],
+            )
+            for entity_id, mbid, version in rows:
+                try:
+                    canonical = isinstance(mbid, str) and str(UUID(mbid)) == mbid
+                except ValueError:
+                    canonical = False
+                if canonical:
+                    observations[entity_id] = {
+                        "musicBrainzId": mbid,
+                        "followingRevision": version,
+                    }
+        return observations
+
+    def _artist_follow_identity(self, user_id: str, artist_id: str) -> dict | None:
+        context = self._context(user_id)
+        if context and artist_id in context.artist_follow_identities:
+            return context.artist_follow_identities[artist_id]
+        observations = self._artist_follow_identity_batch(user_id, [artist_id])
+        if context:
+            context.artist_follow_identities.update(observations)
+        return observations[artist_id]
+
+    @staticmethod
+    def _consistent_artist_presentation(metadata: dict, mbid: str) -> bool:
+        # Metadata may come from an older localized/provider projection.
+        # It never supplies the observation, but a conflicting known identity
+        # makes the displayed snapshot unsuitable for guarded follows.
+        if metadata.get("provider") == "musicbrainz" and metadata.get(
+            "providerId"
+        ) not in (None, "", mbid):
+            return False
+        identities = metadata.get("ids")
+        return not isinstance(identities, list) or not any(
+            isinstance(identity, dict)
+            and identity.get("provider") == "musicbrainz"
+            and identity.get("identifierType", identity.get("type")) == "artist"
+            and identity.get("id") not in (None, "", mbid)
+            for identity in identities
+        )
 
     def _read_service(self) -> MetadataReadService:
         context = self._read_context.get()
@@ -1845,6 +1914,15 @@ class Catalog:
         self._preload_projected_states(user_id, list(context.entity_rows))
         self._preload_projected_metadata(user_id, list(context.entity_rows), language)
         self._preload_provider_ids(list(context.entity_rows))
+        artist_ids = [
+            row[0]
+            for row in rows
+            if row[3] == "artist" and row[0] not in context.artist_follow_identities
+        ]
+        if artist_ids:
+            context.artist_follow_identities.update(
+                self._artist_follow_identity_batch(user_id, artist_ids)
+            )
 
     def _hydrate_rows(
         self,
@@ -2871,6 +2949,12 @@ class Catalog:
             )
         elif row[3] == "release":
             value.update({"albumId": album_id, "artistId": artist_id})
+        if row[3] == "artist":
+            identity = self._artist_follow_identity(user_id, row[0])
+            if identity is not None and self._consistent_artist_presentation(
+                metadata, identity["musicBrainzId"]
+            ):
+                value["artistFollowIdentity"] = identity
         if row[3] in {"release", "track"}:
             value["artistCredits"] = self._catalog_music_artist_credits(
                 user_id, row[1], metadata

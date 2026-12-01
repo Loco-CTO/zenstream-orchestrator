@@ -140,6 +140,10 @@ def _sample(
         required_fields = set(schema.get("required", []))
         result = {}
         for name, property_schema in properties.items():
+            if owner == "CatalogItem" and name == "artistFollowIdentity":
+                # Generic CatalogItem fixtures model a movie. The music artist
+                # detail fixture covers the optional artist observation instead.
+                continue
             if request and property_schema.get("readOnly"):
                 continue
             if not request and property_schema.get("writeOnly"):

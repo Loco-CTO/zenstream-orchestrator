@@ -5,6 +5,7 @@ from typing import Any, Literal
 from uuid import UUID
 
 from app.account_sync import epochs, field_revision
+from app.artist_follow_repair import permits_repaired_artist_follow
 from app.notifications import FollowService
 from app.offline_playlists import apply_playlist, playlist_field
 from app.playlists import PlaylistService
@@ -191,6 +192,12 @@ class AccountSyncService:
             raise HTTPException(
                 400, "Follow operations require the movie, series, or artist identity."
             )
+        if (
+            field == "following"
+            and entity[3] == "artist"
+            and not permits_repaired_artist_follow(self.db, user_id, entity, operation)
+        ):
+            return "superseded"
         if not self._wins(user_id, operation, field):
             return "superseded"
         if field == "favorite":

@@ -6,6 +6,7 @@ import platform
 import re
 import shutil
 import signal
+import stat
 import subprocess
 import sys
 import threading
@@ -1893,6 +1894,14 @@ class PlaybackManager:
         except OSError:
             return False
 
+    @staticmethod
+    def _published_segment_ready(path: Path) -> bool:
+        try:
+            info = path.stat()
+        except FileNotFoundError:
+            return False
+        return stat.S_ISREG(info.st_mode) and info.st_size > 0
+
     def _publish_worker_segments(self, session_id: str) -> None:
         with self._lock:
             worker = self._session_workers.get(session_id)
@@ -1967,8 +1976,14 @@ class PlaybackManager:
                     )
                 output = spec["output"]
                 destination = output / f"segment-{index:06d}.ts"
-                self._publish_worker_segments(session_id)
-                if destination.is_file() and destination.stat().st_size > 0:
+                # A publisher may have filled this miss while the request waited
+                # for the session lock. The public path is shared by all seek
+                # generations; worker-only files still go through publication.
+                ready = self._published_segment_ready(destination)
+                if not ready:
+                    self._publish_worker_segments(session_id)
+                    ready = self._published_segment_ready(destination)
+                if ready:
                     logger.info(
                         "playback segment ready session_id=%s index=%s generation=%s",
                         session_id,
@@ -2032,8 +2047,7 @@ class PlaybackManager:
                 process = worker.get("process") if worker else None
                 if process is not None and process.poll() is not None:
                     self._publish_worker_segments(session_id)
-                    destination = output / f"segment-{index:06d}.ts"
-                    if destination.is_file() and destination.stat().st_size > 0:
+                    if self._published_segment_ready(destination):
                         return destination
                     raise HTTPException(
                         502,

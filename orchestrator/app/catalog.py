@@ -5571,7 +5571,12 @@ class Catalog:
         return names[series_id]
 
     def _home_discovery_items(
-        self, user_id: str, language: str, allowed: set[str]
+        self,
+        user_id: str,
+        language: str,
+        allowed: set[str],
+        *,
+        result_limit: int = HOME_DISCOVERY_CANDIDATE_LIMIT,
     ) -> list[dict]:
         context = self._context(user_id)
         read_model_ready = self._read_model_ready() and self._has_table(
@@ -5648,7 +5653,9 @@ class Catalog:
 
         candidates.sort(key=lambda value: value[1])
         candidates.sort(key=lambda value: value[0], reverse=True)
-        selected = candidates[:HOME_DISCOVERY_CANDIDATE_LIMIT]
+        # Only hydrate the ranked prefix this caller can return. The aggregate
+        # Home and derived rows still use the full discovery pool.
+        selected = candidates[:result_limit]
         rows = [value[2] for value in selected]
         dates = {value[1]: value[3] for value in selected}
         self._preload_projected_states(user_id, [row[0] for row in rows])
@@ -5656,11 +5663,18 @@ class Catalog:
         return self._hydrate_rows(user_id, rows, language, dates)
 
     @_catalog_read
-    def home_featured(self, user_id: str, language: str) -> list[dict]:
+    def home_featured(
+        self, user_id: str, language: str, *, limit: int | None = None
+    ) -> list[dict]:
         allowed = self.allowed_libraries(user_id)
         if not allowed:
             return []
-        return self._home_discovery_items(user_id, language, allowed)[:25]
+        return self._home_discovery_items(
+            user_id,
+            language,
+            allowed,
+            result_limit=min(limit, 25) if limit is not None else 25,
+        )
 
     @_catalog_read
     def home_recommendations(self, user_id: str, language: str) -> list[dict]:

@@ -17,3 +17,7 @@ Apply grants before returning catalog, playback, offline, artwork, or resource d
 ## Change and verification route
 
 Start with `orchestrator/app/client_auth.py`, `orchestrator/app/playback.py`, the lease and session models, and `client_routes.py`. If changing public request or response behavior, refresh the curated OpenAPI snapshot and fixtures using `contracts/README.md`, then run the relevant server and client fixture checks.
+
+## Playback worker capacity
+
+The configured global and per-account transcode limits count live playback workers, not viewers or retained HLS segments. A seek can replace its own live worker once the old process has stopped. A session with only retained output must obtain capacity again to generate a missing segment. At capacity, already-published segments remain available and missing segments return a retryable 503; new negotiations still report 429. A zero limit remains unlimited.

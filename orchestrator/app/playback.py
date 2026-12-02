@@ -2195,6 +2195,10 @@ class PlaybackManager:
                 },
                 sort_keys=True,
             )
+        elif state == "stopping" and existing_failure == "PLAYBACK_IDLE_TIMEOUT":
+            # Keep the watchdog's stable reason, not its internal snapshot.
+            # Stopping sessions must remain terminal and unavailable for reuse.
+            failure_code = existing_failure
         if state == "failed":
             logger.error(
                 "ffmpeg failed session_id=%s generation=%s return_code=%s stderr_tail=%s",

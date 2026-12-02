@@ -9399,7 +9399,10 @@
           "catalog": true,
           "main": "x",
           "playback": true,
-          "version": "x"
+          "version": "x",
+          "videoStreamingProfiles": [
+            "video-480p-v1"
+          ]
         },
         "contentType": "application/json",
         "schemaRef": "#/components/schemas/PublicConfigResponse",

@@ -36,6 +36,41 @@ prevents honoring it. `directPlayOnly` does not permit a transcode. An
 explicit audio transcode can still request the Data Saver target; omit the
 profile to use a conflicting manual override.
 
+## Initial video streaming quality
+
+`GET /api/config` advertises `videoStreamingProfiles` when FFprobe and FFmpeg
+with libx264/AAC are available. A client can explicitly choose one initial
+profile via `videoStreamingProfile` on the video negotiation request. An old
+client, a user choosing Original, or a conflicting manual override should omit
+the field. This is one fixed HLS encode, not live adaptive bitrate selection.
+
+| Profile | Landscape box (portrait transposes) | H.264 target / VBV maxrate | AAC target |
+| --- | --- | --- | --- |
+| `video-480p-v1` | 854 × 480 | 1,000 / 1,250 kb/s | 128 kb/s |
+| `video-720p-v1` | 1280 × 720 | 2,000 / 2,500 kb/s | 128 kb/s |
+
+Explicit profiles always use HLS to avoid returning an original with unknown
+instantaneous bitrate. They do not upscale and retain display aspect ratio.
+Smaller client `maxWidth` and `maxHeight` constrain the encode further. A
+positive `maxStreamingBitrate`, if supplied, must permit the fixed video
+maxrate and the audio target if present. Those are encoder settings, not a
+strict bandwidth ceiling; audio, multiplexing, and short bursts contribute to
+actual traffic. Silent sources stay silent. Known HDR/Dolby Vision sources
+require Original because these profiles do not perform HDR tone mapping.
+
+Only a successful video profile response includes `videoStreamingProfile`,
+`transport: "hls"`, `videoTargetBitrate`, and `videoEncoderMaxBitrate`. It
+echoes the chosen `sourceId` and numeric `audioStreamId` (or null for silent
+video); `audioTargetBitrate` is present only when audio is encoded. Subtitle
+descriptors and existing subtitle handling remain on that same source. These
+profiles do not add subtitle muxing or burn-in to HLS.
+
+If the client cannot honor the profile, the request is direct-only or
+conflicting, or the server returns an unavailable/at-capacity error, do not
+silently request Original. Require a positive profile acknowledgment before
+opening the returned media. Existing playback authorization, lease, worker
+admission, and seek/cleanup behavior are unchanged.
+
 ## Change and verification route
 
 Start with `orchestrator/app/client_auth.py`, `orchestrator/app/playback.py`, the lease and session models, and `client_routes.py`. If changing public request or response behavior, refresh the curated OpenAPI snapshot and fixtures using `contracts/README.md`, then run the relevant server and client fixture checks.

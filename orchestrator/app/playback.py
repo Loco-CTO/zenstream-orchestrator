@@ -12,6 +12,7 @@ import threading
 import time
 import uuid
 from datetime import datetime, timedelta, timezone
+from functools import lru_cache
 from pathlib import Path
 
 from app.catalog import Catalog
@@ -29,6 +30,7 @@ from app.lyrics import choose_lyrics, embedded_lyrics, parse_lyrics_text
 from app.media_probe import (
     audio_probe_from_mutagen,
     first_audio_stream,
+    is_attached_picture,
     select_usable_video_stream,
 )
 from app.models.playback_access_lease import (
@@ -43,6 +45,8 @@ from fastapi import HTTPException
 logger = get_logger("playback")
 PLAYBACK_RESOURCE_TICKET_TTL_SECONDS = 15 * 60
 PLAYABLE_ROLE = "media"
+AUDIO_DATA_SAVER_PROFILE = "data-saver-v1"
+AUDIO_DATA_SAVER_BITRATE = 128_000
 
 
 def _iso(value: datetime | None = None) -> str:
@@ -77,6 +81,37 @@ def ffmpeg_path() -> str | None:
 
 def ffprobe_path() -> str | None:
     return _media_tool_path("ffprobe")
+
+
+@lru_cache(maxsize=8)
+def _has_aac_encoder(executable: str) -> bool:
+    """Check installed FFmpeg capabilities once per executable path."""
+    try:
+        probe = subprocess.run(
+            [executable, "-hide_banner", "-encoders"],
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            check=True,
+            timeout=3,
+            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+        )
+    except (OSError, subprocess.SubprocessError):
+        return False
+    for line in probe.stdout.splitlines():
+        fields = line.split()
+        if len(fields) >= 2 and fields[0].startswith("A") and fields[1] == "aac":
+            return True
+    return False
+
+
+def supported_audio_streaming_profiles(executable: str | None) -> list[str]:
+    return (
+        [AUDIO_DATA_SAVER_PROFILE]
+        if executable and _has_aac_encoder(executable)
+        else []
+    )
 
 
 def _mutagen_audio_probe(path: Path) -> dict | None:
@@ -965,6 +1000,99 @@ class PlaybackManager:
             return "audio-transcode"
         return "video-transcode"
 
+    @staticmethod
+    def _without_cover_art(source: dict) -> dict:
+        streams = source.get("streams", [])
+        filtered = [
+            stream
+            for stream in streams
+            if not (stream.get("codec_type") == "video" and is_attached_picture(stream))
+        ]
+        clean = {**source, "streams": filtered}
+        if len(filtered) != len(streams) and not any(
+            stream.get("codec_type") == "video" for stream in filtered
+        ):
+            clean.update(width=None, height=None, videoCodec=None)
+        return clean
+
+    def _data_saver_mode(
+        self, user_id: str, entity_id: str, source: dict, profile: dict
+    ) -> tuple[str, dict]:
+        entity = self.catalog.require_entity(user_id, entity_id)
+        audio_source = self._without_cover_art(source)
+        audio = self._stream_for_profile(audio_source, profile)
+        try:
+            audio_index = int(audio.get("index", -1))
+        except (TypeError, ValueError, OverflowError):
+            audio_index = -1
+        if (
+            entity[3] != "track"
+            or audio_index < 0
+            or self._source_has_video(audio_source)
+        ):
+            raise HTTPException(
+                409,
+                detail={
+                    "code": "AUDIO_STREAMING_PROFILE_UNSUPPORTED_SOURCE",
+                    "message": "Data Saver requires a verified audio-only music source.",
+                },
+            )
+        requested = str(profile.get("requestedMode") or "").strip().lower()
+        if requested not in {"", "audio-transcode"}:
+            raise HTTPException(
+                400,
+                detail={
+                    "code": "AUDIO_STREAMING_PROFILE_CONFLICT",
+                    "message": "Data Saver cannot be combined with this playback mode.",
+                },
+            )
+        profile = {**profile, "audioStreamId": audio_index, "requestedMode": requested}
+        # Direct returns the whole original. Only allow a known low total
+        # bitrate and one audio stream; never imply an unprobed bitrate is low.
+        audio_count = sum(
+            stream.get("codec_type") == "audio" for stream in audio_source["streams"]
+        )
+        try:
+            bitrate = int(source.get("bitrate") or 0)
+            maximum = int(profile.get("maxStreamingBitrate") or 0)
+            max_channels = int(profile.get("maxAudioChannels") or 2)
+        except (TypeError, ValueError, OverflowError) as error:
+            raise HTTPException(
+                400,
+                detail={
+                    "code": "AUDIO_STREAMING_PROFILE_CONFLICT",
+                    "message": "The playback limits are invalid for Data Saver.",
+                },
+            ) from error
+        if (
+            0 < bitrate <= AUDIO_DATA_SAVER_BITRATE
+            and audio_count == 1
+            and (audio.get("codec_name") or source.get("audioCodec"))
+            # A legacy probe that recorded cover dimensions as video would
+            # still label its direct file as video. Repair it via audio HLS.
+            and not self._source_has_video({**source, "streams": []})
+            and self._playback_mode(audio_source, profile) == "direct"
+        ):
+            return "direct", profile
+
+        if profile.get("directPlayOnly") is not True:
+            codecs = self._profile_values(
+                profile, "audioCodecs", {"aac", "opus", "vorbis"}
+            )
+            if (
+                not any("aac" in self._codec_values(codec) for codec in codecs)
+                or max_channels < 2
+                or (maximum and maximum < AUDIO_DATA_SAVER_BITRATE)
+            ):
+                raise HTTPException(
+                    409,
+                    detail={
+                        "code": "AUDIO_STREAMING_PROFILE_CONFLICT",
+                        "message": "The client cannot play the Data Saver AAC profile.",
+                    },
+                )
+        return "audio-transcode", profile
+
     @classmethod
     def _direct(cls, source: dict, profile: dict) -> bool:
         return cls._playback_mode(source, profile) == "direct"
@@ -1033,6 +1161,27 @@ class PlaybackManager:
                     "message": "Use the canonical playback contract.",
                 },
             )
+        audio_profile = profile.get("audioStreamingProfile")
+        if audio_profile is not None:
+            if audio_profile != AUDIO_DATA_SAVER_PROFILE:
+                raise HTTPException(
+                    400,
+                    detail={
+                        "code": "UNSUPPORTED_AUDIO_STREAMING_PROFILE",
+                        "message": "This audio streaming profile is not supported.",
+                    },
+                )
+            audio_stream_id = profile.get("audioStreamId")
+            if audio_stream_id is not None and (
+                type(audio_stream_id) is not int or audio_stream_id < 0
+            ):
+                raise HTTPException(
+                    400,
+                    detail={
+                        "code": "INVALID_AUDIO_TRACK",
+                        "message": "Data Saver requires a numeric audio stream index.",
+                    },
+                )
         sources = self.sources(user_id, entity_id)
         if not sources:
             raise HTTPException(
@@ -1063,6 +1212,12 @@ class PlaybackManager:
                     "message": "The selected audio track is unavailable.",
                 },
             )
+        if audio_profile is not None:
+            selected_mode, profile = self._data_saver_mode(
+                user_id, entity_id, source, profile
+            )
+        else:
+            selected_mode = self._playback_mode(source, profile)
         direct_only = profile.get("directPlayOnly") is True
         logger.info(
             "playback negotiation entity_id=%s source_id=%s engine=%s force_transcoding=%s direct_play_only=%s",
@@ -1072,7 +1227,6 @@ class PlaybackManager:
             profile.get("forceTranscoding") is True,
             direct_only,
         )
-        selected_mode = self._playback_mode(source, profile)
         selected_audio = self._stream_for_profile(source, profile)
         logger.info(
             "playback decision entity_id=%s source_id=%s mode=%s container=%s video_codec=%s audio_codec=%s channels=%s bitrate=%s max_bitrate=%s",
@@ -1130,6 +1284,12 @@ class PlaybackManager:
                 "durationSeconds": source.get("durationSeconds"),
                 "accessExpiresIn": PLAYBACK_RESOURCE_TICKET_TTL_SECONDS,
             }
+            if audio_profile is not None:
+                result.update(
+                    audioStreamingProfile=audio_profile,
+                    transport="direct",
+                    mimeType=self._mime(self._without_cover_art(source)),
+                )
             if lease_mode:
                 self.access_leases.create(
                     access,
@@ -1161,6 +1321,12 @@ class PlaybackManager:
         result["startPositionSeconds"] = start_time
         result["durationSeconds"] = source.get("durationSeconds")
         result["accessExpiresIn"] = PLAYBACK_RESOURCE_TICKET_TTL_SECONDS
+        if audio_profile is not None:
+            result.update(
+                audioStreamingProfile=audio_profile,
+                transport="hls",
+                audioTargetBitrate=AUDIO_DATA_SAVER_BITRATE,
+            )
         if lease_mode:
             self.access_leases.create(
                 access,
@@ -1241,7 +1407,27 @@ class PlaybackManager:
                     "message": "FFmpeg is not available.",
                 },
             )
-        session_key = self._transcode_key(user_id, entity_id, source, profile)
+        if profile.get(
+            "audioStreamingProfile"
+        ) == AUDIO_DATA_SAVER_PROFILE and not _has_aac_encoder(executable):
+            raise HTTPException(
+                503,
+                detail={
+                    "code": "AUDIO_STREAMING_PROFILE_UNAVAILABLE",
+                    "message": "The Data Saver AAC encoder is not available.",
+                },
+            )
+        session_key = self._transcode_key(
+            user_id,
+            entity_id,
+            source,
+            profile,
+            transcode_mode=(
+                transcode_mode
+                if profile.get("audioStreamingProfile") == AUDIO_DATA_SAVER_PROFILE
+                else None
+            ),
+        )
         reused_session: tuple[str, Path, subprocess.Popen | None] | None = None
         with self._lock:
             base_key = session_key[:3]
@@ -1470,7 +1656,8 @@ class PlaybackManager:
             and selected_audio_codec == "aac"
             and selected_audio_channels <= 2
         )
-        has_video = self._source_has_video(source)
+        data_saver = profile.get("audioStreamingProfile") == AUDIO_DATA_SAVER_PROFILE
+        has_video = not data_saver and self._source_has_video(source)
         command = [
             spec["executable"],
             "-hide_banner",
@@ -1498,7 +1685,8 @@ class PlaybackManager:
             command.append("-vn")
         command.extend(["-map", audio_map, "-c:a", "copy" if copy_audio else "aac"])
         if not copy_audio:
-            command.extend(["-ac", "2", "-ar", "48000", "-b:a", "192k"])
+            bitrate = str(AUDIO_DATA_SAVER_BITRATE) if data_saver else "192k"
+            command.extend(["-ac", "2", "-ar", "48000", "-b:a", bitrate])
         maximum_bitrate = profile.get("maxStreamingBitrate")
         if maximum_bitrate and mode == "video-transcode":
             command.extend(
@@ -1809,12 +1997,17 @@ class PlaybackManager:
         source: dict,
         profile: dict,
         start_time: float = 0.0,
+        *,
+        transcode_mode: str | None = None,
     ) -> tuple[str, str, str, str]:
         settings = {
             "audioStreamId": profile.get("audioStreamId"),
             "maxStreamingBitrate": profile.get("maxStreamingBitrate"),
-            "transcodeMode": PlaybackManager._playback_mode(source, profile),
+            "transcodeMode": transcode_mode
+            or PlaybackManager._playback_mode(source, profile),
         }
+        if profile.get("audioStreamingProfile") == AUDIO_DATA_SAVER_PROFILE:
+            settings["audioStreamingProfile"] = AUDIO_DATA_SAVER_PROFILE
         return (
             user_id,
             entity_id,

@@ -14,6 +14,10 @@ When a client and server negotiate leases, renew the active lease without changi
 
 Apply grants before returning catalog, playback, offline, artwork, or resource data. Do not reuse one capability class to authorize another.
 
+## HLS wait capacity
+
+Playlist and ready-segment lookups use the regular control workers. A request for a segment that has not been published yet uses a separate bounded wait lane so it does not take up control capacity while FFmpeg produces the bytes. Set `HLS_WAIT_WORKERS` or `HLS_WAIT_QUEUE` to tune this lane; they default to the control-worker and control-queue limits (8 and 32 by default). When the wait lane fills, excess missing-segment requests return 503 with `Retry-After: 1`. These limits cover HTTP waits, not the number of FFmpeg transcodes.
+
 ## Audio Data Saver
 
 `GET /api/config` lists Data Saver in `audioStreamingProfiles` only when
@@ -74,3 +78,7 @@ admission, and seek/cleanup behavior are unchanged.
 ## Change and verification route
 
 Start with `orchestrator/app/client_auth.py`, `orchestrator/app/playback.py`, the lease and session models, and `client_routes.py`. If changing public request or response behavior, refresh the curated OpenAPI snapshot and fixtures using `contracts/README.md`, then run the relevant server and client fixture checks.
+
+## Playback worker capacity
+
+The configured global and per-account transcode limits count live playback workers, not viewers or retained HLS segments. A seek can replace its own live worker once the old process has stopped. A session with only retained output must obtain capacity again to generate a missing segment. At capacity, already-published segments remain available and missing segments return a retryable 503; new negotiations still report 429. A zero limit remains unlimited.

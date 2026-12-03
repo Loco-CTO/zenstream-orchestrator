@@ -1247,11 +1247,10 @@ async def home(
         return _catalog_response(
             {
                 "latestItems": await run_foreground(
-                    catalog.home_featured, account["id"], preferred
+                    catalog.home_featured, account["id"], preferred, limit=limit
                 )
             },
             view,
-            limit,
         )
     if section == "continueWatching":
         return _catalog_response(

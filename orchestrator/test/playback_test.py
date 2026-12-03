@@ -346,6 +346,38 @@ class PlaybackTest(unittest.TestCase):
         self.assertEqual(command[command.index("-pix_fmt") + 1], "yuv420p")
         self.assertEqual(command[command.index("-profile:v") + 1], "main")
 
+    def test_worker_finalization_preserves_only_safe_idle_reason_for_stopping(self):
+        with tempfile.TemporaryDirectory() as directory:
+            for existing_code, expected_code in (
+                ("PLAYBACK_IDLE_TIMEOUT", "PLAYBACK_IDLE_TIMEOUT"),
+                (None, None),  # Explicit user cancellation.
+                ("unknown_internal_reason", None),
+            ):
+                with self.subTest(existing_code=existing_code):
+                    manager = object.__new__(PlaybackManager)
+                    manager.db = MagicMock()
+                    manager.db.execute.side_effect = [
+                        [(directory, "ready", None)],
+                        [(directory, "stopping", existing_code)],
+                        None,
+                    ]
+                    manager._publish_worker_segments = MagicMock()
+                    process = SimpleNamespace(
+                        returncode=-15, stderr=None, wait=lambda: None
+                    )
+                    with (
+                        patch.dict(
+                            manager._session_workers,
+                            {"session": {"process": process, "generation": 2}},
+                        ),
+                        self.assertLogs("zenstream.playback", "INFO"),
+                    ):
+                        manager._watch("user", "session", process, 2)
+                    query, params = manager.db.execute.call_args.args
+                    self.assertIn("process_id=NULL", query)
+                    self.assertEqual(params[0], "stopping")
+                    self.assertEqual(params[2:], (expected_code, None, "session", 2))
+
     def test_failed_session_output_returns_structured_diagnostics(self):
         with tempfile.TemporaryDirectory() as directory:
             manager = object.__new__(PlaybackManager)

@@ -41,6 +41,7 @@ from app.models.playback_access_lease import (
 from app.models.playback_settings import PlaybackSettings
 from app.models.playback_viewer import PlaybackViewerStore
 from app.paths import transcode_directory
+from app.playback_diagnostics import PlaybackStartupDiagnostics, log_negotiate
 from app.video_streaming import (
     VIDEO_STREAMING_PROFILES,
     video_profile_error,
@@ -1288,6 +1289,25 @@ class PlaybackManager:
         auth_session_id: str | None = None,
         ip_address: str | None = None,
     ) -> dict:
+        start_ns = time.monotonic_ns()
+        try:
+            result = self._negotiate(
+                user_id, entity_id, profile, auth_session_id, ip_address
+            )
+        except Exception as error:
+            log_negotiate(start_ns, error=error)
+            raise
+        log_negotiate(start_ns, result=result)
+        return result
+
+    def _negotiate(
+        self,
+        user_id: str,
+        entity_id: str,
+        profile: dict,
+        auth_session_id: str | None,
+        ip_address: str | None,
+    ) -> dict:
         forbidden = {
             "EnableTranscoding",
             "MediaSourceId",
@@ -1382,27 +1402,6 @@ class PlaybackManager:
         else:
             selected_mode = self._playback_mode(source, profile)
         direct_only = profile.get("directPlayOnly") is True
-        logger.info(
-            "playback negotiation entity_id=%s source_id=%s engine=%s force_transcoding=%s direct_play_only=%s",
-            entity_id,
-            source["id"],
-            profile.get("engine"),
-            profile.get("forceTranscoding") is True,
-            direct_only,
-        )
-        selected_audio = self._stream_for_profile(source, profile)
-        logger.info(
-            "playback decision entity_id=%s source_id=%s mode=%s container=%s video_codec=%s audio_codec=%s channels=%s bitrate=%s max_bitrate=%s",
-            entity_id,
-            source["id"],
-            selected_mode,
-            source.get("container"),
-            source.get("videoCodec"),
-            selected_audio.get("codec_name") or source.get("audioCodec"),
-            selected_audio.get("channels"),
-            source.get("bitrate"),
-            profile.get("maxStreamingBitrate"),
-        )
         lease_mode = profile.get("playbackAccessMode") == "lease-v1"
         if lease_mode and not auth_session_id:
             raise HTTPException(401, "Authentication required.")
@@ -1731,6 +1730,9 @@ class PlaybackManager:
                 "path": path,
                 "output": output,
                 "generation": generation,
+                "startup_diagnostics": PlaybackStartupDiagnostics(
+                    session_id, transcode_mode
+                ),
             }
             try:
                 self._start_worker_locked(session_id, start_index)
@@ -1923,6 +1925,7 @@ class PlaybackManager:
         output: Path,
         process: subprocess.Popen,
         generation: int,
+        diagnostics: PlaybackStartupDiagnostics | None = None,
     ) -> None:
         deadline = time.monotonic() + self._startup_timeout_seconds
         last_snapshot = None
@@ -1935,6 +1938,8 @@ class PlaybackManager:
                     and worker.get("generation") == generation
                 )
             if not current:
+                if diagnostics:
+                    diagnostics.readiness("worker_changed")
                 return
             self._publish_worker_segments(session_id)
             snapshot = self._playlist_snapshot(output)
@@ -1951,14 +1956,12 @@ class PlaybackManager:
                     "UPDATE playback_sessions SET state='ready',started_at=? WHERE id=? AND state='starting' AND seek_generation=?",
                     (_iso(), session_id, generation),
                 )
-                logger.info(
-                    "playback ready session_id=%s generation=%s snapshot=%s",
-                    session_id,
-                    generation,
-                    snapshot,
-                )
+                if diagnostics:
+                    diagnostics.readiness("ready")
                 return
             if process.poll() is not None:
+                if diagnostics:
+                    diagnostics.readiness("worker_ended")
                 return
             time.sleep(0.05)
         with self._lock:
@@ -1969,7 +1972,11 @@ class PlaybackManager:
                 and worker.get("generation") == generation
             )
         if not current or process.poll() is not None:
+            if diagnostics:
+                diagnostics.readiness("worker_ended" if current else "worker_changed")
             return
+        if diagnostics:
+            diagnostics.readiness("timeout")
         logger.warning(
             "playback startup timeout session_id=%s generation=%s snapshot=%s",
             session_id,
@@ -2169,9 +2176,14 @@ class PlaybackManager:
             args=(spec["user_id"], session_id, process, generation),
             daemon=True,
         ).start()
+        diagnostics = spec.get("startup_diagnostics")
+        if diagnostics and not diagnostics.monitor_started:
+            diagnostics.monitor_started = True
+        else:
+            diagnostics = None
         threading.Thread(
             target=self._monitor_startup,
-            args=(session_id, spec["output"], process, generation),
+            args=(session_id, spec["output"], process, generation, diagnostics),
             daemon=True,
         ).start()
         threading.Thread(
@@ -2376,7 +2388,7 @@ class PlaybackManager:
                     self._publish_worker_segments(session_id)
                     ready = self._published_segment_ready(destination)
                 if ready:
-                    logger.info(
+                    logger.debug(
                         "playback segment ready session_id=%s index=%s generation=%s",
                         session_id,
                         index,
@@ -2837,10 +2849,19 @@ class PlaybackManager:
         path = output / filename
         if path.parent != output:
             raise HTTPException(404, "Playback session not found.")
+        # Lookup existing startup state only after ownership validation.
+        # Do not allocate it on reads of old sessions or playlists.
+        spec = self._session_specs.get(session_id) if index is not None else None
+        diagnostics = spec.get("startup_diagnostics") if spec else None
         if index is not None and not path.is_file():
             if not wait_for_segment:
                 return None
-            path = self._ensure_segment(user_id, session_id, index)
+            try:
+                path = self._ensure_segment(user_id, session_id, index)
+            except HTTPException as error:
+                if diagnostics:
+                    diagnostics.first_segment_failed(error)
+                raise
         if not path.is_file():
             snapshot = self._playlist_snapshot(output)
             logger.warning(
@@ -2871,6 +2892,8 @@ class PlaybackManager:
             filename,
             rows[0][1],
         )
+        if diagnostics:
+            diagnostics.first_segment()
         return path
 
     def session_status(self, user_id: str, session_id: str) -> dict:

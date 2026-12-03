@@ -75,6 +75,28 @@ silently request Original. Require a positive profile acknowledgment before
 opening the returned media. Existing playback authorization, lease, worker
 admission, and seek/cleanup behavior are unchanged.
 
+## Playback startup diagnostics
+
+The existing local Orchestrator log emits a compact `playback_startup` record
+with `stage`, `reason`, `mode`, `elapsed_ms`, and `correlation`. Each
+authenticated negotiation that reaches the playback service emits a service
+duration and outcome, excluding network transit, earlier authentication, and
+queue time. Direct playback does not emit HLS stages.
+
+For a new HLS session, the initial worker has one readiness outcome. The
+first successful segment resolution is measured before handing the file to
+the HTTP response, not after client download, buffering, or first frame.
+If the segment wait fails before that success, at most one recognized
+capacity, timeout, or worker error is recorded; later retries and segments do
+not add more startup records. Initial worker and segment timings share the
+monotonic time of HLS admission. A reused session retains its original
+startup records rather than restarting its clock.
+
+Correlations are opaque and work only within this server process. Records
+exclude account, catalog, and raw session identifiers, paths, URLs, access
+tickets, request metadata, and exception text. The records stay in the
+existing rotating local log; there is no new endpoint or remote telemetry.
+
 ## Change and verification route
 
 Start with `orchestrator/app/client_auth.py`, `orchestrator/app/playback.py`, the lease and session models, and `client_routes.py`. If changing public request or response behavior, refresh the curated OpenAPI snapshot and fixtures using `contracts/README.md`, then run the relevant server and client fixture checks.

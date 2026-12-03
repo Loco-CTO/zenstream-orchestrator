@@ -47,7 +47,7 @@ from app.client_auth import (
     websocket_account,
 )
 from app.discord_webhooks import publish as publish_discord
-from app.foreground import run_auth, run_control, run_foreground
+from app.foreground import run_auth, run_control, run_foreground, run_hls_wait
 from app.images import LocalArtworkCache
 from app.intro_outro import IntroOutroStore
 from app.language_registry import language_options
@@ -1247,11 +1247,10 @@ async def home(
         return _catalog_response(
             {
                 "latestItems": await run_foreground(
-                    catalog.home_featured, account["id"], preferred
+                    catalog.home_featured, account["id"], preferred, limit=limit
                 )
             },
             view,
-            limit,
         )
     if section == "continueWatching":
         return _catalog_response(
@@ -2100,7 +2099,14 @@ async def playback_output(session_id: str, filename: str, request: Request):
         filename,
         account["id"],
     )
-    path = await run_control(media.session_file, account["id"], session_id, filename)
+    path = await run_control(
+        media.session_file, account["id"], session_id, filename, wait_for_segment=False
+    )
+    if path is None:
+        # A queued request must check session validity again before it waits.
+        path = await run_hls_wait(
+            media.session_file, account["id"], session_id, filename
+        )
     if path.suffix.lower() == ".m3u8":
         access = request.query_params.get("access") or ""
         playlist = await run_control(_read_playlist, path, access)

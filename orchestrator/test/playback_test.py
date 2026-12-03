@@ -1,7 +1,10 @@
 import json
 import sys
 import tempfile
+import threading
 import unittest
+from concurrent.futures import ThreadPoolExecutor
+from contextlib import contextmanager
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
@@ -131,6 +134,150 @@ class PlaybackTest(unittest.TestCase):
         self.assertEqual(PlaybackManager._segment_index("segment-000012.ts"), 12)
         self.assertIsNone(PlaybackManager._segment_index("segment-12.ts.tmp"))
         self.assertIsNone(PlaybackManager._segment_index("../segment-000012.ts"))
+
+    def _segment_manager(self, output):
+        manager = object.__new__(PlaybackManager)
+        manager.db = MagicMock()
+        manager._cleanup_expired = MagicMock()
+        manager.db.execute.return_value = [(str(output), "ready", None, None)]
+        manager._session_lock = MagicMock(return_value=threading.RLock())
+        manager._session_specs = {"session-1": {"output": output}}
+        manager._session_workers = {}
+        manager._start_worker_locked = MagicMock()
+        return manager
+
+    def test_queued_segment_waiter_reuses_published_bytes_across_seek_generation(self):
+        with tempfile.TemporaryDirectory() as directory:
+            output = Path(directory)
+            manager = self._segment_manager(output)
+            lock = threading.RLock()
+            queued = threading.Event()
+
+            @contextmanager
+            def acquire_waiter_lock():
+                queued.set()
+                with lock:
+                    yield
+
+            manager._session_lock.side_effect = lambda _: acquire_waiter_lock()
+            manager._publish_worker_segments = MagicMock()
+            old_worker = output / "worker-000001"
+            old_worker.mkdir()
+            new_worker = output / "worker-000002"
+            new_worker.mkdir()
+            filename = "segment-000003.ts"
+            staged = old_worker / filename
+            staged.write_bytes(b"published bytes")
+            (new_worker / filename).write_bytes(b"unpublished replacement")
+            (new_worker / "worker.m3u8").write_text(f"#EXTM3U\n{filename}\n")
+            manager._session_workers["session-1"] = {
+                "generation": 1,
+                "worker_dir": old_worker,
+            }
+
+            with ThreadPoolExecutor(max_workers=1) as executor:
+                with lock:
+                    result = executor.submit(
+                        manager.session_file, "user-1", "session-1", filename
+                    )
+                    self.assertTrue(queued.wait(2))
+                    staged.replace(output / filename)
+                    with manager._lock:
+                        manager._session_workers["session-1"] = {
+                            "generation": 2,
+                            "worker_dir": new_worker,
+                        }
+                path = result.result(timeout=2)
+
+            self.assertEqual(path, output / filename)
+            self.assertEqual(path.read_bytes(), b"published bytes")
+            self.assertTrue((new_worker / filename).exists())
+            manager._cleanup_expired.assert_called_once_with()
+            manager._session_lock.assert_called_once_with("session-1")
+            manager._publish_worker_segments.assert_not_called()
+            manager._start_worker_locked.assert_not_called()
+            calls = manager.db.execute.call_args_list
+            self.assertEqual(len(calls), 3)
+            self.assertIn("expires_at>?", calls[0].args[0])
+            self.assertEqual(calls[0].args[1][:2], ("session-1", "user-1"))
+            for call in calls[1:]:
+                self.assertIn("SET last_accessed_at=", call.args[0])
+                self.assertEqual(call.args[1][1:], ("session-1", "user-1"))
+
+    def test_missing_segment_is_still_published_from_current_worker(self):
+        with tempfile.TemporaryDirectory() as directory:
+            output = Path(directory)
+            manager = self._segment_manager(output)
+            worker_dir = output / "worker-000002"
+            worker_dir.mkdir()
+            filename = "segment-000003.ts"
+            (worker_dir / filename).write_bytes(b"current worker bytes")
+            (worker_dir / "worker.m3u8").write_text(f"#EXTM3U\n{filename}\n")
+            manager._session_workers["session-1"] = {
+                "generation": 2,
+                "worker_dir": worker_dir,
+            }
+
+            path = manager.session_file("user-1", "session-1", filename)
+
+            self.assertEqual(path, output / filename)
+            self.assertEqual(path.read_bytes(), b"current worker bytes")
+            self.assertFalse((worker_dir / filename).exists())
+            manager._start_worker_locked.assert_not_called()
+
+    def test_warm_segment_still_requires_an_accessible_active_session(self):
+        with tempfile.TemporaryDirectory() as directory:
+            output = Path(directory)
+            filename = "segment-000003.ts"
+            (output / filename).write_bytes(b"published bytes")
+            for rows in ([], [(str(output), "stopping", None, None)]):
+                with self.subTest(rows=rows):
+                    manager = self._segment_manager(output)
+                    manager.db.execute.return_value = rows
+                    with self.assertRaises(HTTPException) as context:
+                        manager.session_file("user-1", "session-1", filename)
+                    self.assertEqual(context.exception.status_code, 404)
+                    manager.db.execute.assert_called_once()
+                    manager._session_lock.assert_not_called()
+
+    def test_far_segment_miss_still_restarts_worker_at_requested_index(self):
+        with tempfile.TemporaryDirectory() as directory:
+            output = Path(directory)
+            manager = self._segment_manager(output)
+            process = MagicMock()
+            process.poll.return_value = None
+            old_worker = output / "worker-000001"
+            old_worker.mkdir()
+            (output / "segment-000000.ts").write_bytes(b"earlier segment")
+            manager._session_workers["session-1"] = {
+                "generation": 1,
+                "worker_dir": old_worker,
+                "process": process,
+                "start_index": 0,
+            }
+
+            def restart(session_id, index):
+                worker_dir = output / "worker-000002"
+                worker_dir.mkdir()
+                filename = f"segment-{index:06d}.ts"
+                (worker_dir / filename).write_bytes(b"new worker bytes")
+                (worker_dir / "worker.m3u8").write_text(f"#EXTM3U\n{filename}\n")
+                manager._session_workers[session_id] = {
+                    "generation": 2,
+                    "worker_dir": worker_dir,
+                    "process": process,
+                    "start_index": index,
+                }
+
+            manager._start_worker_locked.side_effect = restart
+
+            path = manager.session_file("user-1", "session-1", "segment-000010.ts")
+
+            self.assertEqual(path.read_bytes(), b"new worker bytes")
+            manager._start_worker_locked.assert_called_once_with("session-1", 10)
+            self.assertEqual(
+                (output / "segment-000000.ts").read_bytes(), b"earlier segment"
+            )
 
     def test_segment_worker_starts_on_the_source_timeline_without_per_segment_cutoff(
         self,

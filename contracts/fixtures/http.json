@@ -9393,6 +9393,9 @@
       "response": {
         "body": {
           "apiVersion": 1,
+          "audioStreamingProfiles": [
+            "data-saver-v1"
+          ],
           "catalog": true,
           "main": "x",
           "playback": true,
@@ -10457,6 +10460,8 @@
         "body": {
           "contentType": "application/json",
           "value": {
+            "audioStreamId": 1,
+            "audioStreamingProfile": "data-saver-v1",
             "audioTrack": 1,
             "device": {
               "client": "x",
@@ -10488,7 +10493,12 @@
       "response": {
         "body": {
           "accessExpiresIn": 1,
+          "audioStreamId": 1,
+          "audioStreamingProfile": "data-saver-v1",
+          "audioTargetBitrate": 128000,
           "mediaType": "x",
+          "mimeType": "application/vnd.apple.mpegurl",
+          "mode": "audio-transcode",
           "playbackAccessMode": "x",
           "playbackLeaseToken": "x",
           "sessionId": "fixture-id",
@@ -10503,6 +10513,7 @@
               "url": "https://example.invalid/fixture"
             }
           ],
+          "transport": "hls",
           "url": "https://example.invalid/fixture",
           "viewerId": "fixture-id"
         },

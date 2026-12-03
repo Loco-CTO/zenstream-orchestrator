@@ -8974,6 +8974,35 @@
       "PlaybackCapabilityRequest": {
         "additionalProperties": true,
         "properties": {
+          "audioStreamId": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "examples": [
+              0
+            ],
+            "title": "Audiostreamid"
+          },
+          "audioStreamingProfile": {
+            "anyOf": [
+              {
+                "const": "data-saver-v1",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Explicitly opt in to bounded audio streaming for an audio-only music source. Omit to keep existing playback behavior.",
+            "title": "Audiostreamingprofile"
+          },
           "audioTrack": {
             "anyOf": [
               {
@@ -9112,6 +9141,49 @@
             ],
             "title": "Accessexpiresin"
           },
+          "audioStreamId": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "examples": [
+              0
+            ],
+            "title": "Audiostreamid"
+          },
+          "audioStreamingProfile": {
+            "anyOf": [
+              {
+                "const": "data-saver-v1",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "The explicit audio streaming profile that was honored.",
+            "title": "Audiostreamingprofile"
+          },
+          "audioTargetBitrate": {
+            "anyOf": [
+              {
+                "const": 128000,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "The AAC encoder target in bits per second for Data Saver HLS only, not a total transport bitrate ceiling.",
+            "title": "Audiotargetbitrate"
+          },
           "mediaType": {
             "anyOf": [
               {
@@ -9126,6 +9198,39 @@
               "video/mp4"
             ],
             "title": "Mediatype"
+          },
+          "mimeType": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "examples": [
+              "application/vnd.apple.mpegurl"
+            ],
+            "title": "Mimetype"
+          },
+          "mode": {
+            "anyOf": [
+              {
+                "enum": [
+                  "audio-transcode",
+                  "direct",
+                  "remux",
+                  "video-transcode"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Mode"
           },
           "playbackAccessMode": {
             "anyOf": [
@@ -9193,6 +9298,23 @@
             },
             "title": "Sources",
             "type": "array"
+          },
+          "transport": {
+            "anyOf": [
+              {
+                "enum": [
+                  "hls",
+                  "direct"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Effective transport for an honored audio profile.",
+            "title": "Transport"
           },
           "url": {
             "anyOf": [
@@ -10088,6 +10210,23 @@
               2
             ],
             "title": "Apiversion"
+          },
+          "audioStreamingProfiles": {
+            "anyOf": [
+              {
+                "items": {
+                  "const": "data-saver-v1",
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Opt-in audio streaming profiles supported by this server. Absence or an empty list means no profile is advertised.",
+            "title": "Audiostreamingprofiles"
           },
           "catalog": {
             "anyOf": [
@@ -28447,6 +28586,9 @@
               "application/json": {
                 "example": {
                   "apiVersion": 2,
+                  "audioStreamingProfiles": [
+                    "data-saver-v1"
+                  ],
                   "catalog": true,
                   "main": "1.5.1",
                   "playback": true,
@@ -31735,7 +31877,8 @@
           "content": {
             "application/json": {
               "example": {
-                "directPlay": true,
+                "audioStreamId": 0,
+                "audioStreamingProfile": "data-saver-v1",
                 "playbackAccessMode": "lease-v1",
                 "playerEngine": "media3",
                 "sourceId": "source-0001"

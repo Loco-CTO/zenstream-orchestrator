@@ -32,7 +32,7 @@ from app.models.syncplay import (
     schedule,
 )
 from app.paths import PROJECT_ROOT
-from app.playback import ffmpeg_path, ffprobe_path
+from app.playback import ffmpeg_path, ffprobe_path, supported_audio_streaming_profiles
 from app.storage_overview import StorageOverview, storage_overview
 from app.trickplay import TrickplayExtractor
 from fastapi import (
@@ -1266,10 +1266,14 @@ async def public_web_url():
 async def mobile_config():
     ffmpeg, ffprobe = await run_control(lambda: (ffmpeg_path(), ffprobe_path()))
     main_version = await run_control(_main_version)
+    audio_profiles = await run_control(
+        supported_audio_streaming_profiles, ffmpeg if ffprobe else None
+    )
     return {
         "apiVersion": 2,
         "catalog": True,
         "playback": bool(ffmpeg and ffprobe),
+        "audioStreamingProfiles": audio_profiles,
         "version": __version__,
         "main": main_version,
     }

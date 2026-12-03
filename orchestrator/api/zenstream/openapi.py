@@ -313,6 +313,10 @@ class PublicConfigResponse(DocsModel):
     apiVersion: int | None = Field(default=None, examples=[2])
     catalog: bool | None = Field(default=None, examples=[True])
     playback: bool | None = Field(default=None, examples=[True])
+    audioStreamingProfiles: list[Literal["data-saver-v1"]] | None = Field(
+        default=None,
+        description="Opt-in audio streaming profiles supported by this server. Absence or an empty list means no profile is advertised.",
+    )
     version: str | None = Field(default=None, examples=["1.5.1"])
     main: str | None = Field(default=None, examples=["1.5.1"])
 
@@ -939,6 +943,11 @@ class MusicTracksResponse(DocsModel):
 class PlaybackCapabilityRequest(DocsModel):
     sourceId: str | None = Field(default=None, examples=["source-0001"])
     playbackAccessMode: str | None = Field(default=None, examples=["lease-v1"])
+    audioStreamingProfile: Literal["data-saver-v1"] | None = Field(
+        default=None,
+        description="Explicitly opt in to bounded audio streaming for an audio-only music source. Omit to keep existing playback behavior.",
+    )
+    audioStreamId: int | None = Field(default=None, examples=[0])
     device: DeviceMetadata | None = None
     playerEngine: str | None = Field(default=None, examples=["media3"])
     directPlay: bool | None = Field(default=None, examples=[True])
@@ -962,6 +971,22 @@ class PlaybackNegotiationResponse(DocsModel):
     sessionId: str | None = Field(default=None, examples=["session-0001"])
     viewerId: str | None = Field(default=None, examples=["viewer-0001"])
     sourceId: str | None = Field(default=None, examples=["source-0001"])
+    audioStreamId: int | None = Field(default=None, examples=[0])
+    mode: Literal["audio-transcode", "direct", "remux", "video-transcode"] | None = None
+    audioStreamingProfile: Literal["data-saver-v1"] | None = Field(
+        default=None,
+        description="The explicit audio streaming profile that was honored.",
+    )
+    transport: Literal["hls", "direct"] | None = Field(
+        default=None, description="Effective transport for an honored audio profile."
+    )
+    audioTargetBitrate: Literal[128000] | None = Field(
+        default=None,
+        description="The AAC encoder target in bits per second for Data Saver HLS only, not a total transport bitrate ceiling.",
+    )
+    mimeType: str | None = Field(
+        default=None, examples=["application/vnd.apple.mpegurl"]
+    )
     mediaType: str | None = Field(default=None, examples=["video/mp4"])
     sources: list[MediaSource] = Field(default_factory=list)
     url: str | None = Field(
@@ -3009,8 +3034,9 @@ _REQUEST_EXAMPLES: dict[type[BaseModel], Any] = {
     PlaybackCapabilityRequest: {
         "sourceId": "source-0001",
         "playbackAccessMode": "lease-v1",
-        "directPlay": True,
         "playerEngine": "media3",
+        "audioStreamingProfile": "data-saver-v1",
+        "audioStreamId": 0,
     },
     PlaybackAccessRequest: {
         "sourceId": "source-0001",
@@ -3234,6 +3260,7 @@ _RESPONSE_EXAMPLES: dict[type[BaseModel], Any] = {
         "apiVersion": 2,
         "catalog": True,
         "playback": True,
+        "audioStreamingProfiles": ["data-saver-v1"],
         "version": "1.5.1",
         "main": "1.5.1",
     },

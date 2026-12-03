@@ -206,6 +206,8 @@ def _sample(
         normalized = re.sub(r"[^a-z0-9]", "", field.lower())
         if owner == "CatalogItem" and normalized == "type":
             return "movie"
+        if owner == "PlaybackNegotiationResponse" and normalized == "mimetype":
+            return "application/vnd.apple.mpegurl"
         if normalized in {
             "password",
             "currentpassword",

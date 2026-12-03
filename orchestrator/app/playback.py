@@ -6,6 +6,7 @@ import platform
 import re
 import shutil
 import signal
+import stat
 import subprocess
 import sys
 import threading
@@ -343,6 +344,55 @@ class PlaybackManager:
     def _limits() -> tuple[int, int]:
         settings = PlaybackSettings().get()
         return settings["maxTranscodes"], settings["maxTranscodesPerUser"]
+
+    def _require_transcode_capacity_locked(
+        self, user_id: str, *, replacing_session_id: str | None = None
+    ) -> None:
+        # The caller holds the process lock through admission and spawn. A seek
+        # can replace its own live worker, but retained output owns no slot.
+        active = sum(
+            session_id != replacing_session_id and process.poll() is None
+            for session_id, process in self._processes.items()
+        )
+        per_user = 0
+        for session_id in list(self._users.get(user_id, set())):
+            process = self._processes.get(session_id)
+            if process is not None and process.poll() is None:
+                per_user += session_id != replacing_session_id
+            else:
+                self._remove_active_user_index_locked(session_id, user_id)
+        global_limit, user_limit = self._limits()
+        if not (
+            (global_limit > 0 and active >= global_limit)
+            or (user_limit > 0 and per_user >= user_limit)
+        ):
+            return
+        logger.warning(
+            "transcode limit reached user_id=%s active=%s per_user=%s global_limit=%s user_limit=%s",
+            user_id,
+            active,
+            per_user,
+            global_limit,
+            user_limit,
+        )
+        code = "TRANSCODE_LIMIT_REACHED"
+        message = "Transcoding capacity is currently full."
+        headers = {"Retry-After": "5"}
+        if replacing_session_id is not None:
+            # A segment is temporarily unavailable, not a new negotiation.
+            raise HTTPException(
+                503,
+                detail={
+                    "sessionId": replacing_session_id,
+                    "sessionState": "starting",
+                    "errorCode": code,
+                    "errorDetail": message,
+                },
+                headers=headers,
+            )
+        raise HTTPException(
+            429, detail={"code": code, "message": message}, headers=headers
+        )
 
     def _file_path(
         self,
@@ -1297,40 +1347,7 @@ class PlaybackManager:
                     start_time,
                 )
                 return result
-            with self._lock:
-                active = [
-                    process
-                    for process in self._processes.values()
-                    if process.poll() is None
-                ]
-                per_user = []
-                for session_id in list(self._users.get(user_id, set())):
-                    process = self._processes.get(session_id)
-                    if process is not None and process.poll() is None:
-                        per_user.append(process)
-                    else:
-                        self._remove_active_user_index_locked(session_id, user_id)
-            global_limit, user_limit = self._limits()
-            global_limit_reached = global_limit > 0 and len(active) >= global_limit
-            user_limit_reached = user_limit > 0 and len(per_user) >= user_limit
-            if global_limit_reached or user_limit_reached:
-                logger.warning(
-                    "transcode limit reached user_id=%s active=%s per_user=%s global_limit=%s user_limit=%s",
-                    user_id,
-                    len(active),
-                    len(per_user),
-                    global_limit,
-                    user_limit,
-                )
-                raise HTTPException(
-                    429,
-                    detail={
-                        "code": "TRANSCODE_LIMIT_REACHED",
-                        "message": "Transcoding capacity is currently full.",
-                    },
-                    headers={"Retry-After": "5"},
-                )
-
+            self._require_transcode_capacity_locked(user_id)
             session_id = str(uuid.uuid4())
             output = transcode_directory() / session_id
             output.mkdir(parents=True, exist_ok=False)
@@ -1707,6 +1724,17 @@ class PlaybackManager:
         old = self._processes.get(session_id)
         if old is not None and old.poll() is None:
             self._stop_process(old, f"segment_seek session_id={session_id}")
+            if old.poll() is None:
+                raise HTTPException(
+                    503,
+                    detail={
+                        "sessionId": session_id,
+                        "sessionState": "starting",
+                        "errorCode": "PLAYBACK_WORKER_UNAVAILABLE",
+                        "errorDetail": "The previous playback worker is still stopping.",
+                    },
+                    headers={"Retry-After": "1"},
+                )
         generation = int(spec.get("generation") or 0) + 1
         spec["generation"] = generation
         worker_dir = spec["output"] / f"worker-{generation:06d}"
@@ -1893,6 +1921,14 @@ class PlaybackManager:
         except OSError:
             return False
 
+    @staticmethod
+    def _published_segment_ready(path: Path) -> bool:
+        try:
+            info = path.stat()
+        except FileNotFoundError:
+            return False
+        return stat.S_ISREG(info.st_mode) and info.st_size > 0
+
     def _publish_worker_segments(self, session_id: str) -> None:
         with self._lock:
             worker = self._session_workers.get(session_id)
@@ -1967,8 +2003,14 @@ class PlaybackManager:
                     )
                 output = spec["output"]
                 destination = output / f"segment-{index:06d}.ts"
-                self._publish_worker_segments(session_id)
-                if destination.is_file() and destination.stat().st_size > 0:
+                # A publisher may have filled this miss while the request waited
+                # for the session lock. The public path is shared by all seek
+                # generations; worker-only files still go through publication.
+                ready = self._published_segment_ready(destination)
+                if not ready:
+                    self._publish_worker_segments(session_id)
+                    ready = self._published_segment_ready(destination)
+                if ready:
                     logger.info(
                         "playback segment ready session_id=%s index=%s generation=%s",
                         session_id,
@@ -2021,6 +2063,9 @@ class PlaybackManager:
                 )
                 if needs_worker:
                     with self._lock:
+                        self._require_transcode_capacity_locked(
+                            user_id, replacing_session_id=session_id
+                        )
                         self._start_worker_locked(session_id, index)
                     worker = self._session_workers.get(session_id)
                     logger.info(
@@ -2032,8 +2077,7 @@ class PlaybackManager:
                 process = worker.get("process") if worker else None
                 if process is not None and process.poll() is not None:
                     self._publish_worker_segments(session_id)
-                    destination = output / f"segment-{index:06d}.ts"
-                    if destination.is_file() and destination.stat().st_size > 0:
+                    if self._published_segment_ready(destination):
                         return destination
                     raise HTTPException(
                         502,
@@ -2394,7 +2438,14 @@ class PlaybackManager:
             source = {"container": path.suffix.lower().lstrip(".")}
         return path, path.stat().st_size, self._mime(source)
 
-    def session_file(self, user_id: str, session_id: str, filename: str) -> Path:
+    def session_file(
+        self,
+        user_id: str,
+        session_id: str,
+        filename: str,
+        *,
+        wait_for_segment: bool = True,
+    ) -> Path | None:
         self._cleanup_expired()
         rows = self.db.execute(
             "SELECT output_directory,state,failure_code,failure_detail FROM playback_sessions WHERE id=? AND user_id=? AND expires_at>?",
@@ -2422,6 +2473,8 @@ class PlaybackManager:
         if path.parent != output:
             raise HTTPException(404, "Playback session not found.")
         if index is not None and not path.is_file():
+            if not wait_for_segment:
+                return None
             path = self._ensure_segment(user_id, session_id, index)
         if not path.is_file():
             snapshot = self._playlist_snapshot(output)

@@ -2404,7 +2404,14 @@ class PlaybackManager:
             source = {"container": path.suffix.lower().lstrip(".")}
         return path, path.stat().st_size, self._mime(source)
 
-    def session_file(self, user_id: str, session_id: str, filename: str) -> Path:
+    def session_file(
+        self,
+        user_id: str,
+        session_id: str,
+        filename: str,
+        *,
+        wait_for_segment: bool = True,
+    ) -> Path | None:
         self._cleanup_expired()
         rows = self.db.execute(
             "SELECT output_directory,state,failure_code,failure_detail FROM playback_sessions WHERE id=? AND user_id=? AND expires_at>?",
@@ -2432,6 +2439,8 @@ class PlaybackManager:
         if path.parent != output:
             raise HTTPException(404, "Playback session not found.")
         if index is not None and not path.is_file():
+            if not wait_for_segment:
+                return None
             path = self._ensure_segment(user_id, session_id, index)
         if not path.is_file():
             snapshot = self._playlist_snapshot(output)

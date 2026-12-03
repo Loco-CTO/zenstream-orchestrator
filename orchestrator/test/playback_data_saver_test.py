@@ -9,7 +9,7 @@ from app.playback import (
     AUDIO_DATA_SAVER_BITRATE,
     AUDIO_DATA_SAVER_PROFILE,
     PlaybackManager,
-    _has_aac_encoder,
+    _installed_encoders,
     ffmpeg_path,
     ffprobe_path,
     supported_audio_streaming_profiles,
@@ -202,8 +202,8 @@ class AudioDataSaverTest(unittest.TestCase):
         )
 
     def test_capability_is_conservative_and_cached_by_encoder_binary(self):
-        self.addCleanup(_has_aac_encoder.cache_clear)
-        _has_aac_encoder.cache_clear()
+        self.addCleanup(_installed_encoders.cache_clear)
+        _installed_encoders.cache_clear()
         with patch(
             "app.playback.subprocess.run",
             side_effect=[

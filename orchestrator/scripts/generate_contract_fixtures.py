@@ -140,6 +140,17 @@ def _sample(
         required_fields = set(schema.get("required", []))
         result = {}
         for name, property_schema in properties.items():
+            if owner in {
+                "PlaybackCapabilityRequest",
+                "PlaybackNegotiationResponse",
+            } and name in {
+                "videoStreamingProfile",
+                "videoTargetBitrate",
+                "videoEncoderMaxBitrate",
+            }:
+                # Keep the shared negotiate fixture as the single audio-profile
+                # example. Video and audio profiles are mutually exclusive.
+                continue
             if request and property_schema.get("readOnly"):
                 continue
             if not request and property_schema.get("writeOnly"):

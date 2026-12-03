@@ -19,6 +19,7 @@ from app.offline_reconcile import OfflineReconcileRequest, OfflineReconcileRespo
 from app.offline_selections import OfflineSelectionRequest, OfflineSelectionResponse
 from app.offline_sync import AccountSyncRequest, AccountSyncResponse
 from app.storage_overview import StorageOverview
+from app.video_streaming import VideoStreamingProfile
 from fastapi import FastAPI
 from fastapi.openapi.utils import get_openapi
 from fastapi.routing import APIRoute
@@ -316,6 +317,10 @@ class PublicConfigResponse(DocsModel):
     audioStreamingProfiles: list[Literal["data-saver-v1"]] | None = Field(
         default=None,
         description="Opt-in audio streaming profiles supported by this server. Absence or an empty list means no profile is advertised.",
+    )
+    videoStreamingProfiles: list[VideoStreamingProfile] | None = Field(
+        default=None,
+        description="Opt-in SDR video streaming profiles with the required local encoders. Absence or an empty list means no profile is advertised.",
     )
     version: str | None = Field(default=None, examples=["1.5.1"])
     main: str | None = Field(default=None, examples=["1.5.1"])
@@ -947,6 +952,10 @@ class PlaybackCapabilityRequest(DocsModel):
         default=None,
         description="Explicitly opt in to bounded audio streaming for an audio-only music source. Omit to keep existing playback behavior.",
     )
+    videoStreamingProfile: VideoStreamingProfile | None = Field(
+        default=None,
+        description="Explicitly opt in to one fixed initial H.264 HLS video quality. Do not combine with an audio streaming profile; omit to keep existing playback behavior.",
+    )
     audioStreamId: int | None = Field(default=None, examples=[0])
     device: DeviceMetadata | None = None
     playerEngine: str | None = Field(default=None, examples=["media3"])
@@ -977,12 +986,25 @@ class PlaybackNegotiationResponse(DocsModel):
         default=None,
         description="The explicit audio streaming profile that was honored.",
     )
+    videoStreamingProfile: VideoStreamingProfile | None = Field(
+        default=None,
+        description="The explicit initial video streaming profile that was honored.",
+    )
+    videoTargetBitrate: int | None = Field(
+        default=None,
+        description="H.264 video encoder target in bits per second. Not a total transport bitrate ceiling.",
+    )
+    videoEncoderMaxBitrate: int | None = Field(
+        default=None,
+        description="H.264 VBV maxrate setting in bits per second. Not a total transport rate ceiling.",
+    )
     transport: Literal["hls", "direct"] | None = Field(
-        default=None, description="Effective transport for an honored audio profile."
+        default=None,
+        description="Effective transport for an honored streaming profile.",
     )
     audioTargetBitrate: Literal[128000] | None = Field(
         default=None,
-        description="The AAC encoder target in bits per second for Data Saver HLS only, not a total transport bitrate ceiling.",
+        description="The AAC encoder target in bits per second when an explicit streaming profile produces audio in HLS. Not a total transport bitrate ceiling.",
     )
     mimeType: str | None = Field(
         default=None, examples=["application/vnd.apple.mpegurl"]
@@ -3261,6 +3283,7 @@ _RESPONSE_EXAMPLES: dict[type[BaseModel], Any] = {
         "catalog": True,
         "playback": True,
         "audioStreamingProfiles": ["data-saver-v1"],
+        "videoStreamingProfiles": ["video-480p-v1", "video-720p-v1"],
         "version": "1.5.1",
         "main": "1.5.1",
     },

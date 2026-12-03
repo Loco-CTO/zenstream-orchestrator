@@ -41,6 +41,11 @@ from app.models.playback_access_lease import (
 from app.models.playback_settings import PlaybackSettings
 from app.models.playback_viewer import PlaybackViewerStore
 from app.paths import transcode_directory
+from app.video_streaming import (
+    VIDEO_STREAMING_PROFILES,
+    video_profile_error,
+    video_stream_index,
+)
 from fastapi import HTTPException
 
 logger = get_logger("playback")
@@ -85,7 +90,7 @@ def ffprobe_path() -> str | None:
 
 
 @lru_cache(maxsize=8)
-def _has_aac_encoder(executable: str) -> bool:
+def _installed_encoders(executable: str) -> frozenset[str]:
     """Check installed FFmpeg capabilities once per executable path."""
     try:
         probe = subprocess.run(
@@ -99,12 +104,26 @@ def _has_aac_encoder(executable: str) -> bool:
             creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
         )
     except (OSError, subprocess.SubprocessError):
-        return False
-    for line in probe.stdout.splitlines():
-        fields = line.split()
-        if len(fields) >= 2 and fields[0].startswith("A") and fields[1] == "aac":
-            return True
-    return False
+        return frozenset()
+    return frozenset(
+        fields[1]
+        for line in probe.stdout.splitlines()
+        if len(fields := line.split()) >= 2
+        and len(fields[0]) == 6
+        and fields[0][0] in {"V", "A"}
+    )
+
+
+def _has_aac_encoder(executable: str) -> bool:
+    return "aac" in _installed_encoders(executable)
+
+
+def supported_video_streaming_profiles(executable: str | None) -> list[str]:
+    return (
+        list(VIDEO_STREAMING_PROFILES)
+        if executable and {"aac", "libx264"} <= _installed_encoders(executable)
+        else []
+    )
 
 
 def supported_audio_streaming_profiles(executable: str | None) -> list[str]:
@@ -1144,6 +1163,80 @@ class PlaybackManager:
         return "audio-transcode", profile
 
     @classmethod
+    def _video_streaming_request(cls, source: dict, profile: dict) -> dict:
+        preset = VIDEO_STREAMING_PROFILES[profile["videoStreamingProfile"]]
+        requested = str(profile.get("requestedMode") or "").strip().lower()
+        if requested not in {"", "video-transcode"}:
+            raise video_profile_error(
+                "VIDEO_STREAMING_PROFILE_CONFLICT",
+                "The video profile cannot be combined with this playback mode.",
+                400,
+            )
+        if profile.get("directPlayOnly") is True:
+            raise video_profile_error(
+                "DIRECT_PLAY_UNAVAILABLE",
+                "The selected video quality requires HLS transcoding.",
+            )
+
+        index = video_stream_index(source)
+        audio = cls._stream_for_profile(source, profile)
+        audio_index = audio.get("index")
+        if audio and (type(audio_index) is not int or audio_index < 0):
+            raise video_profile_error(
+                "VIDEO_STREAMING_PROFILE_UNSUPPORTED_SOURCE",
+                "This video profile requires a verified audio stream when present.",
+            )
+
+        codecs = cls._profile_values(profile, "videoCodecs", {"h264", "vp9", "av1"})
+        audio_codecs = cls._profile_values(
+            profile, "audioCodecs", {"aac", "opus", "vorbis"}
+        )
+        maximum = profile.get("maxStreamingBitrate")
+        channels = profile.get("maxAudioChannels")
+        limits = [profile.get("maxWidth"), profile.get("maxHeight")]
+        if any(
+            value is not None and (type(value) is not int or value < minimum)
+            for value, minimum in (
+                (maximum, 0),
+                (channels, 1),
+                *((value, 2) for value in limits),
+            )
+        ):
+            raise video_profile_error(
+                "VIDEO_STREAMING_PROFILE_CONFLICT",
+                "Invalid client playback limits for this video quality.",
+                400,
+            )
+        if (
+            not any("h264" in cls._codec_values(codec) for codec in codecs)
+            or (
+                maximum
+                and maximum
+                < preset.max_bitrate + (preset.audio_bitrate if audio else 0)
+            )
+            or (
+                audio
+                and (
+                    channels == 1
+                    or not any(
+                        "aac" in cls._codec_values(codec) for codec in audio_codecs
+                    )
+                )
+            )
+        ):
+            raise video_profile_error(
+                "VIDEO_STREAMING_PROFILE_CONFLICT",
+                "The client cannot play the selected H.264/AAC video quality.",
+            )
+        return {
+            **profile,
+            "_videoStreamIndex": index,
+            "audioStreamId": audio_index,
+            "_videoWidthLimit": min(limits[0] or preset.long_edge, preset.long_edge),
+            "_videoHeightLimit": min(limits[1] or preset.long_edge, preset.long_edge),
+        }
+
+    @classmethod
     def _direct(cls, source: dict, profile: dict) -> bool:
         return cls._playback_mode(source, profile) == "direct"
 
@@ -1212,15 +1305,32 @@ class PlaybackManager:
                 },
             )
         audio_profile = profile.get("audioStreamingProfile")
-        if audio_profile is not None:
-            if audio_profile != AUDIO_DATA_SAVER_PROFILE:
-                raise HTTPException(
+        video_profile = profile.get("videoStreamingProfile")
+        if video_profile is not None:
+            if (
+                not isinstance(video_profile, str)
+                or video_profile not in VIDEO_STREAMING_PROFILES
+            ):
+                raise video_profile_error(
+                    "UNSUPPORTED_VIDEO_STREAMING_PROFILE",
+                    "This video streaming profile is not supported.",
                     400,
-                    detail={
-                        "code": "UNSUPPORTED_AUDIO_STREAMING_PROFILE",
-                        "message": "This audio streaming profile is not supported.",
-                    },
                 )
+            if audio_profile is not None:
+                raise video_profile_error(
+                    "VIDEO_STREAMING_PROFILE_CONFLICT",
+                    "Select only one streaming profile.",
+                    400,
+                )
+        if audio_profile is not None and audio_profile != AUDIO_DATA_SAVER_PROFILE:
+            raise HTTPException(
+                400,
+                detail={
+                    "code": "UNSUPPORTED_AUDIO_STREAMING_PROFILE",
+                    "message": "This audio streaming profile is not supported.",
+                },
+            )
+        if audio_profile is not None or video_profile is not None:
             audio_stream_id = profile.get("audioStreamId")
             if audio_stream_id is not None and (
                 type(audio_stream_id) is not int or audio_stream_id < 0
@@ -1229,7 +1339,7 @@ class PlaybackManager:
                     400,
                     detail={
                         "code": "INVALID_AUDIO_TRACK",
-                        "message": "Data Saver requires a numeric audio stream index.",
+                        "message": "Streaming profiles require a numeric audio stream index.",
                     },
                 )
         sources = self.sources(user_id, entity_id)
@@ -1266,6 +1376,9 @@ class PlaybackManager:
             selected_mode, profile = self._data_saver_mode(
                 user_id, entity_id, source, profile
             )
+        elif video_profile is not None:
+            profile = self._video_streaming_request(source, profile)
+            selected_mode = "video-transcode"
         else:
             selected_mode = self._playback_mode(source, profile)
         direct_only = profile.get("directPlayOnly") is True
@@ -1377,6 +1490,16 @@ class PlaybackManager:
                 transport="hls",
                 audioTargetBitrate=AUDIO_DATA_SAVER_BITRATE,
             )
+        if video_profile is not None:
+            preset = VIDEO_STREAMING_PROFILES[video_profile]
+            result.update(
+                videoStreamingProfile=video_profile,
+                transport="hls",
+                videoTargetBitrate=preset.target_bitrate,
+                videoEncoderMaxBitrate=preset.max_bitrate,
+            )
+            if profile.get("audioStreamId") is not None:
+                result["audioTargetBitrate"] = preset.audio_bitrate
         if lease_mode:
             self.access_leases.create(
                 access,
@@ -1467,6 +1590,14 @@ class PlaybackManager:
                     "message": "The Data Saver AAC encoder is not available.",
                 },
             )
+        if profile.get("videoStreamingProfile") and (
+            not ffprobe_path() or not supported_video_streaming_profiles(executable)
+        ):
+            raise video_profile_error(
+                "VIDEO_STREAMING_PROFILE_UNAVAILABLE",
+                "The video quality encoders or FFprobe are unavailable.",
+                503,
+            )
         session_key = self._transcode_key(
             user_id,
             entity_id,
@@ -1475,6 +1606,7 @@ class PlaybackManager:
             transcode_mode=(
                 transcode_mode
                 if profile.get("audioStreamingProfile") == AUDIO_DATA_SAVER_PROFILE
+                or profile.get("videoStreamingProfile")
                 else None
             ),
         )
@@ -1674,7 +1806,14 @@ class PlaybackManager:
             and selected_audio_channels <= 2
         )
         data_saver = profile.get("audioStreamingProfile") == AUDIO_DATA_SAVER_PROFILE
-        has_video = not data_saver and self._source_has_video(source)
+        video_preset = VIDEO_STREAMING_PROFILES.get(
+            profile.get("videoStreamingProfile")
+        )
+        if video_preset:
+            copy_audio = False
+        has_video = bool(video_preset) or (
+            not data_saver and self._source_has_video(source)
+        )
         command = [
             spec["executable"],
             "-hide_banner",
@@ -1693,19 +1832,43 @@ class PlaybackManager:
             command.extend(
                 [
                     "-map",
-                    "0:v:0",
+                    f"0:{profile['_videoStreamIndex']}" if video_preset else "0:v:0",
                     "-c:v",
                     "copy" if mode in {"remux", "audio-transcode"} else "libx264",
                 ]
             )
         else:
             command.append("-vn")
-        command.extend(["-map", audio_map, "-c:a", "copy" if copy_audio else "aac"])
-        if not copy_audio:
-            bitrate = str(AUDIO_DATA_SAVER_BITRATE) if data_saver else "192k"
-            command.extend(["-ac", "2", "-ar", "48000", "-b:a", bitrate])
+        if video_preset and audio_index is None:
+            command.append("-an")
+        else:
+            command.extend(["-map", audio_map, "-c:a", "copy" if copy_audio else "aac"])
+            if not copy_audio:
+                bitrate = (
+                    str(video_preset.audio_bitrate)
+                    if video_preset
+                    else str(AUDIO_DATA_SAVER_BITRATE)
+                    if data_saver
+                    else "192k"
+                )
+                command.extend(["-ac", "2", "-ar", "48000", "-b:a", bitrate])
         maximum_bitrate = profile.get("maxStreamingBitrate")
-        if maximum_bitrate and mode == "video-transcode":
+        if video_preset:
+            command.extend(
+                [
+                    "-vf",
+                    video_preset.scale_filter(
+                        profile["_videoWidthLimit"], profile["_videoHeightLimit"]
+                    ),
+                    "-b:v",
+                    str(video_preset.target_bitrate),
+                    "-maxrate:v",
+                    str(video_preset.max_bitrate),
+                    "-bufsize:v",
+                    str(video_preset.max_bitrate * 2),
+                ]
+            )
+        elif maximum_bitrate and mode == "video-transcode":
             command.extend(
                 [
                     "-maxrate",
@@ -2036,6 +2199,15 @@ class PlaybackManager:
         }
         if profile.get("audioStreamingProfile") == AUDIO_DATA_SAVER_PROFILE:
             settings["audioStreamingProfile"] = AUDIO_DATA_SAVER_PROFILE
+        if profile.get("videoStreamingProfile"):
+            # Only encoding settings affect explicit video session identity.
+            settings.pop("maxStreamingBitrate")
+            settings.update(
+                videoStreamingProfile=profile["videoStreamingProfile"],
+                videoStreamIndex=profile["_videoStreamIndex"],
+                maxWidth=profile["_videoWidthLimit"],
+                maxHeight=profile["_videoHeightLimit"],
+            )
         return (
             user_id,
             entity_id,

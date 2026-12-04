@@ -6,6 +6,17 @@
 
 Keep selection and preparation persistent and bounded. Apply account grants before returning catalog records or offline media assets. The Android application owns private device storage, transfer execution, local playback resolution, and offline UI; the Orchestrator owns authorized server snapshots and delivery.
 
+## Observing artist follow identity
+
+When an artist has one uniquely mapped MusicBrainz identity in its library,
+its item can include `artistFollowIdentity`, containing the observed
+`musicBrainzId` and this account's `followingRevision`. Treat the two values
+as one observation on that exact presented artist and account. Preserve them
+with the presentation in offline caches. Do not infer either value from the
+display name, credits, images, general provider metadata, or another fetch
+made after the user acted. A missing observation is not an assertion that the
+artist has no provider identity.
+
 ## Download maintenance
 
 The `item-bundle-refresh` capability advertises `GET /api/offline/items/{item_id}/bundle`. It accepts the saved source ID and revision, authorizes current library access, and discovers current external text subtitles and lyrics independently of prepared-asset reservations. Subtitle descriptors use stable file identities and content/display revisions; delivery validates source membership and the requested revision. Prepared asset bundles retain their existing contract.

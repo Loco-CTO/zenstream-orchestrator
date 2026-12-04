@@ -693,6 +693,33 @@
         "title": "ArtistArtworkSettingsPatch",
         "type": "object"
       },
+      "ArtistFollowIdentity": {
+        "additionalProperties": true,
+        "properties": {
+          "followingRevision": {
+            "examples": [
+              4
+            ],
+            "minimum": 0,
+            "title": "Followingrevision",
+            "type": "integer"
+          },
+          "musicBrainzId": {
+            "examples": [
+              "00000000-0000-4000-8000-000000000001"
+            ],
+            "format": "uuid",
+            "title": "Musicbrainzid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "musicBrainzId",
+          "followingRevision"
+        ],
+        "title": "ArtistFollowIdentity",
+        "type": "object"
+      },
       "ArtworkVariantStatus": {
         "additionalProperties": true,
         "properties": {
@@ -2533,6 +2560,18 @@
             "default": null,
             "description": "Ordered album or track credits with local artist IDs for navigation.",
             "title": "Artistcredits"
+          },
+          "artistFollowIdentity": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ArtistFollowIdentity"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "The unique MusicBrainz identity of this local artist in its library and the current account's following revision, captured for this presentation. Omitted for non-artists and unresolved or ambiguous artists."
           },
           "artistId": {
             "anyOf": [
@@ -7231,6 +7270,18 @@
       "MusicArtist": {
         "additionalProperties": true,
         "properties": {
+          "artistFollowIdentity": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ArtistFollowIdentity"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "The unique MusicBrainz identity of this local artist in its library and the current account's following revision, captured for this presentation. Omitted for non-artists and unresolved or ambiguous artists."
+          },
           "creditedArtists": {
             "items": {},
             "title": "Creditedartists",

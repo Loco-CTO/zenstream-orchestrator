@@ -12,6 +12,7 @@ import re
 import warnings
 from copy import deepcopy
 from typing import Any, Literal
+from uuid import UUID
 
 from app.offline_assets import OfflineAssetRequest, OfflineAssetResponse
 from app.offline_bundle import OfflineBundleResponse, OfflineItemBundleResponse
@@ -657,6 +658,11 @@ class CatalogArtistCredit(DocsModel):
     joinPhrase: str | None = Field(default=None, examples=[" feat. "])
 
 
+class ArtistFollowIdentity(DocsModel):
+    musicBrainzId: UUID = Field(examples=["00000000-0000-4000-8000-000000000001"])
+    followingRevision: int = Field(ge=0, examples=[4])
+
+
 class CatalogItem(DocsModel):
     id: str | None = Field(default=None, examples=["item-0001"])
     type: str | None = Field(default=None, examples=["movie"])
@@ -679,6 +685,14 @@ class CatalogItem(DocsModel):
     collectionYearRange: str | None = Field(default=None, examples=["2020-2025"])
     albumId: str | None = Field(default=None, examples=["release-0001"])
     artistId: str | None = Field(default=None, examples=["artist-0001"])
+    artistFollowIdentity: ArtistFollowIdentity | None = Field(
+        default=None,
+        description=(
+            "The unique MusicBrainz identity of this local artist in its library and the "
+            "current account's following revision, captured for this presentation. "
+            "Omitted for non-artists and unresolved or ambiguous artists."
+        ),
+    )
     artistCredits: list[CatalogArtistCredit] | None = Field(
         default=None,
         description="Ordered album or track credits with local artist IDs for navigation.",
@@ -927,6 +941,14 @@ class MusicArtist(DocsModel):
     name: str | None = Field(default=None, examples=["Example Artist"])
     sortName: str | None = Field(default=None, examples=["Artist, Example"])
     musicBrainzId: str | None = Field(default=None, examples=["mbid-example"])
+    artistFollowIdentity: ArtistFollowIdentity | None = Field(
+        default=None,
+        description=(
+            "The unique MusicBrainz identity of this local artist in its library and the "
+            "current account's following revision, captured for this presentation. "
+            "Omitted for non-artists and unresolved or ambiguous artists."
+        ),
+    )
     releases: list[MusicRelease] = Field(default_factory=list)
     tracks: list[MusicTrack] = Field(default_factory=list)
     trackCount: int | None = Field(default=None, examples=[4])

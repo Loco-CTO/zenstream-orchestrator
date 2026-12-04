@@ -39,6 +39,7 @@ from app.local_metadata import (
 from app.logging_config import get_logger
 from app.metadata_domain import clean_music_title, music_filename_parts
 from app.progress import WholeJobProgress
+from app.track_move_witness import HASH_PREFIX, STALE_HASH, find_track_moves
 from app.worker_config import configured_worker_limit
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.exc import TimeoutError as SQLAlchemyTimeoutError
@@ -2101,7 +2102,9 @@ class LibraryScanner:
                 if library["type"] == "tv_series"
                 else {}
             )
-            self._reconcile_moved_entities(library_id, root, targets=targets)
+            self._reconcile_moved_entities(
+                library_id, root, targets=targets, should_stop=should_terminate
+            )
             if series_move_snapshot:
                 self._reconcile_moved_series(series_move_snapshot)
             self._set_stage(job_id, "Pruning entities without playable media")
@@ -2732,6 +2735,7 @@ class LibraryScanner:
         *,
         previous_path: str | None,
         discovered_path: str | None,
+        verified_track_pair: tuple[str, str] | None = None,
     ) -> bool:
         """Transfer the discovered file inventory without swapping probe identities."""
         has_blur_hash = "image_blur_hash" in self._media_file_columns()
@@ -2748,6 +2752,19 @@ class LibraryScanner:
             previous_path=previous_path,
             discovered_path=discovered_path,
         )
+        if verified_track_pair is not None:
+            old_track, new_track = verified_track_pair
+            pairs = [
+                (old, new)
+                for old, new in pairs
+                if old.role != "media" and new.role != "media"
+            ]
+            pairs.append(
+                (
+                    next(row for row in old_files if row.id == old_track),
+                    next(row for row in new_files if row.id == new_track),
+                )
+            )
         paired_old = {value.id for value, _ in pairs}
         paired_new = {value.id for _, value in pairs}
         pending_targets = {(value.relative_path, value.role) for _, value in pairs}
@@ -2841,6 +2858,7 @@ class LibraryScanner:
         library_id: str,
         root: Path,
         targets: set[str] | None = None,
+        should_stop: Callable[[], bool] | None = None,
     ) -> None:
         """Match newly discovered leaf entities to vanished paths by unique hash."""
         if "quick_fingerprint" not in self._media_file_columns():
@@ -2869,9 +2887,24 @@ class LibraryScanner:
                 and _top_level_key(row[2]) in normalized_targets
             )
         ]
+        verified, excluded = (
+            find_track_moves(
+                self.db,
+                root.resolve(),
+                old_ids,
+                new_ids,
+                should_stop or (lambda: False),
+            )
+            if old_ids and new_ids and "file_hash" in self._media_file_columns()
+            else ([], set())
+        )
+        if should_stop is not None:
+            self._check_termination(should_stop)
         old_by_key: dict[tuple[str, str], list[str]] = {}
         new_by_key: dict[tuple[str, str], list[str]] = {}
         for entity_id in old_ids:
+            if entity_id in excluded:
+                continue
             row = self.db.execute(
                 "SELECT entity_type FROM library_entities WHERE id=?", (entity_id,)
             )
@@ -2879,6 +2912,8 @@ class LibraryScanner:
             if row and fingerprint:
                 old_by_key.setdefault((row[0][0], fingerprint), []).append(entity_id)
         for entity_id in new_ids:
+            if entity_id in excluded:
+                continue
             row = self.db.execute(
                 "SELECT entity_type FROM library_entities WHERE id=?", (entity_id,)
             )
@@ -2886,13 +2921,19 @@ class LibraryScanner:
             if row and fingerprint:
                 new_by_key.setdefault((row[0][0], fingerprint), []).append(entity_id)
 
-        for key, old_matches in old_by_key.items():
-            new_matches = new_by_key.get(key, [])
-            if len(old_matches) != 1 or len(new_matches) != 1:
-                continue
-            old_id, new_id = old_matches[0], new_matches[0]
+        moves = [
+            (match.old.entity_id, match.new.entity_id, match) for match in verified
+        ]
+        moves.extend(
+            (old_matches[0], new_by_key[key][0], None)
+            for key, old_matches in old_by_key.items()
+            if len(old_matches) == len(new_by_key.get(key, [])) == 1
+        )
+        for old_id, new_id, evidence in moves:
+            if should_stop is not None:
+                self._check_termination(should_stop)
             old = self.db.execute(
-                "SELECT relative_path,parent_id,season_number,episode_number,episode_end_number,disc_number,track_number FROM library_entities WHERE id=?",
+                "SELECT relative_path,entity_type FROM library_entities WHERE id=?",
                 (old_id,),
             )
             replacement = self.db.execute(
@@ -2902,7 +2943,12 @@ class LibraryScanner:
             if not old or not replacement:
                 continue
             new_values = replacement[0]
-            moved_nfo = self._local_nfo_document(new_id) if key[0] == "movie" else None
+            entity_type = old[0][1]
+            if evidence and not evidence.files_still_apply(root.resolve()):
+                continue
+            moved_nfo = (
+                self._local_nfo_document(new_id) if entity_type == "movie" else None
+            )
             nfo_changed = False
             if moved_nfo is not None:
                 # Keep the newest local fields, but do not import provider
@@ -2924,6 +2970,8 @@ class LibraryScanner:
                 nfo_changed = previous_nfo != moved_nfo
             try:
                 with self.db.transaction() as cursor:
+                    if evidence and not evidence.binding_still_applies(cursor):
+                        continue
                     # The stable entity cannot claim the renamed path while
                     # the newly indexed replacement still owns its unique
                     # (library, type, path) tuple.  Vacate it transactionally
@@ -2949,7 +2997,12 @@ class LibraryScanner:
                         new_id,
                         previous_path=old[0][0],
                         discovered_path=new_values[0],
+                        verified_track_pair=(evidence.old.file_id, evidence.new.file_id)
+                        if evidence
+                        else None,
                     )
+                    if evidence:
+                        evidence.adopt_binding(cursor)
                     if "collection_members" in tables:
                         cursor.execute(
                             "UPDATE collection_members SET source_entity_id=? WHERE source_entity_id=?",
@@ -2957,7 +3010,7 @@ class LibraryScanner:
                         )
                     moved_episode_nfo = (
                         self._adopt_moved_episode_nfo(cursor, tables, old_id, new_id)
-                        if key[0] == "episode"
+                        if entity_type == "episode"
                         else None
                     )
                     if "user_item_state" in tables:
@@ -6014,6 +6067,17 @@ class LibraryScanner:
                 )
                 if content_changed and role == "media":
                     probe_media_rows.append((old[0], str(root), relative_path))
+                if (
+                    role == "media"
+                    and path.suffix.lower() in AUDIO_EXTENSIONS
+                    and "file_hash" in columns
+                ):
+                    pending_writes.append(
+                        (
+                            "UPDATE media_files SET file_hash=? WHERE id=? AND file_hash LIKE ?",
+                            (STALE_HASH, old[0], HASH_PREFIX + "%"),
+                        )
+                    )
                 pending_writes.append(
                     (
                         f"UPDATE media_files SET language=?,flags=?,size=?,modified_ns=?{',quick_fingerprint=?' if has_fingerprint else ''} WHERE id=?",

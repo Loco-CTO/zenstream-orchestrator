@@ -20,6 +20,7 @@ class MusicCatalogPageTest(unittest.TestCase):
             "CREATE TABLE libraries(id TEXT PRIMARY KEY,name TEXT,type TEXT,scan_state TEXT,last_scan_finished_at TEXT,created_at TEXT)",
             "CREATE TABLE library_entities(id TEXT PRIMARY KEY,library_id TEXT,parent_id TEXT,entity_type TEXT,relative_path TEXT,season_number INTEGER,episode_number INTEGER,episode_end_number INTEGER,disc_number INTEGER,track_number INTEGER,created_at TEXT,updated_at TEXT)",
             "CREATE TABLE entity_provider_ids(entity_id TEXT,provider TEXT,identifier_type TEXT,provider_id TEXT,is_primary INTEGER,PRIMARY KEY(entity_id,provider,identifier_type))",
+            "CREATE TABLE metadata_cache(provider TEXT,entity_type TEXT,provider_id TEXT,locale TEXT,payload TEXT,PRIMARY KEY(provider,entity_type,provider_id,locale))",
             "CREATE INDEX idx_entity_provider_ids_lookup ON entity_provider_ids(provider,identifier_type,provider_id)",
             "CREATE TABLE media_files(id TEXT PRIMARY KEY,entity_id TEXT,relative_path TEXT,role TEXT,modified_ns INTEGER)",
             "CREATE TABLE catalog_entity_summary(entity_id TEXT PRIMARY KEY,library_id TEXT,parent_id TEXT,entity_type TEXT,playable_leaf_count INTEGER,media_file_count INTEGER,media_added_ns INTEGER,media_last_added_ns INTEGER,added_sort_ns INTEGER,last_added_sort_ns INTEGER,generation INTEGER,updated_at TEXT)",
@@ -170,6 +171,10 @@ class MusicCatalogPageTest(unittest.TestCase):
             ("artist-folded", "music", "  Straße  ", None),
             ("artist-ambiguous-a", "music", "Überß", None),
             ("artist-ambiguous-b", "music", "ÜBERSS", None),
+            ("artist-pathless", "music", None, None),
+            ("artist-pathless-ambiguous", "music", None, None),
+            ("artist-named-ambiguous", "music", "Shared Credit", None),
+            ("artist-invalid-local", "music", "Fallback Credit", None),
             ("artist-piano", "music", "Piano Lead", None),
             ("artist-elsewhere", "other", "Foreign Band", "mb-elsewhere"),
             ("artist-other-folded", "other", "STRASSE", None),
@@ -185,6 +190,15 @@ class MusicCatalogPageTest(unittest.TestCase):
                     "INSERT INTO entity_provider_ids VALUES(?,'musicbrainz','artist',?,1)",
                     (entity_id, provider_id),
                 )
+        for entity_id, payload in (
+            ("artist-pathless", json.dumps({"title": "Only Local Label"})),
+            ("artist-pathless-ambiguous", json.dumps({"title": " shared credit "})),
+            ("artist-invalid-local", "not-json"),
+        ):
+            self.db.execute(
+                "INSERT INTO metadata_cache VALUES('local','artist',?,'',?)",
+                (entity_id, payload),
+            )
         metadata = {
             "artists": [
                 {"name": "Lead", "id": "artist-local", "joinPhrase": " feat. "},
@@ -193,6 +207,9 @@ class MusicCatalogPageTest(unittest.TestCase):
                 {"name": "Überss"},
                 {"name": "Piano Lead", "id": "mb-elsewhere"},
                 {"name": "Foreign Band"},
+                {"name": "Only Local Label"},
+                {"name": "Shared Credit"},
+                {"name": "Fallback Credit"},
             ]
         }
         catalog = Catalog.__new__(Catalog)
@@ -213,7 +230,7 @@ class MusicCatalogPageTest(unittest.TestCase):
             rows = execute(sql, params)
             if "library_entities artist" in sql and (
                 "entity_provider_ids identity" in sql
-                or "catalog_label_key(artist.relative_path)" in sql
+                or "catalog_label_key(" in sql
                 or "SELECT artist.id,artist.id" in sql
             ):
                 artist_reads.append(len(rows))
@@ -239,10 +256,13 @@ class MusicCatalogPageTest(unittest.TestCase):
                         {"name": "Überss"},
                         {"name": "Piano Lead"},
                         {"name": "Foreign Band"},
+                        {"name": "Only Local Label", "id": "artist-pathless"},
+                        {"name": "Shared Credit"},
+                        {"name": "Fallback Credit", "id": "artist-invalid-local"},
                     ],
                 )
             self.assertLessEqual(len(artist_reads), 3)
-            self.assertLessEqual(sum(artist_reads), 5)
+            self.assertLessEqual(sum(artist_reads), 7)
 
             artist_reads.clear()
             next_page = catalog.music_albums("user", "en", "music", page=2, page_size=2)

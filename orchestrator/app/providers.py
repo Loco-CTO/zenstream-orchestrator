@@ -18,6 +18,7 @@ from urllib.parse import quote, unquote, urljoin, urlsplit, urlunsplit
 
 import httpx
 import pycountry
+from app import deezer_artwork, utaite_artwork, utaite_metadata
 from app.language_registry import language_options as registry_language_options
 from app.language_registry import normalize_language
 from app.logging_config import get_logger
@@ -26,6 +27,7 @@ from app.metadata_domain import (
     choose_artwork,
     is_language_code_placeholder,
 )
+from app.models.artist_artwork import ArtistArtworkSettings
 from app.models.metadata import MetadataCache, MetadataCredentials
 from version import __version__
 
@@ -1490,10 +1492,23 @@ class MusicBrainzClient(ProviderClient):
             "recording": "recording",
             "work": "work",
         }.get(entity_type, "release")
+        use_utaite = endpoint == "artist" and utaite_metadata.enabled()
+        includes = self._lookup_includes(entity_type)
+        if endpoint == "artist" and (
+            use_utaite or any(ArtistArtworkSettings().get().values())
+        ):
+            includes += "+url-rels"
         payload = self._request(
             f"/{endpoint}/{quote(provider_id)}",
-            {"inc": self._lookup_includes(entity_type)},
+            {"inc": includes},
         )
+        if endpoint == "artist":
+            payload.pop("_utaiteDB", None)
+        if use_utaite and (
+            utaite_id := utaite_metadata.linked_artist_id(payload, provider_id)
+        ):
+            if enrichment := utaite_metadata.artist_lookup.get(utaite_id):
+                payload["_utaiteDB"] = enrichment
         if endpoint in {"release", "release-group"}:
             try:
                 payload["_coverArt"] = self._get(
@@ -1697,11 +1712,10 @@ class MusicBrainzClient(ProviderClient):
         for relationship in (
             payload.get("relations", []) or payload.get("relationships", []) or []
         ):
-            resource = (
-                ((relationship.get("url") or {}).get("resource") or "")
-                if isinstance(relationship, dict)
-                else ""
-            )
+            url = relationship.get("url") if isinstance(relationship, dict) else None
+            resource = url.get("resource") if isinstance(url, dict) else None
+            if not isinstance(resource, str):
+                continue
             match = re.search(
                 r"(?:themoviedb\.org/(?:movie|tv)|thetvdb\.com/(?:series|movies)|imdb\.com/title)/(?:.*?/)?(\d+|tt\d+)",
                 resource,
@@ -1882,7 +1896,7 @@ class MusicBrainzClient(ProviderClient):
             if entity_type in {"track", "recording"} and tracks
             else None
         )
-        return {
+        result = {
             "title": payload.get("name") or payload.get("title"),
             "overview": None,
             "description": None,
@@ -1907,6 +1921,19 @@ class MusicBrainzClient(ProviderClient):
             "images": images,
             "extraImages": extra_images,
         }
+        if entity_type == "artist":
+            if enrichment := payload.get("_utaiteDB"):
+                result["providers"] = {"musicbrainz": {"utaitedb": enrichment}}
+            artwork = ArtistArtworkSettings().get()
+            if artwork["deezer"] and (
+                deezer_id := deezer_artwork.linked_artist_id(payload, provider_id)
+            ):
+                result[deezer_artwork.RELATION_ID_FIELD] = deezer_id
+            if artwork["utaitedb"] and (
+                utaite_id := utaite_metadata.linked_artist_id(payload, provider_id)
+            ):
+                result[utaite_artwork.RELATION_ID_FIELD] = utaite_id
+        return result
 
 
 class _LastFmArtistPhotoParser(HTMLParser):

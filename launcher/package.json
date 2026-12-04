@@ -17,24 +17,24 @@
     "pack:windows": "powershell -NoProfile -ExecutionPolicy Bypass -File ../scripts/pack-windows.ps1"
   },
   "dependencies": {
-    "@tabler/icons-react": "^3.52.0",
+    "@tabler/icons-react": "^3.53.0",
     "react": "^19.2.8",
     "react-dom": "^19.3.1"
   },
   "devDependencies": {
-    "@types/node": "^26.6.6",
+    "@types/node": "^26.6.11",
     "@types/react": "^19.2.0",
     "@types/react-dom": "^19.3.0",
     "@vitest/coverage-v8": "^5.1.1",
     "@vitejs/plugin-react": "^6.3.0",
     "concurrently": "^10.0.7",
     "cross-env": "^10.1.0",
-    "electron": "45.4.1",
+    "electron": "45.5.0",
     "electron-builder": "26.18.0",
     "prettier": "^3.10.1",
     "typescript": "7.0.2",
-    "vite": "8.3.8",
-    "vitest": "^5.1.1",
+    "vite": "8.4.0",
+    "vitest": "^5.1.2",
     "wait-on": "^9.5.1"
   },
   "overrides": {

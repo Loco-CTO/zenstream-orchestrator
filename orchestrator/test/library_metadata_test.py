@@ -23,9 +23,12 @@ from app.library import (
     _audio_inventory_fingerprint,
     _audio_tag_key,
     _inventory_query,
+    _LibraryChangeHandler,
+    _MoveFile,
     _music_filename_parts,
     _music_local_document,
     _music_primary_artist_credit,
+    _pair_moved_files,
     _quick_fingerprint,
     _SidecarStatWorker,
     _top_level_key,
@@ -59,6 +62,7 @@ from app.providers import (
     _tvdb_images,
     choose_image,
 )
+from watchdog.events import DirMovedEvent, FileModifiedEvent
 
 
 class _JsonRequest:
@@ -1064,6 +1068,93 @@ class LibraryMetadataTest(unittest.TestCase):
         finally:
             db.close()
 
+    def test_witnessed_track_move_keeps_file_source_state_and_digest_binding(self):
+        from app.track_move_witness import TrackFile, read_witness
+
+        db, scanner = self._scanner_db()
+        self.addCleanup(db.close)
+        db.execute("ALTER TABLE media_files ADD COLUMN file_hash TEXT")
+        db.execute(
+            "CREATE TABLE media_sources(id TEXT,entity_id TEXT,media_file_id TEXT)"
+        )
+        db.execute(
+            "CREATE TABLE user_item_state(user_id TEXT,entity_id TEXT,favorite INTEGER,position_seconds REAL)"
+        )
+        root = Path(self.enterContext(tempfile.TemporaryDirectory())).resolve()
+        old_path = root / "Original/song.mp3"
+        old_path.parent.mkdir()
+        old_path.write_bytes(b"same audio bytes")
+        self._prepare_incremental_scan(scanner)
+        old_id = scanner._entity("library-1", None, "track", "Original/song.mp3")
+
+        def add_file(entity_id, file_id, path, *, with_witness=False):
+            path_stat = path.stat()
+            row = TrackFile(
+                entity_id,
+                file_id,
+                path.relative_to(root).as_posix(),
+                path_stat.st_size,
+                path_stat.st_mtime_ns,
+                None,
+            )
+            marker = None
+            if with_witness:
+                digest, _ = read_witness(root, row)
+                marker = row.bind_digest(digest)
+            fingerprint = _audio_inventory_fingerprint(row.size, row.modified_ns)
+            db.execute(
+                "INSERT INTO media_files(id,entity_id,relative_path,role,size,modified_ns,quick_fingerprint,file_hash) VALUES(?,?,?,'media',?,?,?,?)",
+                (
+                    file_id,
+                    entity_id,
+                    row.relative_path,
+                    row.size,
+                    row.modified_ns,
+                    fingerprint,
+                    marker,
+                ),
+            )
+            db.execute(
+                "INSERT INTO media_sources VALUES(?,?,?)",
+                (file_id + "-source", entity_id, file_id),
+            )
+            return row, marker
+
+        old_file, old_marker = add_file(old_id, "original", old_path, with_witness=True)
+        db.execute("INSERT INTO user_item_state VALUES('account',?,1,10)", (old_id,))
+        old_path.parent.rename(root / "Renamed")
+        destination = root / "Renamed/song.mp3"
+        os.utime(
+            destination, ns=(old_file.modified_ns, old_file.modified_ns + 3_000_000_000)
+        )
+        self._prepare_incremental_scan(scanner)
+        new_id = scanner._entity("library-1", None, "track", "Renamed/song.mp3")
+        new_file, _ = add_file(new_id, "replacement", destination)
+        scanner._reconcile_moved_entities("library-1", root, {"Original", "Renamed"})
+        self.assertEqual(
+            db.execute("SELECT id,relative_path FROM library_entities"),
+            [(old_id, "Renamed/song.mp3")],
+        )
+        digest = TrackFile(
+            old_id,
+            old_file.file_id,
+            old_file.relative_path,
+            old_file.size,
+            old_file.modified_ns,
+            old_marker,
+        ).witness_digest
+        self.assertEqual(
+            db.execute("SELECT id,relative_path,file_hash FROM media_files"),
+            [("original", "Renamed/song.mp3", new_file.bind_digest(digest))],
+        )
+        self.assertEqual(
+            db.execute("SELECT * FROM media_sources"),
+            [("original-source", old_id, "original")],
+        )
+        self.assertEqual(
+            db.execute("SELECT * FROM user_item_state"), [("account", old_id, 1, 10.0)]
+        )
+
     def test_movie_root_requires_a_playable_video(self):
         db, scanner = self._scanner_db()
         try:
@@ -1088,6 +1179,185 @@ class LibraryMetadataTest(unittest.TestCase):
                     db.execute("SELECT COUNT(*) FROM media_files")[0][0], 0
                 )
                 resolve.assert_not_called()
+        finally:
+            db.close()
+
+    def test_duplicate_fingerprints_only_reuse_unambiguous_filenames(self):
+        def file(file_id, path):
+            return _MoveFile(
+                file_id, path, "media", None, None, 1, 1, "duplicate", None
+            )
+
+        old = [
+            file("a", "Old/a.mkv"),
+            file("b", "Old/one/b.mkv"),
+            file("c", "Old/two/b.mkv"),
+        ]
+        new = [
+            file("other-a", "New/a.mkv"),
+            file("other-b", "New/b.mkv"),
+            file("renamed", "New/renamed.mkv"),
+        ]
+        self.assertEqual(_pair_moved_files(old, new), [(old[0], new[0])])
+
+    def test_moved_sources_follow_content_and_not_sidecar_positions(self):
+        db, scanner = self._scanner_db()
+        try:
+            db.execute("ALTER TABLE media_files ADD COLUMN image_blur_hash TEXT")
+            db.execute(
+                "CREATE TABLE media_sources (id TEXT PRIMARY KEY,entity_id TEXT,media_file_id TEXT REFERENCES media_files(id) ON DELETE CASCADE,width INT)"
+            )
+            db.execute(
+                "CREATE TABLE catalog_artwork_selection (entity_id TEXT, provider TEXT)"
+            )
+            cases = (
+                ("movie", "image"),
+                ("episode", "image"),
+                ("track", "lyrics"),
+            )
+            for entity_type, role in cases:
+                for add_sidecar in (True, False):
+                    with self.subTest(entity_type=entity_type, add_sidecar=add_sidecar):
+                        self._prepare_incremental_scan(scanner)
+                        old_root = f"Old-{entity_type}-{add_sidecar}"
+                        new_root = f"New-{entity_type}-{add_sidecar}"
+                        old_id = scanner._entity(
+                            "library-1", None, entity_type, old_root
+                        )
+                        new_id = scanner._entity(
+                            "library-1", None, entity_type, new_root
+                        )
+                        scanner._scan_seen_ids.discard(old_id)
+
+                        def file(entity_id, name, file_role, fingerprint, blur=None):
+                            file_id = f"{entity_id}/{name}"
+                            db.execute(
+                                "INSERT INTO media_files(id,entity_id,relative_path,role,size,modified_ns,quick_fingerprint,image_blur_hash) VALUES(?,?,?,?,?,?,?,?)",
+                                (
+                                    file_id,
+                                    entity_id,
+                                    name,
+                                    file_role,
+                                    32,
+                                    1,
+                                    fingerprint,
+                                    blur,
+                                ),
+                            )
+                            return file_id
+
+                        def source(entity_id, file_id, width):
+                            source_id = f"playback-{file_id}"
+                            db.execute(
+                                "INSERT INTO media_sources VALUES(?,?,?,?)",
+                                (source_id, entity_id, file_id, width),
+                            )
+                            return source_id
+
+                        # A multi-source movie flips filename order while a
+                        # separate artwork or lyrics file is added or removed.
+                        old_path = f"{old_root}/01.mp4"
+                        new_path = f"{new_root}/99.mp4"
+                        old_file = file(old_id, old_path, "media", "video-a")
+                        old_source = source(old_id, old_file, 128)
+                        new_file = file(new_id, new_path, "media", "video-a")
+                        source(new_id, new_file, 128)
+                        expected_sources = [(old_source, old_file, new_path, 128)]
+                        if entity_type == "movie":
+                            old_alt = file(
+                                old_id, f"{old_root}/02.mp4", "media", "video-b"
+                            )
+                            new_alt_path = f"{new_root}/00.mp4"
+                            new_alt = file(new_id, new_alt_path, "media", "video-b")
+                            expected_sources.append(
+                                (
+                                    source(old_id, old_alt, 192),
+                                    old_alt,
+                                    new_alt_path,
+                                    192,
+                                )
+                            )
+                            source(new_id, new_alt, 192)
+                        anchor_id, anchor_root = (
+                            (new_id, new_root) if add_sidecar else (old_id, old_root)
+                        )
+                        side_path = (
+                            f"{anchor_root}/poster.jpg"
+                            if role == "image"
+                            else f"{anchor_root}/01.lrc"
+                        )
+                        sidecar_id = file(
+                            anchor_id,
+                            side_path,
+                            role,
+                            "cover" if role == "image" else None,
+                            "blur-hash" if role == "image" else None,
+                        )
+                        original_nfo = file(
+                            old_id, f"{old_root}/nested/info.nfo", "metadata", "old-nfo"
+                        )
+                        new_nfo = f"{new_root}/nested/info.nfo"
+                        file(new_id, new_nfo, "metadata", "edited-nfo")
+                        if role == "image" and not add_sidecar:
+                            db.execute(
+                                "INSERT INTO catalog_artwork_selection VALUES(?,'local')",
+                                (old_id,),
+                            )
+                        scanner._reconcile_moved_entities(
+                            "library-1", Path("."), {old_root, new_root}
+                        )
+                        self.assertEqual(
+                            db.execute(
+                                "SELECT id FROM library_entities WHERE relative_path=?",
+                                (new_root,),
+                            ),
+                            [(old_id,)],
+                        )
+                        self.assertEqual(
+                            sorted(
+                                db.execute(
+                                    "SELECT s.id,s.media_file_id,f.relative_path,s.width "
+                                    "FROM media_sources s JOIN media_files f ON f.id=s.media_file_id "
+                                    "WHERE s.entity_id=?",
+                                    (old_id,),
+                                )
+                            ),
+                            sorted(expected_sources),
+                        )
+                        self.assertEqual(
+                            db.execute(
+                                "SELECT id,relative_path,image_blur_hash FROM media_files WHERE entity_id=? AND role=?",
+                                (old_id, role),
+                            ),
+                            [
+                                (
+                                    sidecar_id,
+                                    side_path,
+                                    "blur-hash" if role == "image" else None,
+                                )
+                            ]
+                            if add_sidecar
+                            else [],
+                        )
+                        self.assertEqual(
+                            db.execute(
+                                "SELECT id,relative_path,quick_fingerprint FROM media_files WHERE entity_id=? AND role='metadata'",
+                                (old_id,),
+                            ),
+                            [(original_nfo, new_nfo, "edited-nfo")],
+                        )
+                        self.assertFalse(
+                            db.execute(
+                                "SELECT 1 FROM media_files WHERE entity_id=? UNION ALL SELECT 1 FROM media_sources WHERE entity_id=?",
+                                (new_id, new_id),
+                            )
+                        )
+                        self.assertFalse(
+                            db.execute(
+                                "SELECT 1 FROM catalog_artwork_selection WHERE entity_id=? AND provider='local'",
+                                (old_id,),
+                            )
+                        )
         finally:
             db.close()
 
@@ -2304,6 +2574,96 @@ class LibraryMetadataTest(unittest.TestCase):
                 )
         finally:
             db.close()
+
+    def test_same_name_artist_folders_keep_distinct_release_owners_on_rescan(self):
+        for provider_order in (("mb-one", "mb-two"), ("mb-two", "mb-one")):
+            with (
+                self.subTest(order=provider_order),
+                tempfile.TemporaryDirectory() as directory,
+            ):
+                db, scanner = self._scanner_db()
+                try:
+                    root = Path(directory)
+                    tags_by_path = {}
+                    for folder, mbid in zip(
+                        ("First physical artist", "Second physical artist"),
+                        provider_order,
+                        strict=True,
+                    ):
+                        album = root / folder / "Same Album"
+                        album.mkdir(parents=True)
+                        track = album / "01. Track.flac"
+                        track.touch()
+                        (album.parent / "folder.jpg").write_bytes(mbid.encode())
+                        if folder.startswith("First"):
+                            wrong_id = provider_order[1]
+                            (album.parent / "artist.nfo").write_text(
+                                f'<artist><name>Same Name</name><uniqueid type="musicbrainz">{wrong_id}</uniqueid></artist>',
+                                encoding="utf-8",
+                            )
+                        tags_by_path[track] = {
+                            "TITLE": "Track",
+                            "ALBUM": "Same Album",
+                            "ALBUMARTIST": "Same Name",
+                            "ARTIST": "Same Name",
+                            "MUSICBRAINZ_ALBUMARTISTID": mbid,
+                            "MUSICBRAINZ_ALBUMID": "release-" + mbid,
+                            "TRACKNUMBER": "1",
+                        }
+                    self._prepare_incremental_scan(scanner)
+                    with (
+                        patch(
+                            "app.library.parse_audio_tags",
+                            side_effect=lambda path: tags_by_path[Path(path)],
+                        ),
+                        patch.object(scanner, "_resolve_music_group"),
+                    ):
+                        scanner._scan_music("library-1", root, "job-1", lambda: False)
+                        first = db.execute(
+                            "SELECT r.id,r.parent_id,p.provider_id FROM library_entities r "
+                            "JOIN entity_provider_ids p ON p.entity_id=r.parent_id "
+                            "AND p.provider='musicbrainz' AND p.identifier_type='artist' "
+                            "WHERE r.entity_type='release' ORDER BY r.relative_path"
+                        )
+                        self.assertEqual(
+                            [row[2] for row in first], list(provider_order)
+                        )
+                        self.assertEqual(len({row[1] for row in first}), 2)
+                        self.assertEqual(
+                            db.execute(
+                                "SELECT p.provider_id,m.relative_path FROM media_files m "
+                                "JOIN entity_provider_ids p ON p.entity_id=m.entity_id "
+                                "AND p.provider='musicbrainz' AND p.identifier_type='artist' "
+                                "WHERE m.role='image' ORDER BY m.relative_path"
+                            ),
+                            list(
+                                zip(
+                                    provider_order,
+                                    (
+                                        "First physical artist/folder.jpg",
+                                        "Second physical artist/folder.jpg",
+                                    ),
+                                    strict=True,
+                                )
+                            ),
+                        )
+                        # Temporarily missing artist IDs don't detach existing
+                        # albums from their distinct local artist owners.
+                        for tags in tags_by_path.values():
+                            tags.pop("MUSICBRAINZ_ALBUMARTISTID")
+                        self._prepare_incremental_scan(scanner)
+                        scanner._scan_music("library-1", root, "job-1", lambda: False)
+                        self.assertEqual(
+                            db.execute(
+                                "SELECT r.id,r.parent_id,p.provider_id FROM library_entities r "
+                                "JOIN entity_provider_ids p ON p.entity_id=r.parent_id "
+                                "AND p.provider='musicbrainz' AND p.identifier_type='artist' "
+                                "WHERE r.entity_type='release' ORDER BY r.relative_path"
+                            ),
+                            first,
+                        )
+                finally:
+                    db.close()
 
     def test_music_local_metadata_keeps_album_type_tags(self):
         self.assertEqual(_audio_tag_key("MUSICBRAINZ ALBUM TYPE"), "ALBUMTYPE")
@@ -3862,6 +4222,115 @@ class LibraryMetadataTest(unittest.TestCase):
                     (entity_id,),
                 )[0][0]
                 self.assertEqual(json.loads(payload)["title"], "Edited title")
+        finally:
+            db.close()
+
+    def test_flat_movie_nfo_only_attaches_to_a_unique_same_stem(self):
+        db, scanner = self._scanner_db()
+        try:
+            with tempfile.TemporaryDirectory() as directory:
+                root = Path(directory)
+                for name in ("Paired.mp4", "Unpaired.mp4", "Twin.mp4", "Twin.mkv"):
+                    (root / name).write_bytes(b"video")
+                (root / "Paired.NFO").write_text(
+                    "<movie><title>Paired override</title></movie>",
+                    encoding="utf-8",
+                )
+                for name in ("Twin.nfo", "movie.nfo"):
+                    (root / name).write_text(
+                        "<movie><title>Do not assign</title></movie>",
+                        encoding="utf-8",
+                    )
+                self._prepare_incremental_scan(scanner)
+                with patch.object(scanner, "_resolve_movie_row"):
+                    scanner._scan_movies("library-1", root, "job-1", lambda: False)
+
+                self.assertEqual(
+                    db.execute(
+                        "SELECT e.relative_path,f.relative_path FROM media_files f "
+                        "JOIN library_entities e ON e.id=f.entity_id WHERE f.role='metadata'"
+                    ),
+                    [("Paired.mp4", "Paired.NFO")],
+                )
+                payload = db.execute(
+                    "SELECT payload FROM metadata_cache WHERE provider='local'"
+                )
+                self.assertEqual(
+                    [json.loads(row[0])["title"] for row in payload],
+                    ["Paired override"],
+                )
+        finally:
+            db.close()
+
+    def test_flat_movie_sidecar_targets_include_movie_for_edit_and_removal(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            movie = root / "Paired.mp4"
+            movie.touch()
+            (root / "Neighbor.mp4").touch()
+            nfo = movie.with_suffix(".nfo")
+            nfo.touch()
+
+            for event in ("edit", "delete"):
+                with self.subTest(event=event):
+                    if event == "delete":
+                        nfo.unlink()
+                    targets, entries = LibraryScanner._movie_reconcile_targets(
+                        root, {nfo.name}
+                    )
+                    self.assertEqual(targets, {nfo.name, movie.name})
+                    self.assertEqual(
+                        set(LibraryScanner._flat_movie_nfos(entries)),
+                        {movie} if event == "edit" else set(),
+                    )
+
+    def test_removing_nfo_reprojects_before_unlinking_local_identity(self):
+        db, scanner = self._scanner_db()
+        try:
+            with tempfile.TemporaryDirectory() as directory:
+                root = Path(directory)
+                movie = root / "Paired.mp4"
+                movie.touch()
+                nfo = movie.with_suffix(".nfo")
+                nfo.write_text(
+                    "<movie><title>Paired override</title></movie>",
+                    encoding="utf-8",
+                )
+                self._prepare_incremental_scan(scanner)
+                with patch.object(scanner, "_resolve_movie_row"):
+                    scanner._scan_movies("library-1", root, "job-1", lambda: False)
+                [(entity_id,)] = db.execute("SELECT id FROM library_entities")
+                nfo.unlink()
+
+                def assert_projection_inputs(target, entity_type, payload):
+                    self.assertEqual(
+                        (target, entity_type, payload), (entity_id, "movie", {})
+                    )
+                    self.assertEqual(
+                        db.execute(
+                            "SELECT entity_id FROM entity_provider_ids WHERE provider='local'"
+                        ),
+                        [(entity_id,)],
+                    )
+                    self.assertEqual(
+                        db.execute(
+                            "SELECT payload FROM metadata_cache WHERE provider='local'"
+                        ),
+                        [],
+                    )
+
+                with patch.object(
+                    scanner, "_project_local_nfo", side_effect=assert_projection_inputs
+                ) as project:
+                    scanner._persist_nfo_metadata(entity_id, "movie", movie, [movie])
+
+                project.assert_called_once()
+                self.assertEqual(
+                    db.execute(
+                        "SELECT entity_id FROM entity_provider_ids WHERE provider='local'"
+                    ),
+                    [],
+                )
         finally:
             db.close()
 
@@ -5515,12 +5984,19 @@ class LibraryJobControlTest(unittest.TestCase):
             self.assertNotIn("library-1", self.runtime._reconcile_targets)
             self.assertNotIn("library-1", self.runtime._reconcile_due)
 
-    def test_durable_reconcile_with_no_due_targets_is_a_noop(self):
+    def _create_durable_targets(self):
         self.db.execute(
-            "CREATE TABLE library_reconcile_targets (library_id TEXT NOT NULL, top_level_root TEXT NOT NULL, debounce_until REAL NOT NULL, event_count INTEGER NOT NULL DEFAULT 1, revision INTEGER NOT NULL DEFAULT 1, first_seen_at TEXT NOT NULL, last_seen_at TEXT NOT NULL, PRIMARY KEY (library_id,top_level_root))"
+            "CREATE TABLE library_reconcile_targets (library_id TEXT NOT NULL, "
+            "top_level_root TEXT NOT NULL, debounce_until REAL NOT NULL, "
+            "event_count INTEGER NOT NULL DEFAULT 1, revision INTEGER NOT NULL DEFAULT 1, "
+            "first_seen_at TEXT NOT NULL, last_seen_at TEXT NOT NULL, "
+            "move_group TEXT, move_started_at FLOAT, PRIMARY KEY (library_id,top_level_root))"
         )
+
+    def test_durable_reconcile_with_no_due_targets_is_a_noop(self):
+        self._create_durable_targets()
         self.db.execute(
-            "INSERT INTO library_reconcile_targets VALUES(?,?,?,?,?,?,?)",
+            "INSERT INTO library_reconcile_targets(library_id,top_level_root,debounce_until,event_count,revision,first_seen_at,last_seen_at) VALUES(?,?,?,?,?,?,?)",
             ("library-1", "Show", time.time() + 60, 1, 1, "before", "before"),
         )
         job = self.runtime.enqueue("library-1", "reconcile")
@@ -5540,9 +6016,7 @@ class LibraryJobControlTest(unittest.TestCase):
         )
 
     def test_restart_reloads_durable_watcher_targets(self):
-        self.db.execute(
-            "CREATE TABLE library_reconcile_targets (library_id TEXT NOT NULL, top_level_root TEXT NOT NULL, debounce_until REAL NOT NULL, event_count INTEGER NOT NULL DEFAULT 1, revision INTEGER NOT NULL DEFAULT 1, first_seen_at TEXT NOT NULL, last_seen_at TEXT NOT NULL, PRIMARY KEY (library_id,top_level_root))"
-        )
+        self._create_durable_targets()
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             self.db.execute(
@@ -5573,11 +6047,9 @@ class LibraryJobControlTest(unittest.TestCase):
             )
 
     def test_durable_reconcile_keeps_newer_revision_after_scan(self):
+        self._create_durable_targets()
         self.db.execute(
-            "CREATE TABLE library_reconcile_targets (library_id TEXT NOT NULL, top_level_root TEXT NOT NULL, debounce_until REAL NOT NULL, event_count INTEGER NOT NULL DEFAULT 1, revision INTEGER NOT NULL DEFAULT 1, first_seen_at TEXT NOT NULL, last_seen_at TEXT NOT NULL, PRIMARY KEY (library_id,top_level_root))"
-        )
-        self.db.execute(
-            "INSERT INTO library_reconcile_targets VALUES(?,?,?,?,?,?,?)",
+            "INSERT INTO library_reconcile_targets(library_id,top_level_root,debounce_until,event_count,revision,first_seen_at,last_seen_at) VALUES(?,?,?,?,?,?,?)",
             ("library-1", "Show", time.time() - 1, 1, 1, "before", "before"),
         )
         job = self.runtime.enqueue("library-1", "reconcile")
@@ -5602,9 +6074,7 @@ class LibraryJobControlTest(unittest.TestCase):
         )
 
     def test_durable_targets_collapse_case_variants_and_keep_latest_spelling(self):
-        self.db.execute(
-            "CREATE TABLE library_reconcile_targets (library_id TEXT NOT NULL, top_level_root TEXT NOT NULL, debounce_until REAL NOT NULL, event_count INTEGER NOT NULL DEFAULT 1, revision INTEGER NOT NULL DEFAULT 1, first_seen_at TEXT NOT NULL, last_seen_at TEXT NOT NULL, PRIMARY KEY (library_id,top_level_root))"
-        )
+        self._create_durable_targets()
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             self.db.execute(
@@ -5629,9 +6099,7 @@ class LibraryJobControlTest(unittest.TestCase):
             )
 
     def test_durable_reconcile_batches_follow_up_events_until_flush(self):
-        self.db.execute(
-            "CREATE TABLE library_reconcile_targets (library_id TEXT NOT NULL, top_level_root TEXT NOT NULL, debounce_until REAL NOT NULL, event_count INTEGER NOT NULL DEFAULT 1, revision INTEGER NOT NULL DEFAULT 1, first_seen_at TEXT NOT NULL, last_seen_at TEXT NOT NULL, PRIMARY KEY (library_id,top_level_root))"
-        )
+        self._create_durable_targets()
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             self.db.execute(
@@ -5660,6 +6128,136 @@ class LibraryJobControlTest(unittest.TestCase):
                 ),
                 [(101, 101)],
             )
+
+    def _scan_due_targets(self):
+        job = self.runtime.enqueue("library-1", "reconcile")
+        self.runtime._cancel_events[job["id"]] = threading.Event()
+        with patch("app.library.LibraryScanner.scan") as scan:
+            self.runtime._execute_job(job["id"], "library-1", "reconcile")
+        return scan.call_args.kwargs["targets"] if scan.call_args else set()
+
+    def test_watcher_move_stays_together_after_either_root_changes_and_restart(self):
+        self._create_durable_targets()
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            self.db.execute("UPDATE libraries SET directory=?", (str(root),))
+            handler = _LibraryChangeHandler(self.runtime, "library-1")
+            for index, touched in enumerate(("From", "To")):
+                with self.subTest(touched=touched):
+                    base = 100 + index * 60
+                    with patch("app.library.time.time", return_value=base):
+                        handler.on_any_event(
+                            DirMovedEvent(str(root / "From"), str(root / "To"))
+                        )
+                        handler.on_any_event(
+                            FileModifiedEvent(str(root / "Independent" / "Movie.mp4"))
+                        )
+                    with patch("app.library.time.time", return_value=base + 4):
+                        handler.on_any_event(
+                            FileModifiedEvent(str(root / touched / "Movie.mp4"))
+                        )
+                        self.runtime._flush_reconcile_updates(force=True)
+                    self.runtime._reconcile_target_cache.clear()
+                    self.runtime._reconcile_cache_loaded.clear()
+                    self.runtime._reconcile_pending.clear()
+                    with patch("app.library.time.time", return_value=base + 6):
+                        self.assertEqual(self._scan_due_targets(), {"Independent"})
+                    self.assertEqual(
+                        self.db.execute(
+                            "SELECT top_level_root,debounce_until FROM library_reconcile_targets "
+                            "ORDER BY top_level_root"
+                        ),
+                        [("From", base + 9), ("To", base + 9)],
+                    )
+                    with patch("app.library.time.time", return_value=base + 10):
+                        self.assertEqual(self._scan_due_targets(), {"From", "To"})
+                    self.assertEqual(
+                        self.db.execute(
+                            "SELECT top_level_root FROM library_reconcile_targets"
+                        ),
+                        [],
+                    )
+
+    def test_watcher_chained_move_preserves_entire_cohort_through_new_revision(self):
+        self._create_durable_targets()
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            self.db.execute("UPDATE libraries SET directory=?", (str(root),))
+            handler = _LibraryChangeHandler(self.runtime, "library-1")
+            with patch("app.library.time.time", return_value=100):
+                handler.on_any_event(
+                    DirMovedEvent(str(root / "Old"), str(root / "Middle"))
+                )
+            with patch("app.library.time.time", return_value=104):
+                handler.on_any_event(
+                    DirMovedEvent(str(root / "Middle"), str(root / "New"))
+                )
+            job = self.runtime.enqueue("library-1", "reconcile")
+            self.runtime._cancel_events[job["id"]] = threading.Event()
+
+            def event_during_scan(*_args, **_kwargs):
+                handler.on_any_event(FileModifiedEvent(str(root / "New" / "Movie.mp4")))
+
+            with (
+                patch("app.library.time.time", return_value=110),
+                patch(
+                    "app.library.LibraryScanner.scan", side_effect=event_during_scan
+                ) as scan,
+            ):
+                self.runtime._execute_job(job["id"], "library-1", "reconcile")
+                self.assertEqual(
+                    scan.call_args.kwargs["targets"], {"Old", "Middle", "New"}
+                )
+                self.assertEqual(self._scan_due_targets(), set())
+            with patch("app.library.time.time", return_value=116):
+                self.assertEqual(self._scan_due_targets(), {"Old", "Middle", "New"})
+            self.assertEqual(
+                self.db.execute("SELECT top_level_root FROM library_reconcile_targets"),
+                [],
+            )
+
+    def test_watcher_move_links_already_queued_roots_durably(self):
+        self._create_durable_targets()
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            self.db.execute("UPDATE libraries SET directory=?", (str(root),))
+            handler = _LibraryChangeHandler(self.runtime, "library-1")
+            with patch("app.library.time.time", return_value=100):
+                handler.on_any_event(
+                    FileModifiedEvent(str(root / "From" / "Movie.mp4"))
+                )
+                handler.on_any_event(FileModifiedEvent(str(root / "To" / "Movie.mp4")))
+            with patch("app.library.time.time", return_value=104):
+                handler.on_any_event(
+                    DirMovedEvent(str(root / "From"), str(root / "To"))
+                )
+            self.runtime._reconcile_target_cache.clear()
+            self.runtime._reconcile_cache_loaded.clear()
+            self.runtime._reconcile_pending.clear()
+            with patch("app.library.time.time", return_value=108):
+                handler.on_any_event(FileModifiedEvent(str(root / "To" / "Movie.mp4")))
+            with patch("app.library.time.time", return_value=110):
+                self.assertEqual(self._scan_due_targets(), set())
+            with patch("app.library.time.time", return_value=114):
+                self.assertEqual(self._scan_due_targets(), {"From", "To"})
+
+    def test_watcher_move_debounce_has_a_bound_during_repeated_events(self):
+        self._create_durable_targets()
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            self.db.execute("UPDATE libraries SET directory=?", (str(root),))
+            handler = _LibraryChangeHandler(self.runtime, "library-1")
+            with patch("app.library.time.time", return_value=100):
+                handler.on_any_event(
+                    DirMovedEvent(str(root / "From"), str(root / "To"))
+                )
+            for replay in (104, 108, 112, 116, 120, 124, 128, 132):
+                with patch("app.library.time.time", return_value=replay):
+                    handler.on_any_event(
+                        FileModifiedEvent(str(root / "To" / "Movie.mp4"))
+                    )
+            with patch("app.library.time.time", return_value=132):
+                self.assertEqual(self._scan_due_targets(), {"From", "To"})
 
     def test_root_locks_follow_platform_case_semantics(self):
         upper = self.runtime._root_lock("Show", "Show")

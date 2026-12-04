@@ -2694,8 +2694,27 @@ class LibraryScanner:
             )
             if not old or not replacement:
                 continue
-            old_values = old[0]
             new_values = replacement[0]
+            moved_nfo = self._local_nfo_document(new_id) if key[0] == "movie" else None
+            nfo_changed = False
+            if moved_nfo is not None:
+                # Keep the newest local fields, but do not import provider
+                # matches from a provisional entity into the established movie.
+                previous_nfo = self._local_nfo_document(old_id)
+                previous_ids = (previous_nfo or {}).get("ids")
+                moved_nfo["providerId"] = old_id
+                moved_nfo["ids"] = [
+                    {"provider": "local", "identifierType": "movie", "id": old_id},
+                    *(
+                        identity
+                        for identity in (
+                            previous_ids if isinstance(previous_ids, list) else []
+                        )
+                        if isinstance(identity, dict)
+                        and identity.get("provider") != "local"
+                    ),
+                ]
+                nfo_changed = previous_nfo != moved_nfo
             try:
                 with self.db.transaction() as cursor:
                     # The stable entity cannot claim the renamed path while
@@ -2784,11 +2803,33 @@ class LibraryScanner:
                             "UPDATE user_item_state SET entity_id=? WHERE entity_id=?",
                             (old_id, new_id),
                         )
-                    if "catalog_search" in tables:
+                    if moved_nfo is not None:
+                        if nfo_changed:
+                            self._write_local_nfo_cache(old_id, "movie", moved_nfo)
                         cursor.execute(
-                            "UPDATE catalog_search SET entity_id=? WHERE entity_id=?",
-                            (old_id, new_id),
+                            "INSERT OR IGNORE INTO entity_provider_ids"
+                            "(entity_id,provider,identifier_type,provider_id,is_primary) "
+                            "VALUES(?,'local','movie',?,0)",
+                            (old_id, old_id),
                         )
+                        cursor.execute(
+                            "DELETE FROM metadata_cache WHERE provider='local' "
+                            "AND entity_type='movie' AND provider_id=?",
+                            (new_id,),
+                        )
+                    if "catalog_search" in tables:
+                        if moved_nfo is not None:
+                            # The stable projection is retained or rebuilt below.
+                            # Relabeling the provisional row would create a duplicate.
+                            cursor.execute(
+                                "DELETE FROM catalog_search WHERE entity_id=?",
+                                (new_id,),
+                            )
+                        else:
+                            cursor.execute(
+                                "UPDATE catalog_search SET entity_id=? WHERE entity_id=?",
+                                (old_id, new_id),
+                            )
                     cursor.execute(
                         "DELETE FROM entity_provider_ids WHERE entity_id=?", (new_id,)
                     )
@@ -2805,6 +2846,10 @@ class LibraryScanner:
                     new_id,
                 )
                 continue
+            if nfo_changed:
+                self._project_local_nfo(old_id, "movie", moved_nfo)
+                self._mark_changed(old_id, metadata_changed=True)
+                self._scan_refresh_root_ids.add(old_id)
             self._scan_seen_ids.add(old_id)
             self._scan_reconciled_ids.add(old_id)
             if new_id in self._scan_refresh_root_ids:

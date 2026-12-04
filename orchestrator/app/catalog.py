@@ -2835,12 +2835,7 @@ class Catalog:
             return None
         return _sanitize_projected_lastfm(value)
 
-    def _music_artist_link_ids(
-        self, user_id: str, library_id: str
-    ) -> tuple[dict[str, str], dict[str, str | None]]:
-        context = self._context(user_id)
-        if context is not None and library_id in context.music_artist_links:
-            return context.music_artist_links[library_id]
+    def _music_artist_credit_name_source(self) -> tuple[str, str]:
         cache = self._has_table("metadata_cache")
         title = (
             "CASE WHEN json_valid(local.payload) "
@@ -2855,8 +2850,17 @@ class Catalog:
             if cache
             else ""
         )
+        return f"COALESCE({title},artist.relative_path)", join
+
+    def _music_artist_link_ids(
+        self, user_id: str, library_id: str
+    ) -> tuple[dict[str, str], dict[str, str | None]]:
+        context = self._context(user_id)
+        if context is not None and library_id in context.music_artist_links:
+            return context.music_artist_links[library_id]
+        name_expression, join = self._music_artist_credit_name_source()
         rows = self.db.execute(
-            f"SELECT artist.id,COALESCE({title},artist.relative_path),identity.provider_id "
+            f"SELECT artist.id,{name_expression},identity.provider_id "
             "FROM library_entities artist LEFT JOIN entity_provider_ids identity "
             "ON identity.entity_id=artist.id AND identity.provider='musicbrainz' "
             "AND identity.identifier_type='artist'"
@@ -2878,24 +2882,82 @@ class Catalog:
         return ids, names
 
     def _catalog_music_artist_credits(
-        self, user_id: str, library_id: str, metadata: dict
+        self, user_id: str, library_id: str, metadata: dict, *, resolve: bool = True
     ) -> list[dict]:
         from app.library import LibraryScanner
 
         credits = LibraryScanner._music_document_credits(metadata)
-        if not credits:
-            return []
-        ids, names = self._music_artist_link_ids(user_id, library_id)
+        if resolve and credits:
+            self._link_music_artist_credits(
+                credits, *self._music_artist_link_ids(user_id, library_id)
+            )
+        return credits
+
+    @staticmethod
+    def _link_music_artist_credits(
+        credits: list[dict], ids: dict[str, str], names: dict[str, str | None]
+    ) -> None:
         for credit in credits:
             source_id = credit.pop("id", None)
             artist_id = (
                 ids.get(source_id)
                 if source_id
-                else names.get(credit["name"].casefold())
+                else names.get(catalog_label_key(credit["name"]))
             )
             if artist_id:
                 credit["id"] = artist_id
-        return credits
+
+    def _link_music_album_page_credits(
+        self, library_id: str, credits: list[dict]
+    ) -> None:
+        source_ids = {credit["id"] for credit in credits if credit.get("id")}
+        name_keys = {
+            catalog_label_key(credit["name"])
+            for credit in credits
+            if not credit.get("id")
+        }
+        ids: dict[str, str] = {}
+        if source_ids:
+            # Local IDs win; duplicate provider IDs choose the lowest local ID.
+            requested = json.dumps(sorted(source_ids))
+            ids.update(
+                self.db.execute(
+                    "SELECT artist.id,artist.id FROM library_entities artist "
+                    "WHERE artist.library_id=? AND artist.entity_type='artist' "
+                    "AND artist.id IN (SELECT value FROM json_each(?))",
+                    (library_id, requested),
+                )
+            )
+            if missing_ids := source_ids.difference(ids):
+                ids.update(
+                    self.db.execute(
+                        "SELECT identity.provider_id,MIN(artist.id) "
+                        "FROM entity_provider_ids identity "
+                        "JOIN library_entities artist ON artist.id=identity.entity_id "
+                        "WHERE identity.provider='musicbrainz' AND identity.identifier_type='artist' "
+                        "AND identity.provider_id IN (SELECT value FROM json_each(?)) "
+                        "AND artist.library_id=? AND artist.entity_type='artist' "
+                        "GROUP BY identity.provider_id",
+                        (json.dumps(sorted(missing_ids)), library_id),
+                    )
+                )
+        names: dict[str, str | None] = {}
+        if name_keys:
+            # Match artist detail: a pathless artist can have a local metadata
+            # label, and shared labels must never pick one of several artists.
+            name_expression, join = self._music_artist_credit_name_source()
+            label_key = f"catalog_label_key({name_expression})"
+            names.update(
+                self.db.execute(
+                    f"SELECT {label_key},CASE WHEN COUNT(*)=1 THEN MIN(artist.id) END "
+                    f"FROM library_entities artist{join} "
+                    "WHERE artist.library_id=? AND artist.entity_type='artist' "
+                    f"AND {label_key} IN (SELECT value FROM json_each(?)) "
+                    f"GROUP BY {label_key}",
+                    (library_id, json.dumps(sorted(name_keys))),
+                )
+            )
+        self._link_music_artist_credits(credits, ids, names)
 
     def _serialize(
         self,
@@ -2907,6 +2969,8 @@ class Catalog:
         series_name: str | None = None,
         language: str | None = None,
         include_track_release_metadata: bool = True,
+        *,
+        resolve_artist_credits: bool = True,
     ) -> dict:
         season_id = row[2] if row[3] == "episode" else None
         series_id = row[2] if row[3] == "season" else None
@@ -3028,7 +3092,7 @@ class Catalog:
                 value["artistFollowIdentity"] = identity
         if row[3] in {"release", "track"}:
             value["artistCredits"] = self._catalog_music_artist_credits(
-                user_id, row[1], metadata
+                user_id, row[1], metadata, resolve=resolve_artist_credits
             )
         if row[3] == "collection":
             value["collectionYearRange"] = self._collection_year_range(
@@ -3719,9 +3783,16 @@ class Catalog:
                 language,
                 dates,
                 children.get(row[0], []),
+                resolve_artist_credits=False,
             )
             for row in rows
         ]
+        credits_by_library: dict[str, list[dict]] = {}
+        for row, value in zip(rows, values, strict=True):
+            if credits := value.get("artistCredits"):
+                credits_by_library.setdefault(row[1], []).extend(credits)
+        for library_id, credits in credits_by_library.items():
+            self._link_music_album_page_credits(library_id, credits)
         return {"items": values, "page": page, "pageSize": page_size, "total": total}
 
     def _music_catalog_generation(self, library_id: str) -> int:
@@ -3740,6 +3811,8 @@ class Catalog:
         language: str,
         dates: dict[str, dict] | None = None,
         children: list[str] | None = None,
+        *,
+        resolve_artist_credits: bool = True,
     ) -> dict:
         return self._serialize(
             user_id,
@@ -3748,6 +3821,7 @@ class Catalog:
             children=children,
             dates=(dates or {}).get(row[0]),
             language=language,
+            resolve_artist_credits=resolve_artist_credits,
         )
 
     @_catalog_read

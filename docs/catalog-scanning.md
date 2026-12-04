@@ -2,13 +2,15 @@
 
 ## Scan admission
 
-Watcher-targeted scans classify and remove only the selected top-level roots. A movie root needs a supported video file. A TV root needs at least one mapped episode. Empty movie, series, and season directories are not persisted.
+Watcher-targeted scans classify and remove only the selected top-level roots. A movie root needs a supported video file. A TV root needs at least one mapped episode. Empty movie, series, and season directories are not persisted. When both paths are scanned together, a TV folder move keeps the existing series and season IDs only if the complete episode tree is matched uniquely, episode and season numbering is unchanged, and provider identities do not conflict.
 
 If a candidate media path or traversal cannot be inspected, defer the whole affected root. Do not reject it or include it in missing-path or move cleanup. Watchdog events or the periodic full scan can retry later.
 
 Music artists with track credits can exist without artist directories. Missing-path cleanup retains them, then music orphan cleanup removes artists whose final credit and release are gone. The versioned music catalog repair reconstructs credits from indexed metadata. The missing metadata job uses MusicBrainz artist IDs from credits and searches for a unique name match for folderless artists without an ID. Client-facing album and track credits use the local artist ID for navigation.
 
 ## Reconcile and watcher behavior
+
+Recognized leaf moves preserve the item ID and use the playable fingerprints independently of filename order. Source IDs and probe data follow matching files, not sorted file positions. Added artwork or text sidecars are adopted and removed sidecars do not displace the playable source. Ambiguous duplicate file matches do not reuse an old source ID without a unique filename match.
 
 Target comparisons and root locks use platform-aware path normalization. A stale reconcile with no due targets completes without scanning or unscoped cleanup. Persist the first target immediately, batch repeated event counters and revisions, and flush before selection and shutdown.
 

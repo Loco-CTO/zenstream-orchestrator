@@ -22,6 +22,11 @@ the following names before a deterministic directory-order fallback:
 | Release | `album.nfo`, `release.nfo`, `<album-name>.nfo` |
 | Track | `track.nfo`, `recording.nfo`, `<media-name>.nfo` |
 
+A movie file directly in the library root uses its same-stem NFO (for example,
+`Example.mkv` and `Example.nfo`). A root-level NFO is not assigned if multiple
+video files have that stem. The generic `movie.nfo` name still applies in a
+dedicated movie directory.
+
 Generic episode and track names are associated when their directory contains a
 single media file. If a directory contains multiple episodes or tracks, use
 the media-name form to make the association unambiguous.
@@ -149,6 +154,28 @@ Remote IDs are read from `<uniqueid type="...">` and the conventional
 `tmdbid`, `tvdbid`, `imdbid`, and MusicBrainz `*id` elements. Video IDs are
 typed for the owning entity; MusicBrainz IDs are constrained to the matching
 artist, release, or recording identity types.
+
+## Optional artist artwork
+
+In **Dashboard → Metadata → Artist artwork**, you can independently enable **Use Deezer artist images** or **Use UtaiteDB artist images**. Both are off by default. Saving does not require restarting the server. No environment variable can enable artist images in place of these administrator settings.
+
+The checkbox confirms existing permission; it doesn't grant rights. Enable a provider only if your permission covers automatic reuse from that provider, downloading and keeping original images on the server, display, and normal client caching. For Deezer, use only with written approval for this application and use, and see the [Deezer Developer Terms](https://developers.deezer.com/termsofuse). The [UtaiteDB database license](https://wiki.vocadb.net/docs/license) excludes user-uploaded pictures. Leave that option off if you lack permission for automatic reuse; a public API image alone is not permission.
+
+To update links for existing artists, run **Refresh media metadata** with **Refresh all indexed media metadata** and **Preserve cached assets**. The server uses a single active MusicBrainz artist relationship for each provider, never a name search or a reused or expired link. Local, custom and existing provider artwork take priority.
+
+For an artist without primary artwork, the first authorized image request can download and store an original raster image from a supported HTTPS provider host. The server does not follow redirects or generate modified variants. After it has stored the image, the artist detail uses the ordinary authenticated, versioned artwork URL, and later reads do not contact the provider. Optional artist images are excluded from offline bundles.
+
+Turning a provider off stops new server reads and downloads from it, but does not delete its saved files or recall copies already in client caches or backups. Clear those copies separately if needed. To purge a provider's server files, turn it off, stop the service, and remove only `metadata-cache/images/deezer/` or `metadata-cache/images/utaitedb/` beside the database. Do not delete the parent image cache.
+
+## Optional UtaiteDB artist enrichment
+
+Set `ZENSTREAM_UTAITE_METADATA=1` in the backend environment or `.env` to opt in, then restart the native backend or recreate the Docker Compose service. The default is off. No UtaiteDB account or key is needed.
+
+On a fresh MusicBrainz artist lookup, ZenStream follows a single exact, active UtaiteDB artist relationship. It does not search UtaiteDB by name, follow redirects or merged IDs, or send local filenames, tags, or credentials. The optional import keeps Japanese, romanized, and English names and the canonical UtaiteDB profile link. It does not change the artist's MusicBrainz ID, title, artwork, or local tags. This text setting does not fetch images, lyrics, or media.
+
+Imported fields are available on the existing full artist detail endpoint, `GET /api/catalog/music/artists/{artist_id}`, under `artist.metadata.providers.musicbrainz.utaitedb`. The nested `source` and `profileUrl` identify UtaiteDB as the source; the MusicBrainz namespace records how the artist was linked. This is backend data only; the Web and Android artist screens do not yet render these fields.
+
+Existing MusicBrainz cache entries are not fetched again just by enabling the option. Use the **Refresh media metadata** task with **Refresh all indexed media metadata** and **Preserve cached assets**, or wait for a future refresh that fetches the artist from MusicBrainz. If a fresh UtaiteDB lookup is unavailable, artist metadata still loads from MusicBrainz and local data; the optional UtaiteDB fields are absent until a later successful lookup. Set `ZENSTREAM_UTAITE_METADATA=0` and restart or recreate the service to stop future requests. Previously imported details disappear after the next successful MusicBrainz refresh for that artist.
 
 ## Local artwork
 

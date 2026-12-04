@@ -26,3 +26,44 @@ python orchestrator/scripts/generate_contract_fixtures.py --check
 ```
 
 Also update the Android client fixture and offline tests when its consumed behavior changes.
+
+### Repairing a reviewed historical artist follow
+
+The separate artist catalog split does not guess which artist an old ambiguous
+follow meant. For a follow that retained an explicit MusicBrainz artist ID, a
+server operator may repair one reviewed association if the original local
+artist now has a different explicit ID and the intended ID maps to exactly
+one other artist in the same library. Local-only, missing, ambiguous, revoked,
+already aligned, and conflicting follows are not changed.
+
+Use the running version's local maintenance script, not direct SQL updates.
+Stop the server, take a consistent database backup and make sure you know the
+specific follow row to review. The script requires the existing database path;
+it never creates a database or applies migrations. Preview is read-only. Ask
+the account owner to verify which artist they intended to follow and the local
+destination before applying. Treat the reviewed JSON as private account data.
+
+```sh
+python orchestrator/scripts/repair_artist_follow.py --database /path/to/orchestrator.db --preview FOLLOW_ID > review.json
+python orchestrator/scripts/repair_artist_follow.py --database /path/to/orchestrator.db --apply-reviewed review.json
+```
+
+Apply rechecks the exact follow, MusicBrainz membership, library grant and
+following revisions in one transaction. A stale plan does not write; preview
+again after investigating the change. The repair preserves the follow's
+creation date and advances the account-sync revisions of both artists. It
+does not rescan content, send or replay notifications, or change other
+follows. Restart the server after the repair. Do not restart on a server
+version without the repair guard: it would accept stale offline operations.
+
+On repaired artist/account pairs only, offline follow changes require the
+MusicBrainz identity the client observed in its artist presentation
+(`payload.observedArtistMusicBrainzId`) and a following revision from after
+the repair. The server also verifies the supplied ID still maps uniquely to
+the operation's local artist. This prevents a trusted clock or a newer
+revision alone from applying an action from stale cached artist metadata.
+Current Android versions that omit that identity get a terminal
+`superseded` acknowledgement with canonical state, even if they are
+connected. Use the Web app for follow changes to those specific artists
+until the Android client sends the observed ID. Other following, favorites,
+playback progress and downloads use their normal paths.

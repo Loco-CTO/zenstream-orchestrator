@@ -270,34 +270,51 @@ class DatabaseHandlerTest(unittest.TestCase):
 
     def test_writer_gate_admits_waiters_in_arrival_order(self):
         database = DatabaseHandler("sqlite", {}, ":memory:")
-        database.execute("CREATE TABLE values_table(value INTEGER)")
-        holder_ready = threading.Event()
-        release_holder = threading.Event()
-        order = []
-
-        def holder():
-            with database.transaction():
-                holder_ready.set()
-                self.assertTrue(release_holder.wait(2))
-
-        def writer(value):
-            database.execute("INSERT INTO values_table VALUES(?)", (value,))
-            order.append(value)
-
-        holding = threading.Thread(target=holder)
-        holding.start()
-        self.assertTrue(holder_ready.wait(2))
-        writers = []
-        for value in range(4):
-            thread = threading.Thread(target=writer, args=(value,))
-            thread.start()
-            writers.append(thread)
-            time.sleep(0.02)
-        release_holder.set()
-        holding.join(2)
-        for thread in writers:
-            thread.join(2)
         try:
-            self.assertEqual(order, [0, 1, 2, 3])
+            database.execute("CREATE TABLE values_table(value INTEGER)")
+            holder_ready = threading.Event()
+            release_holder = threading.Event()
+            waiting = [threading.Event() for _ in range(4)]
+            writer_local = threading.local()
+            condition = database.lock._condition
+            original_wait = condition.wait
+
+            def observe_wait(timeout=None):
+                # A waiter is in the gate's queue once it reaches the wait
+                # after taking a ticket, not as soon as the thread starts.
+                waiting[writer_local.value].set()
+                return original_wait(timeout)
+
+            def holder():
+                with database.transaction():
+                    holder_ready.set()
+                    self.assertTrue(release_holder.wait(10))
+
+            def writer(value):
+                writer_local.value = value
+                database.execute("INSERT INTO values_table VALUES(?)", (value,))
+
+            with (
+                patch.object(condition, "wait", side_effect=observe_wait),
+                ThreadPoolExecutor(max_workers=5) as pool,
+            ):
+                holding = pool.submit(holder)
+                writers = []
+                try:
+                    self.assertTrue(holder_ready.wait(2))
+                    for value, queued in enumerate(waiting):
+                        writers.append(pool.submit(writer, value))
+                        self.assertTrue(queued.wait(2), f"Writer {value} did not queue")
+                finally:
+                    release_holder.set()
+                holding.result(timeout=5)
+                for future in writers:
+                    future.result(timeout=5)
+
+            # Thread return order is not commit order; read actual inserts.
+            self.assertEqual(
+                database.execute("SELECT value FROM values_table ORDER BY rowid"),
+                [(0,), (1,), (2,), (3,)],
+            )
         finally:
             database.close()

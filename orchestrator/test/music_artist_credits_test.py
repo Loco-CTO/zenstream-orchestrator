@@ -1,10 +1,23 @@
 import json
 import tempfile
 import unittest
+from concurrent.futures import ThreadPoolExecutor
+from contextlib import ExitStack
 from pathlib import Path
+from threading import Barrier
+from unittest.mock import patch
 
+from alembic import command
+from alembic.config import Config as AlembicConfig
+from api.zenstream import client_routes
+from app.catalog import Catalog
 from app.database import DatabaseHandler
 from app.library import LibraryScanner, LibraryStore
+from app.models.account import Account
+from app.models.metadata import IMAGE_LANGUAGE_SCHEMA, MetadataLanguageSettings
+from app.notifications import FollowService
+from fastapi import FastAPI
+from fastapi.testclient import TestClient
 
 
 class _SuccessfulIngest:
@@ -350,6 +363,191 @@ class MusicArtistCreditsTest(unittest.TestCase):
             ],
         )
 
+    def test_distinct_same_name_guests_keep_stable_ids_and_exact_public_links(self):
+        parent, release, track_one = self._seed_track()
+        track_two = self.scanner._entity("library-1", release, "track", "Album/02.mp3")
+        track_both = self.scanner._entity("library-1", release, "track", "Album/03.mp3")
+        track_bare = self.scanner._entity("library-1", release, "track", "Album/04.mp3")
+        first = {"id": "mb-one", "name": "Same Name"}
+        second = {"id": "mb-two", "name": "Same Name"}
+
+        def materialize(credits):
+            self.scanner._materialize_music_artist_credits(
+                "library-1",
+                parent,
+                release,
+                [
+                    {"entity_id": track_id, "resolved_artists": values}
+                    for track_id, values in credits
+                ],
+                None,
+                _SuccessfulIngest(),
+                "job-1",
+                lambda: False,
+                resolve_provider_metadata=False,
+            )
+
+        materialize(
+            [(track_one, [first]), (track_two, [second]), (track_both, [first, second])]
+        )
+        previous = dict(
+            self.db.execute(
+                "SELECT provider_id,entity_id FROM entity_provider_ids WHERE provider='musicbrainz'"
+            )
+        )
+        self.assertEqual(set(previous), {"mb-one", "mb-two"})
+        local_a, local_b = previous["mb-one"], previous["mb-two"]
+        self.assertNotEqual(local_a, local_b)
+        self.assertEqual(
+            self.scanner._music_artist_candidates("library-1", "Same Name"),
+            sorted([local_a, local_b]),
+        )
+        materialize(
+            [
+                (track_two, [second]),
+                (track_one, [first]),
+                (track_both, [second, first]),
+                (track_bare, [{"name": "Same Name"}]),
+            ]
+        )
+        self.assertEqual(
+            dict(
+                self.db.execute(
+                    "SELECT provider_id,entity_id FROM entity_provider_ids WHERE provider='musicbrainz'"
+                )
+            ),
+            previous,
+        )
+        for track_id, expected in (
+            (track_one, [parent, local_a]),
+            (track_two, [parent, local_b]),
+            (track_both, [parent, local_b, local_a]),
+            (track_bare, [parent]),
+        ):
+            self.assertEqual(
+                [
+                    row[0]
+                    for row in self.db.execute(
+                        "SELECT artist_id FROM music_artist_credits WHERE track_id=? ORDER BY credit_order",
+                        (track_id,),
+                    )
+                ],
+                expected,
+            )
+
+        # Materializing repeated exact credits must use indexed ID lookups
+        # rather than scanning every artist or repeating a checkout per track.
+        with (
+            patch.object(
+                self.scanner,
+                "_music_artist_candidates",
+                wraps=self.scanner._music_artist_candidates,
+            ) as by_name,
+            patch.object(
+                self.scanner,
+                "_music_entity_by_provider_id",
+                wraps=self.scanner._music_entity_by_provider_id,
+            ) as by_id,
+        ):
+            materialize(
+                [
+                    (track_id, [first, second])
+                    for track_id in [track_one, track_two, track_both] * 20
+                ]
+            )
+        by_name.assert_not_called()
+        self.assertEqual(by_id.call_count, 2)
+
+        catalog = Catalog.__new__(Catalog)
+        catalog.db = self.db
+        catalog._context = lambda _user: None
+        self.assertEqual(
+            catalog._catalog_music_artist_credits(
+                "user", "library-1", {"artists": [first, second]}
+            ),
+            [
+                {"name": "Same Name", "id": local_a},
+                {"name": "Same Name", "id": local_b},
+            ],
+        )
+        self.assertEqual(
+            catalog._catalog_music_artist_credits(
+                "user", "library-1", {"artists": [{"name": "Same Name"}]}
+            ),
+            [{"name": "Same Name"}],
+        )
+
+    def test_repair_keeps_same_name_owner_and_follows_without_replacing_ids(self):
+        owner = self.scanner._entity("library-1", None, "artist", "Same Name")
+        release = self.scanner._entity("library-1", owner, "release", "Same Name/Album")
+        track = self.scanner._entity(
+            "library-1", release, "track", "Same Name/Album/01.flac"
+        )
+        self.scanner._replace_ids(owner, [("musicbrainz", "artist", "mb-one")])
+        other = self.scanner._resolve_indexed_music_artist(
+            "library-1", "Same Name", "mb-two"
+        )
+        followed = self.scanner._resolve_indexed_music_artist(
+            "library-1", "Historical Artist", "mb-historical"
+        )
+        self.db.execute(
+            "CREATE TABLE user_follow_targets(entity_id TEXT,target_type TEXT,provider_id TEXT)"
+        )
+        for entity_id, provider_id in (
+            (owner, "mb-one"),
+            (other, "mb-two"),
+            (followed, "mb-historical"),
+        ):
+            self.db.execute(
+                "INSERT INTO user_follow_targets VALUES(?,'artist',?)",
+                (entity_id, provider_id),
+            )
+        self.db.execute(
+            "CREATE TABLE catalog_item_projection(entity_id TEXT,locale TEXT,payload TEXT)"
+        )
+        # A historical cached credit lists an identified sibling before the
+        # established same-name owner. It is not authority to transfer follows.
+        payload = json.dumps(
+            {
+                "albumArtist": "Same Name",
+                "artists": [
+                    {"name": "Same Name", "id": "mb-two", "joinPhrase": " & "},
+                    {"name": "Same Name", "id": "mb-one", "joinPhrase": ""},
+                ],
+            }
+        )
+        self.db.execute(
+            "INSERT INTO catalog_item_projection VALUES(?,'en',?)", (release, payload)
+        )
+        for _ in range(2):
+            self.scanner.repair_music_artist_credits(
+                _SuccessfulIngest(), "job-1", lambda: False
+            )
+            self.assertEqual(
+                self.db.execute(
+                    "SELECT parent_id FROM library_entities WHERE id=?", (release,)
+                ),
+                [(owner,)],
+            )
+            self.assertEqual(
+                self.db.execute(
+                    "SELECT artist_id,credited_name FROM music_artist_credits WHERE track_id=? ORDER BY credit_order",
+                    (track,),
+                ),
+                [(owner, "Same Name"), (other, "Same Name")],
+            )
+            self.assertEqual(
+                dict(
+                    self.db.execute(
+                        "SELECT entity_id,provider_id FROM entity_provider_ids WHERE provider='musicbrainz'"
+                    )
+                ),
+                {owner: "mb-one", other: "mb-two", followed: "mb-historical"},
+            )
+            self.assertEqual(
+                len(self.db.execute("SELECT entity_id FROM user_follow_targets")), 3
+            )
+
     def test_repair_reparents_release_to_primary_and_removes_joined_parent(self):
         old_artist = self.scanner._entity("library-1", None, "artist", "ヰ世界情緒")
         primary_artist = self.scanner._entity("library-1", None, "artist", "Aiobahn")
@@ -470,3 +668,177 @@ class MusicArtistCreditsTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class MusicArtistIdentityRoutesTest(unittest.TestCase):
+    def test_album_credit_ids_open_distinct_same_name_artists(self):
+        with tempfile.TemporaryDirectory() as directory, ExitStack() as cleanup:
+            root = Path(directory)
+            path = root / "catalog.sqlite"
+            project = Path(__file__).resolve().parents[2]
+            config = AlembicConfig(str(project / "alembic.ini"))
+            config.set_main_option("script_location", str(project / "migrations"))
+            config.set_main_option("sqlalchemy.url", f"sqlite:///{path}")
+            command.upgrade(config, "head")
+            db = DatabaseHandler("sqlite", {}, str(path))
+            cleanup.callback(db.close)
+            db.execute(
+                "INSERT INTO libraries(id,name,type,directory,created_at,updated_at) "
+                "VALUES('music','Music','music',?,'now','now')",
+                (directory,),
+            )
+            store = LibraryStore.__new__(LibraryStore)
+            store.db = db
+            scanner = LibraryScanner(store)
+            owner = scanner._resolve_indexed_music_artist(
+                "music", "Same Name", "mb-one", primary=True
+            )
+            second_db = DatabaseHandler("sqlite", {}, str(path))
+            cleanup.callback(second_db.close)
+            second_store = LibraryStore.__new__(LibraryStore)
+            second_store.db = second_db
+            second_scanner = LibraryScanner(second_store)
+            workers_ready = Barrier(2, timeout=5)
+
+            def guest_from(worker):
+                workers_ready.wait()
+                return worker._resolve_indexed_music_artist(
+                    "music", "Same Name", "mb-two"
+                )
+
+            with ThreadPoolExecutor(max_workers=2) as pool:
+                left = pool.submit(guest_from, scanner)
+                right = pool.submit(guest_from, second_scanner)
+                self.assertEqual(left.result(timeout=8), right.result(timeout=8))
+                expected_guest = left.result()
+            self.assertNotEqual(owner, expected_guest)
+
+            release = scanner._entity("music", owner, "release", "Artist/Album")
+            track = scanner._entity("music", release, "track", "Artist/Album/01.mp3")
+            db.execute(
+                "INSERT INTO media_files(id,entity_id,relative_path,role) "
+                "VALUES('audio',?,?,'media')",
+                (track, "Artist/Album/01.mp3"),
+            )
+            credits = [
+                {"name": "Same Name", "id": "mb-one", "joinPhrase": " & "},
+                {"name": "Same Name", "id": "mb-two", "joinPhrase": ""},
+            ]
+            scanner._music_local_metadata[release] = {
+                "title": "Album",
+                "albumArtist": "Same Name",
+                "artists": credits,
+            }
+            scanner._materialize_music_artist_credits(
+                "music",
+                owner,
+                release,
+                [{"entity_id": track}],
+                None,
+                _SuccessfulIngest(),
+                "job",
+                lambda: False,
+                resolve_provider_metadata=False,
+                defer_publication=True,
+            )
+            guest = scanner._music_entity_by_provider_id(
+                "music", "artist", "artist", "mb-two"
+            )
+            self.assertEqual(guest, expected_guest)
+            self.assertEqual(
+                db.execute(
+                    "SELECT id FROM library_entities WHERE entity_type='artist' AND relative_path IS NULL"
+                ),
+                [(guest,)],
+            )
+            for key, kind, identifier, provider_id, document in (
+                (
+                    release,
+                    "release",
+                    "release",
+                    "mb-release",
+                    {"title": "Album", "albumArtist": "Same Name", "artists": credits},
+                ),
+                (
+                    track,
+                    "track",
+                    "recording",
+                    "mb-recording",
+                    {"title": "Track", "artists": credits},
+                ),
+            ):
+                db.execute(
+                    "INSERT INTO entity_provider_ids VALUES(?,'musicbrainz',?,?,1)",
+                    (key, identifier, provider_id),
+                )
+                db.execute(
+                    "INSERT INTO metadata_cache(provider,entity_type,provider_id,locale,payload,fetched_at,expires_at) "
+                    "VALUES('musicbrainz',?,?,'',?,'now','2099-01-01')",
+                    (
+                        kind,
+                        provider_id,
+                        json.dumps(
+                            {**document, "_imageLanguageSchema": IMAGE_LANGUAGE_SCHEMA}
+                        ),
+                    ),
+                )
+
+            accounts = Account.__new__(Account)
+            accounts.db = db
+            account = accounts.create("fixture-listener", "fixture-password")
+            db.execute(
+                "INSERT INTO user_library_access VALUES(?, 'music', 'now')",
+                (account["id"],),
+            )
+            follows = FollowService(db)
+            self.assertTrue(follows.set_for_entity(account["id"], owner, True))
+            self.assertTrue(follows.set_for_entity(account["id"], guest, True))
+            self.assertEqual(
+                dict(
+                    db.execute(
+                        "SELECT entity_id,provider_id FROM user_follow_targets WHERE user_id=?",
+                        (account["id"],),
+                    )
+                ),
+                {owner: "mb-one", guest: "mb-two"},
+            )
+
+            catalog = Catalog.__new__(Catalog)
+            catalog.db = db
+            catalog.allowed_libraries = lambda _user: {"music"}
+            catalog._read_model_ready = lambda: True
+            app = FastAPI()
+            app.include_router(client_routes.router)
+            with (
+                patch.object(client_routes, "catalog", catalog),
+                patch.object(
+                    client_routes,
+                    "_require_account",
+                    return_value=(account, None),
+                ),
+                patch.object(MetadataLanguageSettings, "get", return_value=["en"]),
+                TestClient(app) as client,
+            ):
+                record = client.get(f"/api/catalog/music/albums/{release}?language=en")
+                self.assertEqual(record.status_code, 200, record.text)
+                payload = record.json()
+                entry = payload["album"]
+                self.assertEqual(
+                    [
+                        (credit["name"], credit.get("id"))
+                        for credit in entry["artistCredits"]
+                    ],
+                    [("Same Name", owner), ("Same Name", guest)],
+                )
+                for key, album_group in ((owner, "albums"), (guest, "appearsIn")):
+                    response = client.get(
+                        f"/api/catalog/music/artists/{key}?language=en"
+                    )
+                    self.assertEqual(response.status_code, 200, response.text)
+                    value = response.json()
+                    self.assertEqual(value["artist"]["id"], key)
+                    self.assertEqual(value["artist"]["name"], "Same Name")
+                    self.assertTrue(value["artist"]["userState"]["following"])
+                    self.assertEqual(
+                        [item["id"] for item in value[album_group]], [release]
+                    )

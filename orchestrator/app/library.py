@@ -2396,6 +2396,12 @@ class LibraryScanner:
                 "WHERE credit.artist_id=entity.id AND track.library_id=entity.library_id "
                 "AND track.entity_type='track'))"
             )
+        if self._has_table("user_follow_targets"):
+            query += (
+                " AND (entity_type<>'artist' OR NOT EXISTS ("
+                "SELECT 1 FROM user_follow_targets follow "
+                "WHERE follow.entity_id=entity.id AND follow.target_type='artist'))"
+            )
         rows = self.db.execute(query, (library_id,))
         missing = []
         normalized_targets = {_top_level_key(target) for target in (targets or set())}
@@ -3646,6 +3652,30 @@ class LibraryScanner:
         document["provider"] = "local"
         document["providerId"] = entity_id
         nfo_ids = parse_nfo_ids(nfo, entity_type)
+        if entity_type == "artist":
+            artist_nfo_ids = {
+                value
+                for provider, identifier_type, value in nfo_ids
+                if provider == "musicbrainz" and identifier_type == "artist"
+            }
+            if artist_nfo_ids and (
+                len(artist_nfo_ids) != 1
+                or not self._attach_unclaimed_music_artist_id(
+                    entity_id, next(iter(artist_nfo_ids))
+                )
+            ):
+                self._log_music_conflict(
+                    entity_id,
+                    entity_type,
+                    "artist_identity_conflict",
+                    "The artist NFO does not match the existing or uniquely available MusicBrainz identity",
+                    {"nfoArtistIds": sorted(artist_nfo_ids)},
+                )
+                nfo_ids = [
+                    identity
+                    for identity in nfo_ids
+                    if identity[:2] != ("musicbrainz", "artist")
+                ]
         document["ids"] = [
             {
                 "provider": "local",
@@ -3658,8 +3688,13 @@ class LibraryScanner:
         ]
         document["_localNfo"] = True
         changed = previous != document
-        if nfo_ids:
-            self._ids(entity_id, nfo_ids)
+        nfo_ids_to_write = [
+            identity
+            for identity in nfo_ids
+            if entity_type != "artist" or identity[:2] != ("musicbrainz", "artist")
+        ]
+        if nfo_ids_to_write:
+            self._ids(entity_id, nfo_ids_to_write)
         self.db.execute(
             "INSERT OR REPLACE INTO entity_provider_ids(entity_id,provider,identifier_type,provider_id,is_primary) VALUES(?,?,?,?,0)",
             (entity_id, "local", entity_type, entity_id),
@@ -7232,22 +7267,221 @@ class LibraryScanner:
         self._scan_seen_ids.add(entity_id)
         return entity_id
 
-    def _music_artist_by_name(self, library_id: str, name: str) -> str | None:
+    def _music_artist_candidates(
+        self, library_id: str, name: str, *, entity_id: str | None = None
+    ) -> list[str]:
+        """Return all display-name matches, including pathless artists."""
         normalized = _music_normalize(name)
         if not normalized:
-            return None
-        rows = self.db.execute(
-            "SELECT id,relative_path FROM library_entities "
-            "WHERE library_id=? AND entity_type='artist' AND parent_id IS NULL "
-            "ORDER BY id",
-            (library_id,),
+            return []
+        cache = self._has_table("metadata_cache")
+        title = (
+            "CASE WHEN json_valid(local.payload) "
+            "THEN CASE WHEN json_type(local.payload,'$.title')='text' "
+            "THEN json_extract(local.payload,'$.title') END END"
+            if cache
+            else "NULL"
         )
-        for entity_id, relative_path in rows:
-            if _music_normalize(relative_path) == normalized:
-                entity_id = str(entity_id)
-                self._scan_seen_ids.add(entity_id)
-                return entity_id
-        return None
+        join = (
+            " LEFT JOIN metadata_cache local ON local.provider='local' "
+            "AND local.entity_type='artist' AND local.provider_id=e.id AND local.locale=''"
+            if cache
+            else ""
+        )
+        rows = self.db.execute(
+            f"SELECT e.id,e.relative_path,{title} FROM library_entities e"
+            + join
+            + " WHERE e.library_id=? AND e.entity_type='artist' AND e.parent_id IS NULL"
+            + (" AND e.id=?" if entity_id else "")
+            + " ORDER BY e.id",
+            (library_id, entity_id) if entity_id else (library_id,),
+        )
+        return list(
+            dict.fromkeys(
+                str(entity_id)
+                for entity_id, path, label in rows
+                if normalized == _music_normalize(label or path)
+            )
+        )
+
+    def _music_artist_ids(self, entity_id: str) -> set[str]:
+        return {
+            str(row[0])
+            for row in self.db.execute(
+                "SELECT provider_id FROM entity_provider_ids WHERE entity_id=? "
+                "AND provider='musicbrainz' AND identifier_type='artist'",
+                (entity_id,),
+            )
+        }
+
+    def _music_artist_manual(self, entity_id: str) -> bool:
+        return bool(
+            self.db.execute(
+                "SELECT 1 FROM library_entities WHERE id=? AND match_method='manual'",
+                (entity_id,),
+            )
+        )
+
+    def _attach_unclaimed_music_artist_id(
+        self, entity_id: str, provider_id: str
+    ) -> bool:
+        """A sidecar can fill a vacant artist identity, not replace or duplicate one."""
+        with self.db.transaction():
+            current = self._music_artist_ids(entity_id)
+            if current:
+                return current == {provider_id}
+            owner = self.db.execute(
+                "SELECT library_id,match_method FROM library_entities WHERE id=? AND entity_type='artist'",
+                (entity_id,),
+            )
+            if not owner or owner[0][1] == "manual":
+                return False
+            duplicate = self.db.execute(
+                "SELECT 1 FROM entity_provider_ids p JOIN library_entities e ON e.id=p.entity_id "
+                "WHERE e.library_id=? AND e.entity_type='artist' AND e.id<>? "
+                "AND p.provider='musicbrainz' AND p.identifier_type='artist' AND p.provider_id=?",
+                (owner[0][0], entity_id, provider_id),
+            )
+            if duplicate:
+                return False
+            return self._replace_ids(
+                entity_id, [("musicbrainz", "artist", provider_id)]
+            )
+
+    def _new_pathless_music_artist(self, library_id: str) -> str:
+        entity_id = new_id()
+        timestamp = now()
+        self.db.execute(
+            "INSERT INTO library_entities(id,library_id,parent_id,entity_type,relative_path,created_at,updated_at) "
+            "VALUES(?,?,NULL,'artist',NULL,?,?)",
+            (entity_id, library_id, timestamp, timestamp),
+        )
+        self._scan_created_ids.append(entity_id)
+        self._scan_delta["added"].add(entity_id)
+        return entity_id
+
+    def _resolve_indexed_music_artist(
+        self,
+        library_id: str,
+        name: str,
+        provider_id: str | None,
+        *,
+        owner: str | None = None,
+        artist_directory: str | None = None,
+        primary: bool = False,
+        infer_for_owner: bool = False,
+    ) -> str | None:
+        """Choose identity before display name; never replace an established MBID."""
+        if provider_id:
+            provider_id = str(provider_id)
+        folder_key = (
+            _music_identity_key_text(("artist-folder", artist_directory))
+            if artist_directory and self._has_table("music_identity_keys")
+            else None
+        )
+        if (
+            owner
+            and not provider_id
+            and self._music_artist_candidates(library_id, name, entity_id=owner)
+        ):
+            if not folder_key or self.db.execute(
+                "SELECT 1 FROM music_identity_keys WHERE entity_id=? "
+                "AND entity_type='artist' AND identity_key=?",
+                (owner, folder_key),
+            ):
+                self._scan_seen_ids.add(owner)
+                return owner
+        with self.db.transaction():
+            linked_owner = self._music_artist_ids(owner) if owner else set()
+            if (
+                owner
+                and primary
+                and self._music_artist_manual(owner)
+                or provider_id
+                and owner
+                and provider_id in linked_owner
+            ):
+                entity = owner
+            else:
+                entity = (
+                    self._music_entity_by_provider_id(
+                        library_id, "artist", "artist", provider_id
+                    )
+                    if provider_id
+                    else None
+                )
+                if entity is None:
+                    matches = self._music_artist_candidates(library_id, name)
+                    aliases = []
+                    if folder_key:
+                        aliases = [
+                            str(row[0])
+                            for row in self.db.execute(
+                                "SELECT entity_id FROM music_identity_keys WHERE library_id=? "
+                                "AND entity_type='artist' AND identity_key=?",
+                                (library_id, folder_key),
+                            )
+                            if row[0] in matches
+                        ]
+                    if infer_for_owner:
+                        # Provider-only evidence may enrich this owner once,
+                        # but cannot rewrite its known identity or select a sibling.
+                        if (
+                            owner is None
+                            or linked_owner
+                            or self._music_artist_manual(owner)
+                            or matches != [owner]
+                        ):
+                            return None
+                        entity = owner
+                    elif provider_id:
+                        candidates = [owner] if owner in matches else aliases or matches
+                        if len(candidates) == 1:
+                            candidate = candidates[0]
+                            if not self._music_artist_ids(
+                                candidate
+                            ) and not self._music_artist_manual(candidate):
+                                entity = candidate
+                    else:
+                        candidates = [owner] if owner in matches else aliases or matches
+                        if len(candidates) == 1:
+                            entity = candidates[0]
+                        elif len(candidates) > 1:
+                            if not primary:
+                                return None
+                            providerless = [
+                                candidate
+                                for candidate in candidates
+                                if not self._music_artist_ids(candidate)
+                                and not self._music_artist_manual(candidate)
+                            ]
+                            if len(providerless) == 1:
+                                entity = providerless[0]
+                    if entity is None:
+                        occupied = self.db.execute(
+                            "SELECT 1 FROM library_entities WHERE library_id=? "
+                            "AND entity_type='artist' AND relative_path=?",
+                            (library_id, name),
+                        )
+                        if occupied or matches:
+                            entity = self._new_pathless_music_artist(library_id)
+                            # Keep the display name visible to other workers
+                            # in the same atomic operation as its new identity.
+                            self._persist_music_local_artist(entity, name)
+                        else:
+                            entity = self._entity(library_id, None, "artist", name)
+            if (
+                provider_id
+                and not self._music_artist_ids(entity)
+                and not self._music_artist_manual(entity)
+            ):
+                self._replace_ids(entity, [("musicbrainz", "artist", provider_id)])
+            if folder_key:
+                self._persist_music_identity_keys(
+                    entity, library_id, "artist", [(folder_key, "path")]
+                )
+        self._scan_seen_ids.add(entity)
+        return entity
 
     def _persist_music_local_artist(
         self, artist_id: str, name: str, ingest=None
@@ -7754,65 +7988,6 @@ class LibraryScanner:
         artist_name = primary_credit["name"] if primary_credit else fallback_artist_name
         artist_key = _music_normalize(artist_name)
         embedded_artist_id = primary_credit.get("id") if primary_credit else None
-        artist = None
-        if embedded_artist_id:
-            artist = self._music_entity_by_provider_id(
-                library_id, "artist", "artist", embedded_artist_id
-            )
-        artist = (
-            artist
-            or artist_entities.get(artist_key)
-            or self._music_artist_by_name(library_id, artist_name)
-        )
-        if not artist:
-            artist = self._entity(library_id, None, "artist", artist_name)
-        artist_entities[artist_key] = artist
-        self._music_local_metadata[artist] = _music_local_document(
-            first_path,
-            first_tags,
-            "artist",
-            artist_name=artist_name,
-        )
-        artist_directory = (
-            root / relative_first.parts[0]
-            if relative_first.parts and (root / relative_first.parts[0]).is_dir()
-            else first_path.parent
-        )
-        processed_artist_assets = getattr(self, "_music_artist_assets_processed", set())
-        if artist not in processed_artist_assets:
-            artist_directory_files = self._music_directory_files(artist_directory)
-            if artist_directory_files is None:
-                artist_assets = []
-                self._defer_root(
-                    relative(str(root), str(artist_directory)),
-                    "artist artwork directory is inaccessible",
-                )
-            else:
-                artist_assets = [
-                    path
-                    for path in artist_directory_files
-                    if path.suffix.lower() in IMAGE_EXTENSIONS
-                    or path.suffix.casefold() in NFO_EXTENSIONS
-                ]
-            self._files(
-                artist,
-                root,
-                artist_assets,
-                job_id=job_id,
-                discovered_stats=getattr(self, "_music_file_stats", None),
-            )
-            self._persist_nfo_metadata(
-                artist,
-                "artist",
-                artist_directory,
-                artist_assets,
-                base_document=self._music_local_metadata.get(artist),
-            )
-            processed_artist_assets.add(artist)
-            self._music_artist_assets_processed = processed_artist_assets
-        if embedded_artist_id:
-            self._replace_ids(artist, [("musicbrainz", "artist", embedded_artist_id)])
-
         embedded_release_ids = []
         for _, tags in group_entries:
             embedded_release_ids.extend(_music_ids(tags, "release"))
@@ -7919,6 +8094,70 @@ class LibraryScanner:
                     self._scan_seen_ids.discard(provider_release)
                     provider_release = None
             release = provider_release
+        ownership = self.db.execute(
+            "SELECT parent_id FROM library_entities WHERE library_id=? "
+            "AND entity_type='release' AND "
+            + ("id=?" if release else "relative_path=?"),
+            (library_id, release or album_path),
+        )
+        previous_owner = str(ownership[0][0]) if ownership and ownership[0][0] else None
+        artist_directory_key = (
+            relative_first.parts[0] if len(relative_first.parts) >= 3 else None
+        )
+        artist = self._resolve_indexed_music_artist(
+            library_id,
+            artist_name,
+            embedded_artist_id,
+            owner=previous_owner,
+            artist_directory=artist_directory_key,
+            primary=True,
+        )
+        assert artist is not None  # Album ownership is never a name-only guest link.
+        artist_entities[artist_key] = artist
+        self._music_local_metadata[artist] = _music_local_document(
+            first_path,
+            first_tags,
+            "artist",
+            artist_name=artist_name,
+        )
+        artist_directory = (
+            root / relative_first.parts[0]
+            if relative_first.parts and (root / relative_first.parts[0]).is_dir()
+            else first_path.parent
+        )
+        processed_artist_assets = getattr(self, "_music_artist_assets_processed", set())
+        if artist not in processed_artist_assets:
+            artist_directory_files = self._music_directory_files(artist_directory)
+            if artist_directory_files is None:
+                artist_assets = []
+                self._defer_root(
+                    relative(str(root), str(artist_directory)),
+                    "artist artwork directory is inaccessible",
+                )
+            else:
+                artist_assets = [
+                    path
+                    for path in artist_directory_files
+                    if path.suffix.lower() in IMAGE_EXTENSIONS
+                    or path.suffix.casefold() in NFO_EXTENSIONS
+                ]
+            self._files(
+                artist,
+                root,
+                artist_assets,
+                job_id=job_id,
+                discovered_stats=getattr(self, "_music_file_stats", None),
+            )
+            self._persist_nfo_metadata(
+                artist,
+                "artist",
+                artist_directory,
+                artist_assets,
+                base_document=self._music_local_metadata.get(artist),
+            )
+            processed_artist_assets.add(artist)
+            self._music_artist_assets_processed = processed_artist_assets
+
         if not release:
             release_path = album_path
             path_conflict = False
@@ -8763,28 +9002,6 @@ class LibraryScanner:
         artist_provider_id = (
             str(artist_provider_rows[0][0]) if artist_provider_rows else None
         )
-        if not artist_provider_id:
-            # If the local parent has no identity yet, only attach a provider
-            # credit whose name matches that explicit parent. Never use the
-            # first release credit as an implicit reparenting signal.
-            for document in release_document_values:
-                matching = next(
-                    (
-                        value
-                        for value in self._music_document_credits(document)
-                        if value.get("id")
-                        and _music_normalize(value.get("name"))
-                        == _music_normalize(artist_name)
-                    ),
-                    None,
-                )
-                if matching:
-                    artist_provider_id = str(matching["id"])
-                    self._replace_ids(
-                        artist,
-                        [("musicbrainz", "artist", artist_provider_id)],
-                    )
-                    break
         if artist_provider_id:
             try:
                 ingest.ingest_locales(
@@ -8796,7 +9013,7 @@ class LibraryScanner:
                     target_entity_id=artist,
                 )
                 self.db.execute(
-                    "UPDATE library_entities SET match_status='matched',match_confidence=1.0,match_method='musicbrainz_credit',updated_at=? WHERE id=?",
+                    "UPDATE library_entities SET match_status='matched',match_confidence=1.0,match_method='musicbrainz_credit',updated_at=? WHERE id=? AND match_method IS NOT 'manual'",
                     (now(), artist),
                 )
             except Exception as error:
@@ -9054,13 +9271,6 @@ class LibraryScanner:
             or artist_local.get("title")
             or artist_local.get("albumArtist")
         )
-        parent_id_rows = self.db.execute(
-            "SELECT provider_id FROM entity_provider_ids WHERE entity_id=? "
-            "AND provider='musicbrainz' AND identifier_type='artist' "
-            "ORDER BY is_primary DESC,provider_id LIMIT 1",
-            (album_artist_id,),
-        )
-        album_artist_provider_id = str(parent_id_rows[0][0]) if parent_id_rows else None
 
         def primary_from_document(document: dict) -> dict | None:
             if not isinstance(document, dict):
@@ -9093,17 +9303,35 @@ class LibraryScanner:
         if primary_credit is None:
             primary_credit = {"name": "Unknown Artist"}
         album_artist_name = primary_credit["name"]
-        parent_credit = {
-            "name": album_artist_name,
-            "id": album_artist_provider_id or primary_credit.get("id"),
-        }
+        owner_ids = self._music_artist_ids(album_artist_id)
+        if not owner_ids:
+            named_evidence = {
+                str(credit["id"])
+                for credit in [primary_credit, *release_values]
+                if credit.get("id")
+                and _music_normalize(credit["name"])
+                == _music_normalize(album_artist_name)
+            }
+            # Multiple exact same-name IDs do not authorize a providerless
+            # album-owner binding from whichever credit happened to be first.
+            if len(named_evidence) == 1:
+                self._resolve_indexed_music_artist(
+                    library_id,
+                    album_artist_name,
+                    next(iter(named_evidence)),
+                    owner=album_artist_id,
+                    infer_for_owner=True,
+                )
+            owner_ids = self._music_artist_ids(album_artist_id)
         attempted_provider_ids: set[str] = set()
         changed_artist_ids: set[str] = set()
         marked_entities: dict[str, str] = {}
         artist_entities = getattr(self, "_music_artist_entities", {})
 
         def mark_matched(entity: str, method: str) -> None:
-            if marked_entities.get(entity) == method:
+            if marked_entities.get(entity) == method or self._music_artist_manual(
+                entity
+            ):
                 return
             current = self.db.execute(
                 "SELECT match_status,match_confidence,match_method "
@@ -9123,35 +9351,11 @@ class LibraryScanner:
         def dedupe(values: list[dict]) -> list[dict]:
             return self._music_document_credits({"artists": values})
 
-        def resolve_artist(credit: dict, *, primary: bool = False) -> str:
-            name = credit["name"]
-            provider_id = credit.get("id")
-            entity = None
-            normalized_name = _music_normalize(name)
-            if primary:
-                entity = album_artist_id
-            elif provider_id:
-                entity = self._music_entity_by_provider_id(
-                    library_id, "artist", "artist", provider_id
-                )
-            entity = entity or artist_entities.get(normalized_name)
-            entity = entity or self._music_artist_by_name(library_id, name)
-            if not entity:
-                entity = self._entity(library_id, None, "artist", name)
+        def hydrate(entity: str, name: str, provider_id: str | None) -> None:
             self._scan_seen_ids.add(entity)
-            artist_entities[normalized_name] = entity
+            artist_entities[_music_normalize(name)] = entity
             self._persist_music_local_artist(entity, name, ingest)
             if provider_id:
-                current_provider_id = self.db.execute(
-                    "SELECT provider_id FROM entity_provider_ids "
-                    "WHERE entity_id=? AND provider='musicbrainz' "
-                    "AND identifier_type='artist' LIMIT 1",
-                    (entity,),
-                )
-                if not current_provider_id or str(current_provider_id[0][0]) != str(
-                    provider_id
-                ):
-                    self._replace_ids(entity, [("musicbrainz", "artist", provider_id)])
                 if not resolve_provider_metadata:
                     mark_matched(entity, "musicbrainz_credit")
                 elif provider_id not in attempted_provider_ids:
@@ -9177,32 +9381,56 @@ class LibraryScanner:
                         )
             else:
                 mark_matched(entity, "local_metadata")
-            return entity
 
+        resolved_exact: dict[str, str] = {}
+        hydrate(
+            album_artist_id,
+            album_artist_name,
+            next(iter(owner_ids)) if len(owner_ids) == 1 else None,
+        )
         for track in tracks:
             self._check_termination(should_terminate)
             local = track.get("local") or {}
-            candidates = [parent_credit]
-            candidates.extend(release_values)
+            candidates = list(release_values)
             candidates.extend(values_from(local.get("artists")))
             candidates.extend(values_from(local.get("contributingArtists")))
             candidates.extend(values_from(track.get("resolved_artists")))
             credits = dedupe(candidates)
-            rows = []
-            seen_artist_ids: set[str] = set()
+            rows = [(track["entity_id"], album_artist_id, 0, album_artist_name)]
+            seen_artist_ids = {album_artist_id}
             for credit in credits:
-                artist_entity = resolve_artist(credit, primary=not rows)
-                if artist_entity in seen_artist_ids:
+                name, provider_id = credit["name"], credit.get("id")
+                if not provider_id and _music_normalize(name) == _music_normalize(
+                    album_artist_name
+                ):
                     continue
-                seen_artist_ids.add(artist_entity)
-                rows.append(
-                    (
-                        track["entity_id"],
-                        artist_entity,
-                        len(rows),
-                        credit["name"],
+                if (
+                    not provider_id
+                    and artist_entities.get(_music_normalize(name)) == album_artist_id
+                    and not self._music_artist_candidates(library_id, name)
+                ):
+                    continue
+                if provider_id in owner_ids:
+                    continue
+                artist_entity = resolved_exact.get(provider_id) if provider_id else None
+                if artist_entity is None:
+                    artist_entity = self._resolve_indexed_music_artist(
+                        library_id, name, provider_id
                     )
+                    if provider_id and artist_entity:
+                        resolved_exact[provider_id] = artist_entity
+                if artist_entity is None or artist_entity in seen_artist_ids:
+                    continue
+                hydrate(
+                    artist_entity,
+                    name,
+                    str(provider_id)
+                    if provider_id
+                    and provider_id in self._music_artist_ids(artist_entity)
+                    else None,
                 )
+                seen_artist_ids.add(artist_entity)
+                rows.append((track["entity_id"], artist_entity, len(rows), name))
             existing = [
                 (str(row[0]), int(row[1]), str(row[2]))
                 for row in self.db.execute(
@@ -9615,7 +9843,7 @@ class LibraryScanner:
                     same_name = _music_normalize(
                         credit.get("name")
                     ) == _music_normalize(artist_name)
-                    if same_provider_id or same_name:
+                    if same_provider_id or (same_name and not credit.get("id")):
                         continue
                     ordered_credits.append(credit)
                 release_document["artists"] = ordered_credits
@@ -9624,33 +9852,47 @@ class LibraryScanner:
             self._update_music_projection_fields(release_id, release_document)
 
             primary_provider_id = primary_credit.get("id")
-            target_artist_id = None
-            if primary_provider_id:
-                target_artist_id = self._music_entity_by_provider_id(
-                    library_id,
-                    "artist",
-                    "artist",
-                    str(primary_provider_id),
+            if (
+                len(
+                    {
+                        credit["id"]
+                        for credit in release_credits
+                        if credit.get("id")
+                        and _music_normalize(credit.get("name"))
+                        == _music_normalize(artist_name)
+                    }
                 )
-            target_artist_id = target_artist_id or self._music_artist_by_name(
-                library_id, artist_name
-            )
-            if target_artist_id is None and _music_normalize(
+                > 1
+            ):
+                primary_provider_id = None
+            same_display_name = _music_normalize(
                 current_artist_name
-            ) == _music_normalize(artist_name):
+            ) == _music_normalize(artist_name)
+            known_owner_ids = self._music_artist_ids(old_album_artist_id)
+            if self._music_artist_manual(old_album_artist_id) or known_owner_ids:
+                # A cached historical credit isn't authority to overwrite an
+                # identified owner or to transfer its followed releases.
                 target_artist_id = old_album_artist_id
-            if target_artist_id is None:
-                target_artist_id = self._entity(library_id, None, "artist", artist_name)
+            else:
+                target_artist_id = self._resolve_indexed_music_artist(
+                    library_id,
+                    artist_name,
+                    primary_provider_id,
+                    owner=old_album_artist_id if same_display_name else None,
+                    primary=True,
+                )
+            assert target_artist_id is not None
             self._scan_seen_ids.add(target_artist_id)
             self._music_artist_entities[_music_normalize(artist_name)] = (
                 target_artist_id
             )
-            self._persist_music_local_artist(target_artist_id, artist_name, ingest)
-            if primary_provider_id:
-                self._replace_ids(
-                    target_artist_id,
-                    [("musicbrainz", "artist", str(primary_provider_id))],
-                )
+            self._persist_music_local_artist(
+                target_artist_id,
+                current_artist_name
+                if target_artist_id == old_album_artist_id
+                else artist_name,
+                ingest,
+            )
 
             album_artist_id = target_artist_id
             affected_libraries.add(library_id)
@@ -9794,15 +10036,20 @@ class LibraryScanner:
     def _remove_orphan_music_artists(self, library_id: str) -> None:
         if not self._has_table("music_artist_credits"):
             return
-        rows = self.db.execute(
+        query = (
             "SELECT artist.id FROM library_entities artist "
             "WHERE artist.library_id=? AND artist.entity_type='artist' "
             "AND NOT EXISTS (SELECT 1 FROM library_entities release "
             "WHERE release.parent_id=artist.id AND release.entity_type='release') "
             "AND NOT EXISTS (SELECT 1 FROM music_artist_credits credit "
-            "WHERE credit.artist_id=artist.id)",
-            (library_id,),
+            "WHERE credit.artist_id=artist.id)"
         )
+        if self._has_table("user_follow_targets"):
+            query += (
+                " AND NOT EXISTS (SELECT 1 FROM user_follow_targets follow "
+                "WHERE follow.entity_id=artist.id AND follow.target_type='artist')"
+            )
+        rows = self.db.execute(query, (library_id,))
         orphan_ids = [str(row[0]) for row in rows]
         if not orphan_ids:
             return

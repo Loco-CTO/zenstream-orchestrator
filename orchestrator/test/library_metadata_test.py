@@ -2575,6 +2575,96 @@ class LibraryMetadataTest(unittest.TestCase):
         finally:
             db.close()
 
+    def test_same_name_artist_folders_keep_distinct_release_owners_on_rescan(self):
+        for provider_order in (("mb-one", "mb-two"), ("mb-two", "mb-one")):
+            with (
+                self.subTest(order=provider_order),
+                tempfile.TemporaryDirectory() as directory,
+            ):
+                db, scanner = self._scanner_db()
+                try:
+                    root = Path(directory)
+                    tags_by_path = {}
+                    for folder, mbid in zip(
+                        ("First physical artist", "Second physical artist"),
+                        provider_order,
+                        strict=True,
+                    ):
+                        album = root / folder / "Same Album"
+                        album.mkdir(parents=True)
+                        track = album / "01. Track.flac"
+                        track.touch()
+                        (album.parent / "folder.jpg").write_bytes(mbid.encode())
+                        if folder.startswith("First"):
+                            wrong_id = provider_order[1]
+                            (album.parent / "artist.nfo").write_text(
+                                f'<artist><name>Same Name</name><uniqueid type="musicbrainz">{wrong_id}</uniqueid></artist>',
+                                encoding="utf-8",
+                            )
+                        tags_by_path[track] = {
+                            "TITLE": "Track",
+                            "ALBUM": "Same Album",
+                            "ALBUMARTIST": "Same Name",
+                            "ARTIST": "Same Name",
+                            "MUSICBRAINZ_ALBUMARTISTID": mbid,
+                            "MUSICBRAINZ_ALBUMID": "release-" + mbid,
+                            "TRACKNUMBER": "1",
+                        }
+                    self._prepare_incremental_scan(scanner)
+                    with (
+                        patch(
+                            "app.library.parse_audio_tags",
+                            side_effect=lambda path: tags_by_path[Path(path)],
+                        ),
+                        patch.object(scanner, "_resolve_music_group"),
+                    ):
+                        scanner._scan_music("library-1", root, "job-1", lambda: False)
+                        first = db.execute(
+                            "SELECT r.id,r.parent_id,p.provider_id FROM library_entities r "
+                            "JOIN entity_provider_ids p ON p.entity_id=r.parent_id "
+                            "AND p.provider='musicbrainz' AND p.identifier_type='artist' "
+                            "WHERE r.entity_type='release' ORDER BY r.relative_path"
+                        )
+                        self.assertEqual(
+                            [row[2] for row in first], list(provider_order)
+                        )
+                        self.assertEqual(len({row[1] for row in first}), 2)
+                        self.assertEqual(
+                            db.execute(
+                                "SELECT p.provider_id,m.relative_path FROM media_files m "
+                                "JOIN entity_provider_ids p ON p.entity_id=m.entity_id "
+                                "AND p.provider='musicbrainz' AND p.identifier_type='artist' "
+                                "WHERE m.role='image' ORDER BY m.relative_path"
+                            ),
+                            list(
+                                zip(
+                                    provider_order,
+                                    (
+                                        "First physical artist/folder.jpg",
+                                        "Second physical artist/folder.jpg",
+                                    ),
+                                    strict=True,
+                                )
+                            ),
+                        )
+                        # Temporarily missing artist IDs don't detach existing
+                        # albums from their distinct local artist owners.
+                        for tags in tags_by_path.values():
+                            tags.pop("MUSICBRAINZ_ALBUMARTISTID")
+                        self._prepare_incremental_scan(scanner)
+                        scanner._scan_music("library-1", root, "job-1", lambda: False)
+                        self.assertEqual(
+                            db.execute(
+                                "SELECT r.id,r.parent_id,p.provider_id FROM library_entities r "
+                                "JOIN entity_provider_ids p ON p.entity_id=r.parent_id "
+                                "AND p.provider='musicbrainz' AND p.identifier_type='artist' "
+                                "WHERE r.entity_type='release' ORDER BY r.relative_path"
+                            ),
+                            first,
+                        )
+                finally:
+                    db.close()
+
     def test_music_local_metadata_keeps_album_type_tags(self):
         self.assertEqual(_audio_tag_key("MUSICBRAINZ ALBUM TYPE"), "ALBUMTYPE")
         document = _music_local_document(

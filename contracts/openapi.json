@@ -651,6 +651,48 @@
         "title": "AdminUsersResponse",
         "type": "object"
       },
+      "ArtistArtworkSettings": {
+        "additionalProperties": true,
+        "properties": {
+          "deezer": {
+            "examples": [
+              false
+            ],
+            "title": "Deezer",
+            "type": "boolean"
+          },
+          "utaitedb": {
+            "examples": [
+              false
+            ],
+            "title": "Utaitedb",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "deezer",
+          "utaitedb"
+        ],
+        "title": "ArtistArtworkSettings",
+        "type": "object"
+      },
+      "ArtistArtworkSettingsPatch": {
+        "additionalProperties": false,
+        "description": "Only explicitly edited provider switches; omitted values stay unchanged.",
+        "minProperties": 1,
+        "properties": {
+          "deezer": {
+            "title": "Deezer",
+            "type": "boolean"
+          },
+          "utaitedb": {
+            "title": "Utaitedb",
+            "type": "boolean"
+          }
+        },
+        "title": "ArtistArtworkSettingsPatch",
+        "type": "object"
+      },
       "ArtistFollowIdentity": {
         "additionalProperties": true,
         "properties": {
@@ -9025,6 +9067,35 @@
       "PlaybackCapabilityRequest": {
         "additionalProperties": true,
         "properties": {
+          "audioStreamId": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "examples": [
+              0
+            ],
+            "title": "Audiostreamid"
+          },
+          "audioStreamingProfile": {
+            "anyOf": [
+              {
+                "const": "data-saver-v1",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Explicitly opt in to bounded audio streaming for an audio-only music source. Omit to keep existing playback behavior.",
+            "title": "Audiostreamingprofile"
+          },
           "audioTrack": {
             "anyOf": [
               {
@@ -9140,6 +9211,23 @@
               -1
             ],
             "title": "Subtitletrack"
+          },
+          "videoStreamingProfile": {
+            "anyOf": [
+              {
+                "enum": [
+                  "video-480p-v1",
+                  "video-720p-v1"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Explicitly opt in to one fixed initial H.264 HLS video quality. Do not combine with an audio streaming profile; omit to keep existing playback behavior.",
+            "title": "Videostreamingprofile"
           }
         },
         "title": "PlaybackCapabilityRequest",
@@ -9163,6 +9251,49 @@
             ],
             "title": "Accessexpiresin"
           },
+          "audioStreamId": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "examples": [
+              0
+            ],
+            "title": "Audiostreamid"
+          },
+          "audioStreamingProfile": {
+            "anyOf": [
+              {
+                "const": "data-saver-v1",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "The explicit audio streaming profile that was honored.",
+            "title": "Audiostreamingprofile"
+          },
+          "audioTargetBitrate": {
+            "anyOf": [
+              {
+                "const": 128000,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "The AAC encoder target in bits per second when an explicit streaming profile produces audio in HLS. Not a total transport bitrate ceiling.",
+            "title": "Audiotargetbitrate"
+          },
           "mediaType": {
             "anyOf": [
               {
@@ -9177,6 +9308,39 @@
               "video/mp4"
             ],
             "title": "Mediatype"
+          },
+          "mimeType": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "examples": [
+              "application/vnd.apple.mpegurl"
+            ],
+            "title": "Mimetype"
+          },
+          "mode": {
+            "anyOf": [
+              {
+                "enum": [
+                  "audio-transcode",
+                  "direct",
+                  "remux",
+                  "video-transcode"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Mode"
           },
           "playbackAccessMode": {
             "anyOf": [
@@ -9245,6 +9409,23 @@
             "title": "Sources",
             "type": "array"
           },
+          "transport": {
+            "anyOf": [
+              {
+                "enum": [
+                  "hls",
+                  "direct"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Effective transport for an honored streaming profile.",
+            "title": "Transport"
+          },
           "url": {
             "anyOf": [
               {
@@ -9259,6 +9440,49 @@
               "/api/playback/items/item-0001/stream"
             ],
             "title": "Url"
+          },
+          "videoEncoderMaxBitrate": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "H.264 VBV maxrate setting in bits per second. Not a total transport rate ceiling.",
+            "title": "Videoencodermaxbitrate"
+          },
+          "videoStreamingProfile": {
+            "anyOf": [
+              {
+                "enum": [
+                  "video-480p-v1",
+                  "video-720p-v1"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "The explicit initial video streaming profile that was honored.",
+            "title": "Videostreamingprofile"
+          },
+          "videoTargetBitrate": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "H.264 video encoder target in bits per second. Not a total transport bitrate ceiling.",
+            "title": "Videotargetbitrate"
           },
           "viewerId": {
             "anyOf": [
@@ -10140,6 +10364,23 @@
             ],
             "title": "Apiversion"
           },
+          "audioStreamingProfiles": {
+            "anyOf": [
+              {
+                "items": {
+                  "const": "data-saver-v1",
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Opt-in audio streaming profiles supported by this server. Absence or an empty list means no profile is advertised.",
+            "title": "Audiostreamingprofiles"
+          },
           "catalog": {
             "anyOf": [
               {
@@ -10199,6 +10440,26 @@
               "1.5.1"
             ],
             "title": "Version"
+          },
+          "videoStreamingProfiles": {
+            "anyOf": [
+              {
+                "items": {
+                  "enum": [
+                    "video-480p-v1",
+                    "video-720p-v1"
+                  ],
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Opt-in SDR video streaming profiles with the required local encoders. Absence or an empty list means no profile is advertised.",
+            "title": "Videostreamingprofiles"
           }
         },
         "title": "PublicConfigResponse",
@@ -21083,6 +21344,168 @@
         ]
       }
     },
+    "/api/admin/metadata/artist-artwork": {
+      "get": {
+        "description": "Get artist artwork settings. This administrator operation manages provider, locale, refresh, or calendar integration state. Method: `GET`; path: `/api/admin/metadata/artist-artwork`.",
+        "operationId": "get_api_admin_metadata_artist_artwork",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ArtistArtworkSettings"
+                }
+              }
+            },
+            "description": "The operation completed successfully."
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is malformed or contains an unsupported value."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Authentication is required or the supplied credential has expired."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The authenticated principal is not allowed to perform this operation."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The requested resource is not available to this principal."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The resource is in conflict or the supplied revision is stale."
+          }
+        },
+        "security": [
+          {
+            "AdminSessionCookie": []
+          }
+        ],
+        "summary": "Get artist artwork settings",
+        "tags": [
+          "Admin · Metadata & Integrations"
+        ]
+      },
+      "patch": {
+        "description": "Update artist artwork settings. This administrator operation manages provider, locale, refresh, or calendar integration state. Method: `PATCH`; path: `/api/admin/metadata/artist-artwork`.",
+        "operationId": "patch_api_admin_metadata_artist_artwork",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ArtistArtworkSettingsPatch"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ArtistArtworkSettings"
+                }
+              }
+            },
+            "description": "The operation completed successfully."
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is malformed or contains an unsupported value."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Authentication is required or the supplied credential has expired."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The authenticated principal is not allowed to perform this operation."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The requested resource is not available to this principal."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The resource is in conflict or the supplied revision is stale."
+          }
+        },
+        "security": [
+          {
+            "AdminSessionCookie": []
+          }
+        ],
+        "summary": "Update artist artwork settings",
+        "tags": [
+          "Admin · Metadata & Integrations"
+        ]
+      }
+    },
     "/api/admin/metadata/languages": {
       "get": {
         "description": "Get metadata language settings. This administrator operation manages provider, locale, refresh, or calendar integration state. Method: `GET`; path: `/api/admin/metadata/languages`.",
@@ -26634,6 +27057,18 @@
         "responses": {
           "200": {
             "content": {
+              "image/jpeg": {
+                "schema": {
+                  "format": "binary",
+                  "type": "string"
+                }
+              },
+              "image/png": {
+                "schema": {
+                  "format": "binary",
+                  "type": "string"
+                }
+              },
               "image/webp": {
                 "schema": {
                   "format": "binary",
@@ -26641,7 +27076,7 @@
                 }
               }
             },
-            "description": "Private image content.",
+            "description": "Private image content. Optional artist artwork may return unmodified original bytes.",
             "headers": {
               "Cache-Control": {
                 "description": "Private cache policy for the selected image.",
@@ -28498,10 +28933,17 @@
               "application/json": {
                 "example": {
                   "apiVersion": 2,
+                  "audioStreamingProfiles": [
+                    "data-saver-v1"
+                  ],
                   "catalog": true,
                   "main": "1.5.1",
                   "playback": true,
-                  "version": "1.5.1"
+                  "version": "1.5.1",
+                  "videoStreamingProfiles": [
+                    "video-480p-v1",
+                    "video-720p-v1"
+                  ]
                 },
                 "schema": {
                   "$ref": "#/components/schemas/PublicConfigResponse"
@@ -31786,7 +32228,8 @@
           "content": {
             "application/json": {
               "example": {
-                "directPlay": true,
+                "audioStreamId": 0,
+                "audioStreamingProfile": "data-saver-v1",
                 "playbackAccessMode": "lease-v1",
                 "playerEngine": "media3",
                 "sourceId": "source-0001"

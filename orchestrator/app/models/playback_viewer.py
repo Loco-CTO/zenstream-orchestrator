@@ -139,6 +139,7 @@ class PlaybackViewerStore:
             return None
         device = normalize_device_metadata(metadata)
         device_key = device.get("deviceId") or "legacy"
+        device_type = device.get("deviceType") or "unknown"
         now = _iso()
         rows = self.db.execute(
             "SELECT id FROM user_devices WHERE user_id=? AND device_key=?",
@@ -149,7 +150,7 @@ class PlaybackViewerStore:
             self.db.execute(
                 "UPDATE user_devices SET device_type=?,browser=?,operating_system=?,device_name=?,client_name=?,client_version=?,ip_address=?,last_seen_at=? WHERE id=? AND user_id=?",
                 (
-                    device["deviceType"],
+                    device_type,
                     device.get("browser"),
                     device.get("operatingSystem"),
                     device.get("deviceName"),
@@ -169,7 +170,7 @@ class PlaybackViewerStore:
                     device_id,
                     user_id,
                     device_key,
-                    device["deviceType"],
+                    device_type,
                     device.get("browser"),
                     device.get("operatingSystem"),
                     device.get("deviceName"),

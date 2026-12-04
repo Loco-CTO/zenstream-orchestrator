@@ -291,6 +291,103 @@ QUICK_FINGERPRINT_SAMPLE_SIZE = 1024 * 1024
 SIDECAR_STAT_TIMEOUT_SECONDS = 10.0
 
 
+@dataclass(frozen=True)
+class _MoveFile:
+    id: str
+    relative_path: str
+    role: str
+    language: str | None
+    flags: str | None
+    size: int
+    modified_ns: int
+    fingerprint: str | None
+    blur_hash: str | None
+
+    def match_key(self) -> tuple | None:
+        if self.fingerprint:
+            return self.role, self.fingerprint
+        # Text sidecars deliberately do not have a content fingerprint. Keep
+        # their IDs only when their name and stat metadata agree.
+        if self.role in {"subtitle", "lyrics"}:
+            return (
+                self.role,
+                _path_key(Path(self.relative_path).name),
+                self.language,
+                self.flags,
+                self.size,
+                self.modified_ns,
+            )
+        return None
+
+
+def _pair_moved_files(
+    old_files: list[_MoveFile],
+    new_files: list[_MoveFile],
+    *,
+    previous_path: str | None = None,
+    discovered_path: str | None = None,
+) -> list[tuple[_MoveFile, _MoveFile]]:
+    def group(files, key_fn):
+        groups = {}
+        for file in files:
+            if (key := key_fn(file)) is not None:
+                groups.setdefault(key, []).append(file)
+        return groups
+
+    def metadata_attachments(files, entity_path):
+        if not entity_path:
+            return {}
+        anchor = Path(_path_key(entity_path))
+
+        def attachment(file):
+            if file.role != "metadata":
+                return None
+            path = Path(_path_key(file.relative_path))
+            # A movie can be a directory; an episode or track is a file.
+            for parent in (anchor, anchor.parent):
+                if parent in path.parents:
+                    return path.relative_to(parent)
+            return None
+
+        return group(files, attachment)
+
+    # A sidecar on the same item-relative attachment path can be edited
+    # during a move. Preserve its row ID but apply the newly scanned hash.
+    old_metadata = metadata_attachments(old_files, previous_path)
+    new_metadata = metadata_attachments(new_files, discovered_path)
+    pairs = [
+        (old_group[0], new_metadata[key][0])
+        for key, old_group in old_metadata.items()
+        if len(old_group) == len(new_metadata.get(key, [])) == 1
+    ]
+    attached_old = {old_file.id for old_file, _ in pairs}
+    attached_new = {new_file.id for _, new_file in pairs}
+    old_groups = group(
+        [file for file in old_files if file.id not in attached_old], _MoveFile.match_key
+    )
+    new_groups = group(
+        [file for file in new_files if file.id not in attached_new], _MoveFile.match_key
+    )
+    for key, old_group in old_groups.items():
+        new_group = new_groups.get(key, [])
+        if len(old_group) == len(new_group) == 1:
+            pairs.append((old_group[0], new_group[0]))
+        elif new_group:
+            # Identical fingerprints can describe different source paths.
+            # Pair only unambiguous surviving filenames; other copies adopt
+            # the new rows rather than guessing which identity belongs where.
+            def filename(file):
+                return _path_key(Path(file.relative_path).name)
+
+            old_names = group(old_group, filename)
+            new_names = group(new_group, filename)
+            for name, old_named in old_names.items():
+                new_named = new_names.get(name, [])
+                if len(old_named) == len(new_named) == 1:
+                    pairs.append((old_named[0], new_named[0]))
+    return pairs
+
+
 def _quick_fingerprint(path: Path, size: int | None = None) -> tuple[str, int]:
     file_size = int(size if size is not None else path.stat().st_size)
     digest = hashlib.sha256()
@@ -2625,11 +2722,113 @@ class LibraryScanner:
             if empty or len(surviving) != 1:
                 model.refresh_roots([], affected_library_ids=dependent_ids)
 
+    def _transfer_moved_files(
+        self,
+        cursor,
+        tables: set[str],
+        old_id: str,
+        new_id: str,
+        *,
+        previous_path: str | None,
+        discovered_path: str | None,
+    ) -> bool:
+        """Transfer the discovered file inventory without swapping probe identities."""
+        has_blur_hash = "image_blur_hash" in self._media_file_columns()
+        blur_field = "image_blur_hash" if has_blur_hash else "NULL"
+        file_query = (
+            "SELECT id,relative_path,role,language,flags,size,modified_ns,"
+            f"quick_fingerprint,{blur_field} FROM media_files WHERE entity_id=?"
+        )
+        old_files = [_MoveFile(*row) for row in cursor.execute(file_query, (old_id,))]
+        new_files = [_MoveFile(*row) for row in cursor.execute(file_query, (new_id,))]
+        pairs = _pair_moved_files(
+            old_files,
+            new_files,
+            previous_path=previous_path,
+            discovered_path=discovered_path,
+        )
+        paired_old = {value.id for value, _ in pairs}
+        paired_new = {value.id for _, value in pairs}
+        pending_targets = {(value.relative_path, value.role) for _, value in pairs}
+        has_sources = "media_sources" in tables
+
+        for file in old_files:
+            if file.id not in paired_old:
+                cursor.execute("DELETE FROM media_files WHERE id=?", (file.id,))
+            elif (file.relative_path, file.role) in pending_targets:
+                # If old/new paths overlap, vacate the unique path before
+                # updating the matches. In particular, names may be swapped.
+                cursor.execute(
+                    "UPDATE media_files SET relative_path=? WHERE id=?",
+                    (f"__zenstream_move__/{new_id}/{file.id}", file.id),
+                )
+
+        for old_file, new_file in pairs:
+            assignments = "relative_path=?,language=?,flags=?,size=?,modified_ns=?,quick_fingerprint=?"
+            values = (
+                new_file.relative_path,
+                new_file.language,
+                new_file.flags,
+                new_file.size,
+                new_file.modified_ns,
+                new_file.fingerprint,
+            )
+            if has_blur_hash:
+                assignments += ",image_blur_hash=COALESCE(?,image_blur_hash)"
+                values += (new_file.blur_hash,)
+            cursor.execute(
+                f"UPDATE media_files SET {assignments} WHERE id=?",
+                (*values, old_file.id),
+            )
+            if has_sources:
+                if new_file.role == "media":
+                    # Preserve the established probe ID. If the old source had
+                    # never been probed, retain the newly discovered probe.
+                    cursor.execute(
+                        "UPDATE media_sources SET entity_id=?,media_file_id=? "
+                        "WHERE media_file_id=? AND NOT EXISTS "
+                        "(SELECT 1 FROM media_sources WHERE media_file_id=?)",
+                        (old_id, old_file.id, new_file.id, old_file.id),
+                    )
+                    if cursor.rowcount and "media_track_languages" in tables:
+                        cursor.execute(
+                            "INSERT OR IGNORE INTO media_track_languages(media_file_id,track_type,language) "
+                            "SELECT ?,track_type,language FROM media_track_languages WHERE media_file_id=?",
+                            (old_file.id, new_file.id),
+                        )
+                cursor.execute(
+                    "DELETE FROM media_sources WHERE media_file_id=?", (new_file.id,)
+                )
+            cursor.execute("DELETE FROM media_files WHERE id=?", (new_file.id,))
+
+        for file in new_files:
+            if file.id not in paired_new:
+                cursor.execute(
+                    "UPDATE media_files SET entity_id=? WHERE id=?", (old_id, file.id)
+                )
+        if has_sources:
+            cursor.execute(
+                "UPDATE media_sources SET entity_id=? WHERE entity_id=?",
+                (old_id, new_id),
+            )
+
+        artwork_present = any(
+            row.role == "image" for rows in (old_files, new_files) for row in rows
+        )
+        if artwork_present and "catalog_artwork_selection" in tables:
+            # A cached image may still exist even when no longer attached to
+            # this item. Do not retain it as the item's previous selection.
+            cursor.execute(
+                "DELETE FROM catalog_artwork_selection WHERE entity_id=? AND provider='local'",
+                (old_id,),
+            )
+        return artwork_present
+
     def _entity_fingerprint(self, entity_id: str) -> str | None:
         if "quick_fingerprint" not in self._media_file_columns():
             return None
         rows = self.db.execute(
-            "SELECT role,quick_fingerprint FROM media_files WHERE entity_id=? AND role='media' ORDER BY role,relative_path",
+            "SELECT role,quick_fingerprint FROM media_files WHERE entity_id=? AND role='media' ORDER BY quick_fingerprint",
             (entity_id,),
         )
         if not rows or any(not row[1] for row in rows):
@@ -2742,60 +2941,14 @@ class LibraryScanner:
                             "SELECT name FROM sqlite_master WHERE type='table'"
                         )
                     }
-                    old_files = (
-                        list(
-                            cursor.execute(
-                                "SELECT id,relative_path,role,language,flags,size,modified_ns,quick_fingerprint FROM media_files WHERE entity_id=? ORDER BY role,relative_path",
-                                (old_id,),
-                            )
-                        )
-                        if "media_files" in tables
-                        else []
+                    artwork_present = self._transfer_moved_files(
+                        cursor,
+                        tables,
+                        old_id,
+                        new_id,
+                        previous_path=old[0][0],
+                        discovered_path=new_values[0],
                     )
-                    new_files = (
-                        list(
-                            cursor.execute(
-                                "SELECT id,relative_path,role,language,flags,size,modified_ns,quick_fingerprint FROM media_files WHERE entity_id=? ORDER BY role,relative_path",
-                                (new_id,),
-                            )
-                        )
-                        if "media_files" in tables
-                        else []
-                    )
-                    # Keep media-file IDs where the moved entity has the same
-                    # role inventory. This also keeps existing probe sources
-                    # attached to the stable file identity.
-                    paired = min(len(old_files), len(new_files))
-                    for index in range(paired):
-                        old_file, new_file = old_files[index], new_files[index]
-                        if old_file[2] != new_file[2]:
-                            continue
-                        cursor.execute(
-                            "UPDATE media_files SET relative_path=?,role=?,language=?,flags=?,size=?,modified_ns=?,quick_fingerprint=? WHERE id=?",
-                            (*new_file[1:8], old_file[0]),
-                        )
-                        if "media_sources" in tables:
-                            cursor.execute(
-                                "DELETE FROM media_sources WHERE media_file_id=?",
-                                (new_file[0],),
-                            )
-                        cursor.execute(
-                            "DELETE FROM media_files WHERE id=?", (new_file[0],)
-                        )
-                    for old_file in old_files[paired:]:
-                        cursor.execute(
-                            "DELETE FROM media_files WHERE id=?", (old_file[0],)
-                        )
-                    for new_file in new_files[paired:]:
-                        cursor.execute(
-                            "UPDATE media_files SET entity_id=? WHERE id=?",
-                            (old_id, new_file[0]),
-                        )
-                    if "media_sources" in tables:
-                        cursor.execute(
-                            "UPDATE media_sources SET entity_id=? WHERE entity_id=?",
-                            (old_id, new_id),
-                        )
                     if "collection_members" in tables:
                         cursor.execute(
                             "UPDATE collection_members SET source_entity_id=? WHERE source_entity_id=?",
@@ -2864,6 +3017,17 @@ class LibraryScanner:
                 self._scan_refresh_root_ids.add(old_id)
             self._scan_seen_ids.add(old_id)
             self._scan_reconciled_ids.add(old_id)
+            if artwork_present:
+                try:
+                    from app.metadata_services import reproject_entity_artwork
+
+                    reproject_entity_artwork(self.db, old_id)
+                except Exception:
+                    logger.debug(
+                        "moved artwork projection refresh deferred entity_id=%s",
+                        old_id,
+                        exc_info=True,
+                    )
             if new_id in self._scan_refresh_root_ids:
                 self._scan_refresh_root_ids.discard(new_id)
                 self._scan_refresh_root_ids.add(old_id)

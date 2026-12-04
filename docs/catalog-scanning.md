@@ -10,6 +10,8 @@ Music artists with track credits can exist without artist directories. Missing-p
 
 ## Reconcile and watcher behavior
 
+Recognized leaf moves preserve the item ID and use the playable fingerprints independently of filename order. Source IDs and probe data follow matching files, not sorted file positions. Added artwork or text sidecars are adopted and removed sidecars do not displace the playable source. Ambiguous duplicate file matches do not reuse an old source ID without a unique filename match.
+
 Target comparisons and root locks use platform-aware path normalization. A stale reconcile with no due targets completes without scanning or unscoped cleanup. Persist the first target immediately, batch repeated event counters and revisions, and flush before selection and shutdown.
 
 Windows watcher registration is owned by `orchestrator/app/filesystem_watcher.py`. Its native `ReadDirectoryChangesW` mask excludes last-access notifications so scanner reads do not trigger another reconcile. Do not change the machine-wide Windows last-access policy or patch the installed Watchdog package.

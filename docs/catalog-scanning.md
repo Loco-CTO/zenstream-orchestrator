@@ -2,7 +2,7 @@
 
 ## Scan admission
 
-Watcher-targeted scans classify and remove only the selected top-level roots. A movie root needs a supported video file. A TV root needs at least one mapped episode. Empty movie, series, and season directories are not persisted.
+Watcher-targeted scans classify and remove only the selected top-level roots. A movie root needs a supported video file. A TV root needs at least one mapped episode. Empty movie, series, and season directories are not persisted. When both paths are scanned together, a TV folder move keeps the existing series and season IDs only if the complete episode tree is matched uniquely, episode and season numbering is unchanged, and provider identities do not conflict.
 
 If a candidate media path or traversal cannot be inspected, defer the whole affected root. Do not reject it or include it in missing-path or move cleanup. Watchdog events or the periodic full scan can retry later.
 

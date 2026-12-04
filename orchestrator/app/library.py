@@ -1998,7 +1998,14 @@ class LibraryScanner:
                 )
                 self._check_termination(should_terminate)
             self._set_stage(job_id, "Reconciling moved entities")
+            series_move_snapshot = (
+                self._missing_series_for_move(library_id, root, targets)
+                if library["type"] == "tv_series"
+                else {}
+            )
             self._reconcile_moved_entities(library_id, root, targets=targets)
+            if series_move_snapshot:
+                self._reconcile_moved_series(series_move_snapshot)
             self._set_stage(job_id, "Pruning entities without playable media")
             concurrent_reconcile = targets is None and bool(
                 self.db.execute(
@@ -2869,6 +2876,247 @@ class LibraryScanner:
             if moved_episode_nfo is not None:
                 self._project_local_nfo(old_id, "episode", moved_episode_nfo)
                 self._mark_changed(old_id, metadata_changed=True)
+
+    def _series_move_episodes(self, series_id: str) -> list[tuple]:
+        return self.db.execute(
+            "SELECT season.id,season.relative_path,season.season_number,"
+            "episode.id,episode.season_number,episode.episode_number,"
+            "episode.episode_end_number FROM library_entities season "
+            "LEFT JOIN library_entities episode ON episode.parent_id=season.id "
+            "AND episode.entity_type='episode' "
+            "WHERE season.parent_id=? AND season.entity_type='season'",
+            (series_id,),
+        )
+
+    def _missing_series_for_move(
+        self, library_id: str, root: Path, targets: set[str] | None
+    ) -> dict[str, list[tuple]]:
+        """Capture the season memberships before the leaf move pass changes them."""
+        if (
+            not self._scan_created_ids
+            or "quick_fingerprint" not in self._media_file_columns()
+        ):
+            return {}
+        rows = self.db.execute(
+            "SELECT id,relative_path FROM library_entities "
+            "WHERE library_id=? AND entity_type='series'",
+            (library_id,),
+        )
+        created = set(self._scan_created_ids) & self._scan_seen_ids
+        if not any(series_id in created for series_id, _path in rows):
+            return {}
+        selected = {_top_level_key(path) for path in targets or ()}
+        snapshot = {}
+        for series_id, path in rows:
+            if not path or series_id in self._scan_seen_ids:
+                continue
+            key = _top_level_key(path)
+            if key in self._scan_deferred_roots or (
+                targets is not None and key not in selected
+            ):
+                continue
+            # A scan can miss an unreadable root. Only an actual absence is
+            # evidence that the original show may have moved.
+            try:
+                (root / path).lstat()
+                continue
+            except FileNotFoundError:
+                pass
+            except (OSError, ValueError):
+                continue
+            episodes = self._series_move_episodes(series_id)
+            if episodes and all(row[3] is not None for row in episodes):
+                snapshot[series_id] = episodes
+        return snapshot
+
+    def _reconcile_moved_series(self, snapshot: dict[str, list[tuple]]) -> None:
+        """Keep the old parent IDs only when the complete episode tree moved."""
+        created = set(self._scan_created_ids) & self._scan_seen_ids
+        for old_series, old_rows in snapshot.items():
+            old_episodes = {row[3]: row for row in old_rows}
+            if not old_episodes.keys() <= self._scan_reconciled_ids:
+                continue
+            destination = self.db.execute(
+                "SELECT series.id,series.relative_path FROM library_entities episode "
+                "JOIN library_entities season ON season.id=episode.parent_id "
+                "JOIN library_entities series ON series.id=season.parent_id "
+                "WHERE episode.id=? AND series.entity_type='series'",
+                (next(iter(old_episodes)),),
+            )
+            if not destination:
+                continue
+            new_series, new_path = destination[0]
+            if (
+                not new_path
+                or new_series not in created
+                or new_series in self._scan_rejected_ids
+                or _top_level_key(new_path) in self._scan_deferred_roots
+            ):
+                continue
+            new_episodes = {
+                row[3]: row for row in self._series_move_episodes(new_series)
+            }
+            # Partial moves, added/replaced episodes, and episodes that could
+            # not be matched uniquely do not prove the parent is the same show.
+            if old_episodes.keys() != new_episodes.keys():
+                continue
+            new_seasons = {}
+            for episode_id, old in old_episodes.items():
+                new = new_episodes[episode_id]
+                old_season, new_season, season_path = old[0], new[0], new[1]
+                if (
+                    new_season not in created
+                    or not season_path
+                    or new_season in self._scan_rejected_ids
+                    or old[2] != new[2]
+                    or old[4:] != new[4:]
+                    or new_seasons.setdefault(old_season, (new_season, season_path))
+                    != (new_season, season_path)
+                ):
+                    break
+            else:
+                # A season split or merge cannot preserve both original IDs.
+                if len({row[0] for row in new_seasons.values()}) != len(new_seasons):
+                    continue
+                pairs = [
+                    (old_series, new_series, new_path, "series"),
+                    *(
+                        (old_season, new_season, path, "season")
+                        for old_season, (new_season, path) in new_seasons.items()
+                    ),
+                ]
+                if self._transfer_series_move(pairs):
+                    self._scan_refresh_root_ids.add(old_series)
+
+    def _transfer_series_move(self, pairs: list[tuple[str, str, str, str]]) -> bool:
+        """Replace a provisional TV hierarchy without cascading its retained children."""
+        nfo_changes = []
+        try:
+            with self.db.transaction() as cursor:
+                for old_id, new_id, _path, _kind in pairs:
+                    # Explicitly different provider matches outweigh identical
+                    # media. Never replace a manual or existing stable match.
+                    if cursor.execute(
+                        "SELECT 1 FROM entity_provider_ids old JOIN entity_provider_ids new "
+                        "ON old.provider=new.provider AND old.identifier_type=new.identifier_type "
+                        "WHERE old.entity_id=? AND new.entity_id=? AND old.provider<>'local' "
+                        "AND old.provider_id<>new.provider_id LIMIT 1",
+                        (old_id, new_id),
+                    ).fetchone():
+                        return False
+                for old_id, new_id, path, kind in pairs:
+                    cursor.execute(
+                        "UPDATE library_entities SET relative_path=? WHERE id=?",
+                        (f"__zenstream_move__/{new_id}", new_id),
+                    )
+                    cursor.execute(
+                        "UPDATE library_entities SET relative_path=?,updated_at=? WHERE id=?",
+                        (path, now(), old_id),
+                    )
+                    cursor.execute(
+                        "UPDATE library_entities SET parent_id=? WHERE parent_id=?",
+                        (old_id, new_id),
+                    )
+                    # Series and season files are sidecars, independent of the
+                    # stable playable file/source IDs already moved with episodes.
+                    cursor.execute(
+                        "DELETE FROM media_files WHERE entity_id=?", (old_id,)
+                    )
+                    cursor.execute(
+                        "UPDATE media_files SET entity_id=? WHERE entity_id=?",
+                        (old_id, new_id),
+                    )
+                    cursor.execute(
+                        "UPDATE media_sources SET entity_id=? WHERE entity_id=?",
+                        (old_id, new_id),
+                    )
+                    cursor.execute(
+                        "UPDATE OR IGNORE user_item_state SET entity_id=? WHERE entity_id=?",
+                        (old_id, new_id),
+                    )
+                    cursor.execute(
+                        "UPDATE OR IGNORE collection_members SET source_entity_id=? "
+                        "WHERE source_entity_id=?",
+                        (old_id, new_id),
+                    )
+                    nfo = self._local_nfo_document(new_id)
+                    previous_nfo = self._local_nfo_document(old_id)
+                    if nfo is not None:
+                        nfo["providerId"] = old_id
+                        previous_ids = (previous_nfo or {}).get("ids")
+                        nfo["ids"] = [
+                            {"provider": "local", "identifierType": kind, "id": old_id},
+                            *(
+                                item
+                                for item in (
+                                    previous_ids
+                                    if isinstance(previous_ids, list)
+                                    else []
+                                )
+                                if isinstance(item, dict)
+                                and item.get("provider") != "local"
+                            ),
+                        ]
+                        if nfo != previous_nfo:
+                            self._write_local_nfo_cache(old_id, kind, nfo)
+                            nfo_changes.append((old_id, kind, nfo))
+                        cursor.execute(
+                            "INSERT OR IGNORE INTO entity_provider_ids "
+                            "(entity_id,provider,identifier_type,provider_id,is_primary) "
+                            "VALUES(?,'local',?,?,0)",
+                            (old_id, kind, old_id),
+                        )
+                    elif (
+                        (source := self._local_nfo_sources.get(new_id))
+                        and self._nfo_file_for_entity(source[1], kind, source[2])
+                        is None
+                        and previous_nfo is not None
+                    ):
+                        cursor.execute(
+                            "DELETE FROM metadata_cache "
+                            "WHERE provider='local' AND entity_type=? AND provider_id=?",
+                            (kind, old_id),
+                        )
+                        nfo_changes.append((old_id, kind, {}))
+                    cursor.execute(
+                        "DELETE FROM metadata_cache "
+                        "WHERE provider='local' AND entity_type=? AND provider_id=?",
+                        (kind, new_id),
+                    )
+                    cursor.execute(
+                        "DELETE FROM catalog_search WHERE entity_id=?", (new_id,)
+                    )
+                    cursor.execute("DELETE FROM library_entities WHERE id=?", (new_id,))
+        except Exception:
+            logger.exception(
+                "failed to preserve moved TV hierarchy series=%s", pairs[0][0]
+            )
+            return False
+        removed = {new_id for _old_id, new_id, _path, _kind in pairs}
+        self._scan_seen_ids.difference_update(removed)
+        self._scan_refresh_root_ids.difference_update(removed)
+        self._scan_created_ids = [
+            item for item in self._scan_created_ids if item not in removed
+        ]
+        for changed in self._scan_delta.values():
+            changed.difference_update(removed)
+        with self._publication_lock:
+            for new_id in removed:
+                self._pending_publication_roots.pop(new_id, None)
+        for old_id, _new_id, _path, _kind in pairs:
+            self._scan_seen_ids.add(old_id)
+            self._scan_reconciled_ids.add(old_id)
+            self._mark_changed(old_id)
+        for old_id, kind, nfo in nfo_changes:
+            # Clear the old overlay before releasing its local identity.
+            self._project_local_nfo(old_id, kind, nfo)
+            if not nfo:
+                self.db.execute(
+                    "DELETE FROM entity_provider_ids WHERE entity_id=? AND provider='local'",
+                    (old_id,),
+                )
+            self._mark_changed(old_id, metadata_changed=True)
+        return True
 
     def _remove_created_entities(self) -> None:
         if not self._scan_created_ids:

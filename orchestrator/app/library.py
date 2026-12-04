@@ -2039,6 +2039,11 @@ class LibraryScanner:
         self._scan_complete = False
         try:
             self._check_termination(should_terminate)
+            movie_root_entries = None
+            if library["type"] == "movies" and targets is not None:
+                targets, movie_root_entries = self._movie_reconcile_targets(
+                    root, targets
+                )
             stage_context = {"root": str(root)}
             if targets is not None:
                 stage_context["targetCount"] = len(targets)
@@ -2055,7 +2060,12 @@ class LibraryScanner:
             )
             if library["type"] == "movies":
                 count = self._scan_movies(
-                    library_id, root, job_id, should_terminate, targets
+                    library_id,
+                    root,
+                    job_id,
+                    should_terminate,
+                    targets,
+                    root_entries=movie_root_entries,
                 )
             elif library["type"] == "tv_series":
                 count = self._scan_series(
@@ -2086,9 +2096,16 @@ class LibraryScanner:
                 )
                 self._check_termination(should_terminate)
             self._set_stage(job_id, "Reconciling moved entities")
+            series_move_snapshot = (
+                self._missing_series_for_move(library_id, root, targets)
+                if library["type"] == "tv_series"
+                else {}
+            )
             self._reconcile_moved_entities(
                 library_id, root, targets=targets, should_stop=should_terminate
             )
+            if series_move_snapshot:
+                self._reconcile_moved_series(series_move_snapshot)
             self._set_stage(job_id, "Pruning entities without playable media")
             concurrent_reconcile = targets is None and bool(
                 self.db.execute(
@@ -2915,7 +2932,7 @@ class LibraryScanner:
             if should_stop is not None:
                 self._check_termination(should_stop)
             old = self.db.execute(
-                "SELECT relative_path,parent_id,season_number,episode_number,episode_end_number,disc_number,track_number FROM library_entities WHERE id=?",
+                "SELECT relative_path,entity_type FROM library_entities WHERE id=?",
                 (old_id,),
             )
             replacement = self.db.execute(
@@ -2925,8 +2942,29 @@ class LibraryScanner:
             if not old or not replacement:
                 continue
             new_values = replacement[0]
+            entity_type = old[0][1]
             if evidence and not evidence.files_still_apply(root.resolve()):
                 continue
+            moved_nfo = self._local_nfo_document(new_id) if entity_type == "movie" else None
+            nfo_changed = False
+            if moved_nfo is not None:
+                # Keep the newest local fields, but do not import provider
+                # matches from a provisional entity into the established movie.
+                previous_nfo = self._local_nfo_document(old_id)
+                previous_ids = (previous_nfo or {}).get("ids")
+                moved_nfo["providerId"] = old_id
+                moved_nfo["ids"] = [
+                    {"provider": "local", "identifierType": "movie", "id": old_id},
+                    *(
+                        identity
+                        for identity in (
+                            previous_ids if isinstance(previous_ids, list) else []
+                        )
+                        if isinstance(identity, dict)
+                        and identity.get("provider") != "local"
+                    ),
+                ]
+                nfo_changed = previous_nfo != moved_nfo
             try:
                 with self.db.transaction() as cursor:
                     if evidence and not evidence.binding_still_applies(cursor):
@@ -2967,6 +3005,11 @@ class LibraryScanner:
                             "UPDATE collection_members SET source_entity_id=? WHERE source_entity_id=?",
                             (old_id, new_id),
                         )
+                    moved_episode_nfo = (
+                        self._adopt_moved_episode_nfo(cursor, tables, old_id, new_id)
+                        if entity_type == "episode"
+                        else None
+                    )
                     if "user_item_state" in tables:
                         cursor.execute(
                             "DELETE FROM user_item_state WHERE entity_id=? AND user_id IN (SELECT user_id FROM user_item_state WHERE entity_id=?)",
@@ -2976,11 +3019,33 @@ class LibraryScanner:
                             "UPDATE user_item_state SET entity_id=? WHERE entity_id=?",
                             (old_id, new_id),
                         )
-                    if "catalog_search" in tables:
+                    if moved_nfo is not None:
+                        if nfo_changed:
+                            self._write_local_nfo_cache(old_id, "movie", moved_nfo)
                         cursor.execute(
-                            "UPDATE catalog_search SET entity_id=? WHERE entity_id=?",
-                            (old_id, new_id),
+                            "INSERT OR IGNORE INTO entity_provider_ids"
+                            "(entity_id,provider,identifier_type,provider_id,is_primary) "
+                            "VALUES(?,'local','movie',?,0)",
+                            (old_id, old_id),
                         )
+                        cursor.execute(
+                            "DELETE FROM metadata_cache WHERE provider='local' "
+                            "AND entity_type='movie' AND provider_id=?",
+                            (new_id,),
+                        )
+                    if "catalog_search" in tables:
+                        if moved_nfo is not None:
+                            # The stable projection is retained or rebuilt below.
+                            # Relabeling the provisional row would create a duplicate.
+                            cursor.execute(
+                                "DELETE FROM catalog_search WHERE entity_id=?",
+                                (new_id,),
+                            )
+                        else:
+                            cursor.execute(
+                                "UPDATE catalog_search SET entity_id=? WHERE entity_id=?",
+                                (old_id, new_id),
+                            )
                     cursor.execute(
                         "DELETE FROM entity_provider_ids WHERE entity_id=?", (new_id,)
                     )
@@ -2997,6 +3062,10 @@ class LibraryScanner:
                     new_id,
                 )
                 continue
+            if nfo_changed:
+                self._project_local_nfo(old_id, "movie", moved_nfo)
+                self._mark_changed(old_id, metadata_changed=True)
+                self._scan_refresh_root_ids.add(old_id)
             self._scan_seen_ids.add(old_id)
             self._scan_reconciled_ids.add(old_id)
             if artwork_present:
@@ -3019,6 +3088,250 @@ class LibraryScanner:
             self._scan_created_ids = [
                 value for value in self._scan_created_ids if value != new_id
             ]
+            if moved_episode_nfo is not None:
+                self._project_local_nfo(old_id, "episode", moved_episode_nfo)
+                self._mark_changed(old_id, metadata_changed=True)
+
+    def _series_move_episodes(self, series_id: str) -> list[tuple]:
+        return self.db.execute(
+            "SELECT season.id,season.relative_path,season.season_number,"
+            "episode.id,episode.season_number,episode.episode_number,"
+            "episode.episode_end_number FROM library_entities season "
+            "LEFT JOIN library_entities episode ON episode.parent_id=season.id "
+            "AND episode.entity_type='episode' "
+            "WHERE season.parent_id=? AND season.entity_type='season'",
+            (series_id,),
+        )
+
+    def _missing_series_for_move(
+        self, library_id: str, root: Path, targets: set[str] | None
+    ) -> dict[str, list[tuple]]:
+        """Capture the season memberships before the leaf move pass changes them."""
+        if (
+            not self._scan_created_ids
+            or "quick_fingerprint" not in self._media_file_columns()
+        ):
+            return {}
+        rows = self.db.execute(
+            "SELECT id,relative_path FROM library_entities "
+            "WHERE library_id=? AND entity_type='series'",
+            (library_id,),
+        )
+        created = set(self._scan_created_ids) & self._scan_seen_ids
+        if not any(series_id in created for series_id, _path in rows):
+            return {}
+        selected = {_top_level_key(path) for path in targets or ()}
+        snapshot = {}
+        for series_id, path in rows:
+            if not path or series_id in self._scan_seen_ids:
+                continue
+            key = _top_level_key(path)
+            if key in self._scan_deferred_roots or (
+                targets is not None and key not in selected
+            ):
+                continue
+            # A scan can miss an unreadable root. Only an actual absence is
+            # evidence that the original show may have moved.
+            try:
+                (root / path).lstat()
+                continue
+            except FileNotFoundError:
+                pass
+            except (OSError, ValueError):
+                continue
+            episodes = self._series_move_episodes(series_id)
+            if episodes and all(row[3] is not None for row in episodes):
+                snapshot[series_id] = episodes
+        return snapshot
+
+    def _reconcile_moved_series(self, snapshot: dict[str, list[tuple]]) -> None:
+        """Keep the old parent IDs only when the complete episode tree moved."""
+        created = set(self._scan_created_ids) & self._scan_seen_ids
+        for old_series, old_rows in snapshot.items():
+            old_episodes = {row[3]: row for row in old_rows}
+            if not old_episodes.keys() <= self._scan_reconciled_ids:
+                continue
+            destination = self.db.execute(
+                "SELECT series.id,series.relative_path FROM library_entities episode "
+                "JOIN library_entities season ON season.id=episode.parent_id "
+                "JOIN library_entities series ON series.id=season.parent_id "
+                "WHERE episode.id=? AND series.entity_type='series'",
+                (next(iter(old_episodes)),),
+            )
+            if not destination:
+                continue
+            new_series, new_path = destination[0]
+            if (
+                not new_path
+                or new_series not in created
+                or new_series in self._scan_rejected_ids
+                or _top_level_key(new_path) in self._scan_deferred_roots
+            ):
+                continue
+            new_episodes = {
+                row[3]: row for row in self._series_move_episodes(new_series)
+            }
+            # Partial moves, added/replaced episodes, and episodes that could
+            # not be matched uniquely do not prove the parent is the same show.
+            if old_episodes.keys() != new_episodes.keys():
+                continue
+            new_seasons = {}
+            for episode_id, old in old_episodes.items():
+                new = new_episodes[episode_id]
+                old_season, new_season, season_path = old[0], new[0], new[1]
+                if (
+                    new_season not in created
+                    or not season_path
+                    or new_season in self._scan_rejected_ids
+                    or old[2] != new[2]
+                    or old[4:] != new[4:]
+                    or new_seasons.setdefault(old_season, (new_season, season_path))
+                    != (new_season, season_path)
+                ):
+                    break
+            else:
+                # A season split or merge cannot preserve both original IDs.
+                if len({row[0] for row in new_seasons.values()}) != len(new_seasons):
+                    continue
+                pairs = [
+                    (old_series, new_series, new_path, "series"),
+                    *(
+                        (old_season, new_season, path, "season")
+                        for old_season, (new_season, path) in new_seasons.items()
+                    ),
+                ]
+                if self._transfer_series_move(pairs):
+                    self._scan_refresh_root_ids.add(old_series)
+
+    def _transfer_series_move(self, pairs: list[tuple[str, str, str, str]]) -> bool:
+        """Replace a provisional TV hierarchy without cascading its retained children."""
+        nfo_changes = []
+        try:
+            with self.db.transaction() as cursor:
+                for old_id, new_id, _path, _kind in pairs:
+                    # Explicitly different provider matches outweigh identical
+                    # media. Never replace a manual or existing stable match.
+                    if cursor.execute(
+                        "SELECT 1 FROM entity_provider_ids old JOIN entity_provider_ids new "
+                        "ON old.provider=new.provider AND old.identifier_type=new.identifier_type "
+                        "WHERE old.entity_id=? AND new.entity_id=? AND old.provider<>'local' "
+                        "AND old.provider_id<>new.provider_id LIMIT 1",
+                        (old_id, new_id),
+                    ).fetchone():
+                        return False
+                for old_id, new_id, path, kind in pairs:
+                    cursor.execute(
+                        "UPDATE library_entities SET relative_path=? WHERE id=?",
+                        (f"__zenstream_move__/{new_id}", new_id),
+                    )
+                    cursor.execute(
+                        "UPDATE library_entities SET relative_path=?,updated_at=? WHERE id=?",
+                        (path, now(), old_id),
+                    )
+                    cursor.execute(
+                        "UPDATE library_entities SET parent_id=? WHERE parent_id=?",
+                        (old_id, new_id),
+                    )
+                    # Series and season files are sidecars, independent of the
+                    # stable playable file/source IDs already moved with episodes.
+                    cursor.execute(
+                        "DELETE FROM media_files WHERE entity_id=?", (old_id,)
+                    )
+                    cursor.execute(
+                        "UPDATE media_files SET entity_id=? WHERE entity_id=?",
+                        (old_id, new_id),
+                    )
+                    cursor.execute(
+                        "UPDATE media_sources SET entity_id=? WHERE entity_id=?",
+                        (old_id, new_id),
+                    )
+                    cursor.execute(
+                        "UPDATE OR IGNORE user_item_state SET entity_id=? WHERE entity_id=?",
+                        (old_id, new_id),
+                    )
+                    cursor.execute(
+                        "UPDATE OR IGNORE collection_members SET source_entity_id=? "
+                        "WHERE source_entity_id=?",
+                        (old_id, new_id),
+                    )
+                    nfo = self._local_nfo_document(new_id)
+                    previous_nfo = self._local_nfo_document(old_id)
+                    if nfo is not None:
+                        nfo["providerId"] = old_id
+                        previous_ids = (previous_nfo or {}).get("ids")
+                        nfo["ids"] = [
+                            {"provider": "local", "identifierType": kind, "id": old_id},
+                            *(
+                                item
+                                for item in (
+                                    previous_ids
+                                    if isinstance(previous_ids, list)
+                                    else []
+                                )
+                                if isinstance(item, dict)
+                                and item.get("provider") != "local"
+                            ),
+                        ]
+                        if nfo != previous_nfo:
+                            self._write_local_nfo_cache(old_id, kind, nfo)
+                            nfo_changes.append((old_id, kind, nfo))
+                        cursor.execute(
+                            "INSERT OR IGNORE INTO entity_provider_ids "
+                            "(entity_id,provider,identifier_type,provider_id,is_primary) "
+                            "VALUES(?,'local',?,?,0)",
+                            (old_id, kind, old_id),
+                        )
+                    elif (
+                        (source := self._local_nfo_sources.get(new_id))
+                        and self._nfo_file_for_entity(source[1], kind, source[2])
+                        is None
+                        and previous_nfo is not None
+                    ):
+                        cursor.execute(
+                            "DELETE FROM metadata_cache "
+                            "WHERE provider='local' AND entity_type=? AND provider_id=?",
+                            (kind, old_id),
+                        )
+                        nfo_changes.append((old_id, kind, {}))
+                    cursor.execute(
+                        "DELETE FROM metadata_cache "
+                        "WHERE provider='local' AND entity_type=? AND provider_id=?",
+                        (kind, new_id),
+                    )
+                    cursor.execute(
+                        "DELETE FROM catalog_search WHERE entity_id=?", (new_id,)
+                    )
+                    cursor.execute("DELETE FROM library_entities WHERE id=?", (new_id,))
+        except Exception:
+            logger.exception(
+                "failed to preserve moved TV hierarchy series=%s", pairs[0][0]
+            )
+            return False
+        removed = {new_id for _old_id, new_id, _path, _kind in pairs}
+        self._scan_seen_ids.difference_update(removed)
+        self._scan_refresh_root_ids.difference_update(removed)
+        self._scan_created_ids = [
+            item for item in self._scan_created_ids if item not in removed
+        ]
+        for changed in self._scan_delta.values():
+            changed.difference_update(removed)
+        with self._publication_lock:
+            for new_id in removed:
+                self._pending_publication_roots.pop(new_id, None)
+        for old_id, _new_id, _path, _kind in pairs:
+            self._scan_seen_ids.add(old_id)
+            self._scan_reconciled_ids.add(old_id)
+            self._mark_changed(old_id)
+        for old_id, kind, nfo in nfo_changes:
+            # Clear the old overlay before releasing its local identity.
+            self._project_local_nfo(old_id, kind, nfo)
+            if not nfo:
+                self.db.execute(
+                    "DELETE FROM entity_provider_ids WHERE entity_id=? AND provider='local'",
+                    (old_id,),
+                )
+            self._mark_changed(old_id, metadata_changed=True)
+        return True
 
     def _remove_created_entities(self) -> None:
         if not self._scan_created_ids:
@@ -3171,6 +3484,47 @@ class LibraryScanner:
                 ("local", entity_type, entity_id, "", encoded, timestamp, expires_at),
             )
 
+    def _adopt_moved_episode_nfo(
+        self, cursor, tables: set[str], stable_id: str, provisional_id: str
+    ) -> dict | None:
+        """Keep parsed episode fields without adopting a provisional provider match."""
+        document = self._local_nfo_document(provisional_id)
+        if document is None:
+            return None
+        from app.metadata_services import MetadataSearchProjection
+
+        previous = self._local_nfo_document(stable_id)
+        previous_ids = (previous or {}).get("ids")
+        document["providerId"] = stable_id
+        document["ids"] = [
+            {"provider": "local", "identifierType": "episode", "id": stable_id},
+            *(
+                identity
+                for identity in (previous_ids if isinstance(previous_ids, list) else [])
+                if isinstance(identity, dict) and identity.get("provider") != "local"
+            ),
+        ]
+        changed = previous != document
+        if changed:
+            self._write_local_nfo_cache(stable_id, "episode", document)
+        cursor.execute(
+            "INSERT OR IGNORE INTO entity_provider_ids"
+            "(entity_id,provider,identifier_type,provider_id,is_primary) "
+            "VALUES(?,'local','episode',?,0)",
+            (stable_id, stable_id),
+        )
+        cursor.execute(
+            "DELETE FROM metadata_cache WHERE provider='local' "
+            "AND entity_type='episode' AND provider_id=?",
+            (provisional_id,),
+        )
+        # The stable episode is indexed in its own right; remapping the provisional
+        # FTS row would duplicate it and leave the row-ID lookup inconsistent.
+        MetadataSearchProjection._delete_legacy_search_rows(
+            cursor, tables, provisional_id
+        )
+        return document if changed else None
+
     def _project_local_nfo(
         self, entity_id: str, entity_type: str, document: dict
     ) -> None:
@@ -3264,11 +3618,13 @@ class LibraryScanner:
                 "DELETE FROM metadata_cache WHERE provider='local' AND entity_type=? AND provider_id=?",
                 (entity_type, entity_id),
             )
+            # The local projection needs this association to find the entity
+            # and restore the previous provider fields before unlinking it.
+            self._project_local_nfo(entity_id, entity_type, {})
             self.db.execute(
                 "DELETE FROM entity_provider_ids WHERE entity_id=? AND provider='local'",
                 (entity_id,),
             )
-            self._project_local_nfo(entity_id, entity_type, {})
             self._mark_changed(entity_id, metadata_changed=True)
             return True
 
@@ -6234,6 +6590,62 @@ class LibraryScanner:
                 plan.append((season_dir, season_folder_number, episode_records))
         return plan
 
+    @staticmethod
+    def _movie_reconcile_targets(
+        root: Path, targets: set[str]
+    ) -> tuple[set[str], list[Path] | None]:
+        """Resolve edits/removals of flat movie files or NFOs by root-local stem."""
+        stems = set()
+        for target in targets:
+            path = Path(os.fspath(target).replace("\\", "/"))
+            if (
+                len(path.parts) == 1
+                and not path.is_absolute()
+                and not path.drive
+                and path.suffix.casefold() in VIDEO_EXTENSIONS | NFO_EXTENSIONS
+            ):
+                stems.add(_path_key(path.stem))
+        if not stems:
+            return targets, None
+        entries = list(root.iterdir())
+        return targets | {
+            path.name
+            for path in entries
+            if path.suffix.casefold() in VIDEO_EXTENSIONS
+            and _path_key(path.stem) in stems
+        }, entries
+
+    @classmethod
+    def _flat_movie_nfos(
+        cls, entries: list[Path]
+    ) -> dict[Path, tuple[Path, os.stat_result]]:
+        videos: dict[str, list[Path]] = {}
+        sidecars: dict[str, list[Path]] = {}
+        for path in entries:
+            suffix = path.suffix.casefold()
+            if suffix in NFO_EXTENSIONS:
+                sidecars.setdefault(_path_key(path.stem), []).append(path)
+            elif suffix in VIDEO_EXTENSIONS:
+                videos.setdefault(_path_key(path.stem), []).append(path)
+        result = {}
+        for stem, candidates in sidecars.items():
+            matches = [
+                path for path in videos.get(stem, []) if cls._is_supported_video(path)
+            ]
+            if len(matches) != 1:
+                continue
+            admitted = []
+            for path in candidates:
+                try:
+                    file_stat = path.lstat()
+                except OSError:
+                    continue
+                if stat.S_ISREG(file_stat.st_mode):
+                    admitted.append((path, file_stat))
+            if len(admitted) == 1:
+                result[matches[0]] = admitted[0]
+        return result
+
     def _scan_movies(
         self,
         library_id: str,
@@ -6241,6 +6653,8 @@ class LibraryScanner:
         job_id: str,
         should_terminate: Callable[[], bool],
         targets: set[str] | None = None,
+        *,
+        root_entries: list[Path] | None = None,
     ) -> int:
         self._set_stage(
             job_id,
@@ -6253,15 +6667,25 @@ class LibraryScanner:
             targets=sorted(targets) if targets else None,
         )
         enumeration_started = time.monotonic()
+        candidates = self._target_entries(root, targets)
         entries = sorted(
             (
                 path
-                for path in self._target_entries(root, targets)
+                for path in candidates
                 if self._is_directory_or_inaccessible(path)
                 or path.suffix.lower() in VIDEO_EXTENSIONS
             ),
             key=lambda path: _path_key(relative(str(root), str(path))),
         )
+        if root_entries is None:
+            root_entries = (
+                candidates
+                if targets is None
+                else list(root.iterdir())
+                if any(path.suffix.casefold() in VIDEO_EXTENSIONS for path in entries)
+                else []
+            )
+        flat_nfos = self._flat_movie_nfos(root_entries)
         logger.info(
             "library scan root enumeration complete library_id=%s job_id=%s type=movies root=%s entries=%s duration_seconds=%.1f",
             library_id,
@@ -6285,6 +6709,8 @@ class LibraryScanner:
             else:
                 try:
                     files = [(entry, entry.stat())]
+                    if entry in flat_nfos:
+                        files.append(flat_nfos[entry])
                 except OSError:
                     self._record_access_error(entry)
                     files = []

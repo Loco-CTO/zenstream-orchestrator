@@ -4133,6 +4133,115 @@ class LibraryMetadataTest(unittest.TestCase):
         finally:
             db.close()
 
+    def test_flat_movie_nfo_only_attaches_to_a_unique_same_stem(self):
+        db, scanner = self._scanner_db()
+        try:
+            with tempfile.TemporaryDirectory() as directory:
+                root = Path(directory)
+                for name in ("Paired.mp4", "Unpaired.mp4", "Twin.mp4", "Twin.mkv"):
+                    (root / name).write_bytes(b"video")
+                (root / "Paired.NFO").write_text(
+                    "<movie><title>Paired override</title></movie>",
+                    encoding="utf-8",
+                )
+                for name in ("Twin.nfo", "movie.nfo"):
+                    (root / name).write_text(
+                        "<movie><title>Do not assign</title></movie>",
+                        encoding="utf-8",
+                    )
+                self._prepare_incremental_scan(scanner)
+                with patch.object(scanner, "_resolve_movie_row"):
+                    scanner._scan_movies("library-1", root, "job-1", lambda: False)
+
+                self.assertEqual(
+                    db.execute(
+                        "SELECT e.relative_path,f.relative_path FROM media_files f "
+                        "JOIN library_entities e ON e.id=f.entity_id WHERE f.role='metadata'"
+                    ),
+                    [("Paired.mp4", "Paired.NFO")],
+                )
+                payload = db.execute(
+                    "SELECT payload FROM metadata_cache WHERE provider='local'"
+                )
+                self.assertEqual(
+                    [json.loads(row[0])["title"] for row in payload],
+                    ["Paired override"],
+                )
+        finally:
+            db.close()
+
+    def test_flat_movie_sidecar_targets_include_movie_for_edit_and_removal(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            movie = root / "Paired.mp4"
+            movie.touch()
+            (root / "Neighbor.mp4").touch()
+            nfo = movie.with_suffix(".nfo")
+            nfo.touch()
+
+            for event in ("edit", "delete"):
+                with self.subTest(event=event):
+                    if event == "delete":
+                        nfo.unlink()
+                    targets, entries = LibraryScanner._movie_reconcile_targets(
+                        root, {nfo.name}
+                    )
+                    self.assertEqual(targets, {nfo.name, movie.name})
+                    self.assertEqual(
+                        set(LibraryScanner._flat_movie_nfos(entries)),
+                        {movie} if event == "edit" else set(),
+                    )
+
+    def test_removing_nfo_reprojects_before_unlinking_local_identity(self):
+        db, scanner = self._scanner_db()
+        try:
+            with tempfile.TemporaryDirectory() as directory:
+                root = Path(directory)
+                movie = root / "Paired.mp4"
+                movie.touch()
+                nfo = movie.with_suffix(".nfo")
+                nfo.write_text(
+                    "<movie><title>Paired override</title></movie>",
+                    encoding="utf-8",
+                )
+                self._prepare_incremental_scan(scanner)
+                with patch.object(scanner, "_resolve_movie_row"):
+                    scanner._scan_movies("library-1", root, "job-1", lambda: False)
+                [(entity_id,)] = db.execute("SELECT id FROM library_entities")
+                nfo.unlink()
+
+                def assert_projection_inputs(target, entity_type, payload):
+                    self.assertEqual(
+                        (target, entity_type, payload), (entity_id, "movie", {})
+                    )
+                    self.assertEqual(
+                        db.execute(
+                            "SELECT entity_id FROM entity_provider_ids WHERE provider='local'"
+                        ),
+                        [(entity_id,)],
+                    )
+                    self.assertEqual(
+                        db.execute(
+                            "SELECT payload FROM metadata_cache WHERE provider='local'"
+                        ),
+                        [],
+                    )
+
+                with patch.object(
+                    scanner, "_project_local_nfo", side_effect=assert_projection_inputs
+                ) as project:
+                    scanner._persist_nfo_metadata(entity_id, "movie", movie, [movie])
+
+                project.assert_called_once()
+                self.assertEqual(
+                    db.execute(
+                        "SELECT entity_id FROM entity_provider_ids WHERE provider='local'"
+                    ),
+                    [],
+                )
+        finally:
+            db.close()
+
     def test_generic_episode_nfo_is_assigned_when_directory_has_one_episode(self):
         db, scanner = self._scanner_db()
         try:

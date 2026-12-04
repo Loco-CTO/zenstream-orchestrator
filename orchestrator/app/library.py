@@ -152,6 +152,7 @@ SEASON_RE = re.compile(r"(?i)^(?:season\s*|s)(\d+)$")
 ACTIVE_JOB_STATES = ("queued", "running", "terminating")
 WATCHER_RECONCILE_DEBOUNCE_SECONDS = 5.0
 WATCHER_RECONCILE_FLUSH_INTERVAL_SECONDS = 1.0
+WATCHER_MOVE_DEBOUNCE_MAX_SECONDS = 30.0
 MUSIC_FULL_RECONCILE_TARGET = "__zenstream_music_full__"
 # The metadata scheduler uses the same identity contract as admission.  A
 # secondary/local identity is useful for display, but it must not make an
@@ -11926,6 +11927,7 @@ class _LibraryChangeHandler(FileSystemEventHandler):
             self.library_id,
             getattr(event, "src_path", None),
             getattr(event, "dest_path", None),
+            link_move=getattr(event, "event_type", None) == "moved",
         )
 
 
@@ -12425,14 +12427,16 @@ class LibraryRuntime:
                     (timestamp, library_id),
                 )
 
-    def request_reconcile(self, library_id: str, *paths: str | None) -> None:
+    def request_reconcile(
+        self, library_id: str, *paths: str | None, link_move: bool = False
+    ) -> None:
         """Persist and debounce watcher changes into top-level reconciles."""
         self._ensure_reconcile_state()
         library = self.store.get(library_id)
         if not library:
             return
         root = Path(library["directory"])
-        targets: set[str] = set()
+        targets: dict[str, str] = {}
         full_music_fallback = False
         for value in paths:
             if not value:
@@ -12455,7 +12459,8 @@ class LibraryRuntime:
                         # including deleted files whose paths no longer exist.
                         full_music_fallback = True
                         continue
-                targets.add(relative_path.parts[0])
+                target = relative_path.parts[0]
+                targets[_top_level_key(target)] = target
             else:
                 # An event on the library directory itself has no target root
                 # to scope. Queue a full traversal as the safe fallback.
@@ -12481,12 +12486,12 @@ class LibraryRuntime:
             return
         if not targets:
             return
-        deadline = time.time() + WATCHER_RECONCILE_DEBOUNCE_SECONDS
+        event_time = time.time()
         timestamp = now()
         has_queue = self._durable_reconcile_targets_available()
         if not has_queue:
             queued = self._reconcile_targets.setdefault(library_id, set())
-            for target in targets:
+            for target in targets.values():
                 queued.difference_update(
                     {
                         existing
@@ -12503,34 +12508,91 @@ class LibraryRuntime:
             return
         with self._reconcile_state_lock:
             cache = self._load_reconcile_target_cache(library_id)
-            pending = self._reconcile_pending.setdefault(library_id, set())
-            new_records: list[dict[str, object]] = []
-            for target in targets:
-                key = _top_level_key(target)
-                record = cache.get(key)
-                if record is None:
-                    record = {
-                        "top_level_root": target,
-                        "stored_root": target,
-                        "debounce_until": deadline,
-                        "event_count": 1,
-                        "revision": 1,
-                        "first_seen_at": timestamp,
-                        "last_seen_at": timestamp,
-                    }
-                    cache[key] = record
-                    new_records.append(dict(record))
-                    continue
-                record["top_level_root"] = target
-                record["debounce_until"] = deadline
-                record["event_count"] = int(record["event_count"]) + 1
-                record["revision"] = int(record["revision"]) + 1
-                record["last_seen_at"] = timestamp
-                pending.add(key)
-            if new_records:
-                self._persist_new_reconcile_targets(library_id, new_records)
+            if link_move and len(targets) > 1:
+                self._queue_reconcile_roots(
+                    library_id, targets, event_time, timestamp, is_link=True
+                )
+            else:
+                # A call that isn't an explicit move must not link existing
+                # groups just because it includes both as separate targets.
+                partitions: dict[object, dict[str, str]] = {}
+                for key, target in targets.items():
+                    group = cache.get(key, {}).get("move_group")
+                    partitions.setdefault(group, {})[key] = target
+                for partition in partitions.values():
+                    self._queue_reconcile_roots(
+                        library_id, partition, event_time, timestamp, is_link=False
+                    )
         with self.condition:
             self.condition.notify_all()
+
+    def _queue_reconcile_roots(
+        self,
+        library_id: str,
+        targets: dict[str, str],
+        event_time: float,
+        timestamp: str,
+        *,
+        is_link: bool,
+    ) -> None:
+        cache = self._load_reconcile_target_cache(library_id)
+        deadline = event_time + WATCHER_RECONCILE_DEBOUNCE_SECONDS
+        pending = self._reconcile_pending.setdefault(library_id, set())
+        groups = {
+            group for key in targets if (group := cache.get(key, {}).get("move_group"))
+        }
+        members = set(targets)
+        group = None
+        group_started = None
+        if is_link or groups:
+            # A->B followed by B->C is one move cohort. Resetting B's timer
+            # without A would turn the scan into separate add/delete jobs.
+            members.update(
+                key for key, record in cache.items() if record["move_group"] in groups
+            )
+            group = min(groups) if groups else new_id()
+            group_started = min(
+                (
+                    float(cache[key]["move_started_at"])
+                    for key in members
+                    if key in cache and cache[key]["move_started_at"] is not None
+                ),
+                default=event_time,
+            )
+            deadline = min(deadline, group_started + WATCHER_MOVE_DEBOUNCE_MAX_SECONDS)
+        new_target = False
+        for key in members:
+            target = targets.get(key)
+            record = cache.get(key)
+            if record is None:
+                new_target = True
+                cache[key] = {
+                    "top_level_root": target,
+                    "stored_root": None,
+                    "debounce_until": deadline,
+                    "event_count": 1,
+                    "revision": 1,
+                    "first_seen_at": timestamp,
+                    "last_seen_at": timestamp,
+                    "move_group": group,
+                    "move_started_at": group_started,
+                }
+            else:
+                if target is not None:
+                    record["top_level_root"] = target
+                    record["event_count"] = int(record["event_count"]) + 1
+                    record["last_seen_at"] = timestamp
+                record["debounce_until"] = deadline
+                record["revision"] = int(record["revision"]) + 1
+                record["move_group"] = group
+                record["move_started_at"] = group_started
+            pending.add(key)
+        if new_target or is_link:
+            # Persist a link and all its members atomically, including
+            # members already queued before the explicit move arrived.
+            self._persist_reconcile_changes(
+                {library_id: {key: cache[key] for key in members}}
+            )
 
     def _ensure_reconcile_state(self) -> None:
         if not hasattr(self, "_reconcile_state_lock"):
@@ -12560,15 +12622,18 @@ class LibraryRuntime:
             if record is None:
                 record = {
                     "top_level_root": MUSIC_FULL_RECONCILE_TARGET,
-                    "stored_root": MUSIC_FULL_RECONCILE_TARGET,
+                    "stored_root": None,
                     "debounce_until": deadline,
                     "event_count": 1,
                     "revision": 1,
                     "first_seen_at": timestamp,
                     "last_seen_at": timestamp,
+                    "move_group": None,
+                    "move_started_at": None,
                 }
                 cache[key] = record
-                self._persist_new_reconcile_targets(library_id, [dict(record)])
+                self._reconcile_pending.setdefault(library_id, set()).add(key)
+                self._persist_reconcile_changes({library_id: {key: record}})
             else:
                 record["top_level_root"] = MUSIC_FULL_RECONCILE_TARGET
                 record["debounce_until"] = deadline
@@ -12599,11 +12664,20 @@ class LibraryRuntime:
         if library_id in self._reconcile_cache_loaded:
             return cache
         rows = self.store.db.execute(
-            "SELECT top_level_root,debounce_until,event_count,revision,first_seen_at,last_seen_at "
-            "FROM library_reconcile_targets WHERE library_id=?",
+            "SELECT top_level_root,debounce_until,event_count,revision,first_seen_at,last_seen_at,"
+            "move_group,move_started_at FROM library_reconcile_targets WHERE library_id=?",
             (library_id,),
         )
-        for root, deadline, event_count, revision, first_seen, last_seen in rows:
+        for (
+            root,
+            deadline,
+            event_count,
+            revision,
+            first_seen,
+            last_seen,
+            group,
+            started,
+        ) in rows:
             cache[_top_level_key(root)] = {
                 "top_level_root": root,
                 "stored_root": root,
@@ -12612,145 +12686,133 @@ class LibraryRuntime:
                 "revision": int(revision),
                 "first_seen_at": first_seen,
                 "last_seen_at": last_seen,
+                "move_group": group,
+                "move_started_at": started,
             }
         self._reconcile_cache_loaded.add(library_id)
         return cache
 
-    def _persist_new_reconcile_targets(
-        self, library_id: str, records: list[dict[str, object]]
+    def _persist_reconcile_changes(
+        self, changes: dict[str, dict[str, dict[str, object]]]
     ) -> None:
-        if not records:
-            return
+        """Persist selected pending roots while holding the reconcile state lock."""
+        missing_libraries: set[str] = set()
         with self.store.db.transaction() as cursor:
-            cursor.execute("SELECT 1 FROM libraries WHERE id=?", (library_id,))
-            if not cursor.fetchone():
-                self._reconcile_target_cache.pop(library_id, None)
-                self._reconcile_pending.pop(library_id, None)
-                return
-            for record in records:
-                cursor.execute(
-                    """
-                    INSERT INTO library_reconcile_targets
-                        (library_id,top_level_root,debounce_until,event_count,revision,first_seen_at,last_seen_at)
-                    VALUES(?,?,?,?,?,?,?)
-                    ON CONFLICT(library_id,top_level_root) DO UPDATE SET
-                        debounce_until=excluded.debounce_until,
-                        event_count=excluded.event_count,
-                        revision=excluded.revision,
-                        first_seen_at=excluded.first_seen_at,
-                        last_seen_at=excluded.last_seen_at
-                    """,
-                    (
-                        library_id,
+            for library_id, records in changes.items():
+                cursor.execute("SELECT 1 FROM libraries WHERE id=?", (library_id,))
+                if not cursor.fetchone():
+                    missing_libraries.add(library_id)
+                    continue
+                for record in records.values():
+                    values = (
                         record["top_level_root"],
                         record["debounce_until"],
                         record["event_count"],
                         record["revision"],
                         record["first_seen_at"],
                         record["last_seen_at"],
-                    ),
-                )
+                        record["move_group"],
+                        record["move_started_at"],
+                    )
+                    if record["stored_root"] is not None:
+                        cursor.execute(
+                            """
+                            UPDATE library_reconcile_targets
+                            SET top_level_root=?, debounce_until=?, event_count=?,
+                                revision=?, first_seen_at=?, last_seen_at=?,
+                                move_group=?, move_started_at=?
+                            WHERE library_id=? AND top_level_root=?
+                            """,
+                            (*values, library_id, record["stored_root"]),
+                        )
+                        if cursor.rowcount:
+                            continue
+                    cursor.execute(
+                        """
+                        INSERT INTO library_reconcile_targets
+                            (library_id,top_level_root,debounce_until,event_count,revision,
+                             first_seen_at,last_seen_at,move_group,move_started_at)
+                        VALUES(?,?,?,?,?,?,?,?,?)
+                        ON CONFLICT(library_id,top_level_root) DO UPDATE SET
+                            debounce_until=excluded.debounce_until,
+                            event_count=excluded.event_count,
+                            revision=excluded.revision,
+                            first_seen_at=excluded.first_seen_at,
+                            last_seen_at=excluded.last_seen_at,
+                            move_group=excluded.move_group,
+                            move_started_at=excluded.move_started_at
+                        """,
+                        (library_id, *values),
+                    )
+        for library_id, records in changes.items():
+            if library_id in missing_libraries:
+                self._reconcile_target_cache.pop(library_id, None)
+                self._reconcile_cache_loaded.discard(library_id)
+                self._reconcile_pending.pop(library_id, None)
+                continue
+            self._reconcile_pending[library_id].difference_update(records)
+            for record in records.values():
+                record["stored_root"] = record["top_level_root"]
 
-    def _flush_reconcile_updates(self, *, force: bool = False) -> None:
+    def _flush_reconcile_updates(self, *, force: bool = False) -> bool:
         if not self._durable_reconcile_targets_available():
-            return
-        self._ensure_reconcile_state()
+            return True
         current = time.monotonic()
         with self._reconcile_state_lock:
             if not force and (
                 current - self._reconcile_last_flush
                 < WATCHER_RECONCILE_FLUSH_INTERVAL_SECONDS
             ):
-                return
-            snapshots: list[tuple[str, str, dict[str, object]]] = []
+                return True
+            changes: dict[str, dict[str, dict[str, object]]] = {}
             for library_id, keys in self._reconcile_pending.items():
                 cache = self._reconcile_target_cache.get(library_id, {})
-                for key in keys:
-                    record = cache.get(key)
-                    if record is not None:
-                        snapshots.append((library_id, key, dict(record)))
-            if not snapshots:
-                self._reconcile_last_flush = current
-                return
-            for library_id, key, _record in snapshots:
-                self._reconcile_pending.setdefault(library_id, set()).discard(key)
-
-        try:
-            with self.store.db.transaction() as cursor:
-                existing_libraries: dict[str, bool] = {}
-                for library_id, _key, record in snapshots:
-                    if library_id not in existing_libraries:
-                        cursor.execute(
-                            "SELECT 1 FROM libraries WHERE id=?", (library_id,)
-                        )
-                        existing_libraries[library_id] = bool(cursor.fetchone())
-                    if not existing_libraries[library_id]:
-                        continue
-                    cursor.execute(
-                        """
-                        UPDATE library_reconcile_targets
-                        SET top_level_root=?, debounce_until=?, event_count=?,
-                            revision=?, first_seen_at=?, last_seen_at=?
-                        WHERE library_id=? AND top_level_root=?
-                        """,
-                        (
-                            record["top_level_root"],
-                            record["debounce_until"],
-                            record["event_count"],
-                            record["revision"],
-                            record["first_seen_at"],
-                            record["last_seen_at"],
-                            library_id,
-                            record["stored_root"],
-                        ),
-                    )
-                    if cursor.rowcount == 0:
-                        cursor.execute(
-                            """
-                            INSERT INTO library_reconcile_targets
-                                (library_id,top_level_root,debounce_until,event_count,revision,first_seen_at,last_seen_at)
-                            VALUES(?,?,?,?,?,?,?)
-                            """,
-                            (
-                                library_id,
-                                record["top_level_root"],
-                                record["debounce_until"],
-                                record["event_count"],
-                                record["revision"],
-                                record["first_seen_at"],
-                                record["last_seen_at"],
-                            ),
-                        )
-        except Exception:
-            with self._reconcile_state_lock:
-                for library_id, key, _record in snapshots:
-                    self._reconcile_pending.setdefault(library_id, set()).add(key)
-            logger.exception("durable watcher target flush failed")
-            return
-
-        with self._reconcile_state_lock:
-            for library_id, key, record in snapshots:
-                current_record = self._reconcile_target_cache.get(library_id, {}).get(
-                    key
-                )
-                if current_record is not None:
-                    current_record["stored_root"] = record["top_level_root"]
+                records = {key: cache[key] for key in keys if key in cache}
+                if records:
+                    changes[library_id] = records
+            try:
+                if changes:
+                    self._persist_reconcile_changes(changes)
+            except Exception:
+                logger.exception("durable watcher target flush failed")
+                return False
             self._reconcile_last_flush = current
+            return True
 
-    def _forget_reconcile_targets(
+    def _acknowledge_reconcile_targets(
         self, library_id: str, revisions: dict[str, int]
     ) -> None:
-        if not revisions:
-            return
-        self._ensure_reconcile_state()
+        """Acknowledge a move only when its entire claimed cohort is unchanged."""
         with self._reconcile_state_lock:
-            cache = self._reconcile_target_cache.get(library_id, {})
-            pending = self._reconcile_pending.get(library_id, set())
-            for target, revision in revisions.items():
-                key = _top_level_key(target)
-                record = cache.get(key)
-                if record is None or int(record["revision"]) != revision:
-                    continue
+            cache = self._load_reconcile_target_cache(library_id)
+            claimed = {
+                _top_level_key(root): revision for root, revision in revisions.items()
+            }
+            blocked_groups = {
+                group
+                for key, record in cache.items()
+                if (group := record["move_group"]) is not None
+                and claimed.get(key) != int(record["revision"])
+            }
+            acknowledged = set()
+            with self.store.db.transaction() as cursor:
+                for target, revision in revisions.items():
+                    key = _top_level_key(target)
+                    record = cache.get(key)
+                    if record is not None and (
+                        int(record["revision"]) != revision
+                        or record["move_group"] in blocked_groups
+                    ):
+                        continue
+                    cursor.execute(
+                        "DELETE FROM library_reconcile_targets "
+                        "WHERE library_id=? AND top_level_root=? AND revision=?",
+                        (library_id, target, revision),
+                    )
+                    if cursor.rowcount:
+                        acknowledged.add(key)
+            pending = self._reconcile_pending.setdefault(library_id, set())
+            for key in acknowledged:
                 cache.pop(key, None)
                 pending.discard(key)
 
@@ -13169,20 +13231,26 @@ class LibraryRuntime:
                 target_revisions: dict[str, int] = {}
                 library = self.store.get(library_id) or {}
                 if kind == "reconcile" and targets is None:
-                    # Watcher callbacks can continue while this worker is
-                    # being claimed.  Make the latest batched revision
-                    # visible before taking the due-target snapshot.
-                    self._flush_reconcile_updates(force=True)
-                    has_queue = self._durable_reconcile_targets_available()
-                    if has_queue:
-                        rows = self.store.db.execute(
-                            "SELECT top_level_root,revision FROM library_reconcile_targets WHERE library_id=? AND debounce_until<=? ORDER BY top_level_root",
-                            (library_id, time.time()),
+                    if self._durable_reconcile_targets_available():
+                        # Publish the latest grouped revisions and take the
+                        # due-target snapshot under the same watcher lock.
+                        with self._reconcile_state_lock:
+                            if not self._flush_reconcile_updates(force=True):
+                                self.store.update_job(
+                                    job_id,
+                                    state="completed",
+                                    finished_at=now(),
+                                    message="Watcher updates could not be flushed; scan deferred",
+                                )
+                                return
+                            rows = self.store.db.execute(
+                                "SELECT top_level_root,revision FROM library_reconcile_targets "
+                                "WHERE library_id=? AND debounce_until<=? ORDER BY top_level_root",
+                                (library_id, time.time()),
+                            )
+                        targets = set(
+                            {_top_level_key(row[0]): row[0] for row in rows}.values()
                         )
-                        targets_by_key: dict[str, str] = {}
-                        for row in rows:
-                            targets_by_key[_top_level_key(row[0])] = row[0]
-                        targets = set(targets_by_key.values())
                         target_revisions = {row[0]: int(row[1]) for row in rows}
                     else:
                         targets = self._reconcile_targets.pop(library_id, set())
@@ -13263,13 +13331,7 @@ class LibraryRuntime:
                 "terminating",
             }
             if revisions and can_acknowledge:
-                with self.store.db.transaction() as cursor:
-                    for target, revision in revisions.items():
-                        cursor.execute(
-                            "DELETE FROM library_reconcile_targets WHERE library_id=? AND top_level_root=? AND revision=?",
-                            (library_id, target, revision),
-                        )
-                self._forget_reconcile_targets(library_id, revisions)
+                self._acknowledge_reconcile_targets(library_id, revisions)
             with self._active_lock:
                 self._active_jobs.discard(job_id)
                 self._cancel_events.pop(job_id, None)

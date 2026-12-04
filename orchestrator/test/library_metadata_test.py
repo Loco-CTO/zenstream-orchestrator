@@ -23,6 +23,7 @@ from app.library import (
     _audio_inventory_fingerprint,
     _audio_tag_key,
     _inventory_query,
+    _LibraryChangeHandler,
     _MoveFile,
     _music_filename_parts,
     _music_local_document,
@@ -61,6 +62,7 @@ from app.providers import (
     _tvdb_images,
     choose_image,
 )
+from watchdog.events import DirMovedEvent, FileModifiedEvent
 
 
 class _JsonRequest:
@@ -5805,12 +5807,19 @@ class LibraryJobControlTest(unittest.TestCase):
             self.assertNotIn("library-1", self.runtime._reconcile_targets)
             self.assertNotIn("library-1", self.runtime._reconcile_due)
 
-    def test_durable_reconcile_with_no_due_targets_is_a_noop(self):
+    def _create_durable_targets(self):
         self.db.execute(
-            "CREATE TABLE library_reconcile_targets (library_id TEXT NOT NULL, top_level_root TEXT NOT NULL, debounce_until REAL NOT NULL, event_count INTEGER NOT NULL DEFAULT 1, revision INTEGER NOT NULL DEFAULT 1, first_seen_at TEXT NOT NULL, last_seen_at TEXT NOT NULL, PRIMARY KEY (library_id,top_level_root))"
+            "CREATE TABLE library_reconcile_targets (library_id TEXT NOT NULL, "
+            "top_level_root TEXT NOT NULL, debounce_until REAL NOT NULL, "
+            "event_count INTEGER NOT NULL DEFAULT 1, revision INTEGER NOT NULL DEFAULT 1, "
+            "first_seen_at TEXT NOT NULL, last_seen_at TEXT NOT NULL, "
+            "move_group TEXT, move_started_at FLOAT, PRIMARY KEY (library_id,top_level_root))"
         )
+
+    def test_durable_reconcile_with_no_due_targets_is_a_noop(self):
+        self._create_durable_targets()
         self.db.execute(
-            "INSERT INTO library_reconcile_targets VALUES(?,?,?,?,?,?,?)",
+            "INSERT INTO library_reconcile_targets(library_id,top_level_root,debounce_until,event_count,revision,first_seen_at,last_seen_at) VALUES(?,?,?,?,?,?,?)",
             ("library-1", "Show", time.time() + 60, 1, 1, "before", "before"),
         )
         job = self.runtime.enqueue("library-1", "reconcile")
@@ -5830,9 +5839,7 @@ class LibraryJobControlTest(unittest.TestCase):
         )
 
     def test_restart_reloads_durable_watcher_targets(self):
-        self.db.execute(
-            "CREATE TABLE library_reconcile_targets (library_id TEXT NOT NULL, top_level_root TEXT NOT NULL, debounce_until REAL NOT NULL, event_count INTEGER NOT NULL DEFAULT 1, revision INTEGER NOT NULL DEFAULT 1, first_seen_at TEXT NOT NULL, last_seen_at TEXT NOT NULL, PRIMARY KEY (library_id,top_level_root))"
-        )
+        self._create_durable_targets()
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             self.db.execute(
@@ -5863,11 +5870,9 @@ class LibraryJobControlTest(unittest.TestCase):
             )
 
     def test_durable_reconcile_keeps_newer_revision_after_scan(self):
+        self._create_durable_targets()
         self.db.execute(
-            "CREATE TABLE library_reconcile_targets (library_id TEXT NOT NULL, top_level_root TEXT NOT NULL, debounce_until REAL NOT NULL, event_count INTEGER NOT NULL DEFAULT 1, revision INTEGER NOT NULL DEFAULT 1, first_seen_at TEXT NOT NULL, last_seen_at TEXT NOT NULL, PRIMARY KEY (library_id,top_level_root))"
-        )
-        self.db.execute(
-            "INSERT INTO library_reconcile_targets VALUES(?,?,?,?,?,?,?)",
+            "INSERT INTO library_reconcile_targets(library_id,top_level_root,debounce_until,event_count,revision,first_seen_at,last_seen_at) VALUES(?,?,?,?,?,?,?)",
             ("library-1", "Show", time.time() - 1, 1, 1, "before", "before"),
         )
         job = self.runtime.enqueue("library-1", "reconcile")
@@ -5892,9 +5897,7 @@ class LibraryJobControlTest(unittest.TestCase):
         )
 
     def test_durable_targets_collapse_case_variants_and_keep_latest_spelling(self):
-        self.db.execute(
-            "CREATE TABLE library_reconcile_targets (library_id TEXT NOT NULL, top_level_root TEXT NOT NULL, debounce_until REAL NOT NULL, event_count INTEGER NOT NULL DEFAULT 1, revision INTEGER NOT NULL DEFAULT 1, first_seen_at TEXT NOT NULL, last_seen_at TEXT NOT NULL, PRIMARY KEY (library_id,top_level_root))"
-        )
+        self._create_durable_targets()
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             self.db.execute(
@@ -5919,9 +5922,7 @@ class LibraryJobControlTest(unittest.TestCase):
             )
 
     def test_durable_reconcile_batches_follow_up_events_until_flush(self):
-        self.db.execute(
-            "CREATE TABLE library_reconcile_targets (library_id TEXT NOT NULL, top_level_root TEXT NOT NULL, debounce_until REAL NOT NULL, event_count INTEGER NOT NULL DEFAULT 1, revision INTEGER NOT NULL DEFAULT 1, first_seen_at TEXT NOT NULL, last_seen_at TEXT NOT NULL, PRIMARY KEY (library_id,top_level_root))"
-        )
+        self._create_durable_targets()
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             self.db.execute(
@@ -5950,6 +5951,136 @@ class LibraryJobControlTest(unittest.TestCase):
                 ),
                 [(101, 101)],
             )
+
+    def _scan_due_targets(self):
+        job = self.runtime.enqueue("library-1", "reconcile")
+        self.runtime._cancel_events[job["id"]] = threading.Event()
+        with patch("app.library.LibraryScanner.scan") as scan:
+            self.runtime._execute_job(job["id"], "library-1", "reconcile")
+        return scan.call_args.kwargs["targets"] if scan.call_args else set()
+
+    def test_watcher_move_stays_together_after_either_root_changes_and_restart(self):
+        self._create_durable_targets()
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            self.db.execute("UPDATE libraries SET directory=?", (str(root),))
+            handler = _LibraryChangeHandler(self.runtime, "library-1")
+            for index, touched in enumerate(("From", "To")):
+                with self.subTest(touched=touched):
+                    base = 100 + index * 60
+                    with patch("app.library.time.time", return_value=base):
+                        handler.on_any_event(
+                            DirMovedEvent(str(root / "From"), str(root / "To"))
+                        )
+                        handler.on_any_event(
+                            FileModifiedEvent(str(root / "Independent" / "Movie.mp4"))
+                        )
+                    with patch("app.library.time.time", return_value=base + 4):
+                        handler.on_any_event(
+                            FileModifiedEvent(str(root / touched / "Movie.mp4"))
+                        )
+                        self.runtime._flush_reconcile_updates(force=True)
+                    self.runtime._reconcile_target_cache.clear()
+                    self.runtime._reconcile_cache_loaded.clear()
+                    self.runtime._reconcile_pending.clear()
+                    with patch("app.library.time.time", return_value=base + 6):
+                        self.assertEqual(self._scan_due_targets(), {"Independent"})
+                    self.assertEqual(
+                        self.db.execute(
+                            "SELECT top_level_root,debounce_until FROM library_reconcile_targets "
+                            "ORDER BY top_level_root"
+                        ),
+                        [("From", base + 9), ("To", base + 9)],
+                    )
+                    with patch("app.library.time.time", return_value=base + 10):
+                        self.assertEqual(self._scan_due_targets(), {"From", "To"})
+                    self.assertEqual(
+                        self.db.execute(
+                            "SELECT top_level_root FROM library_reconcile_targets"
+                        ),
+                        [],
+                    )
+
+    def test_watcher_chained_move_preserves_entire_cohort_through_new_revision(self):
+        self._create_durable_targets()
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            self.db.execute("UPDATE libraries SET directory=?", (str(root),))
+            handler = _LibraryChangeHandler(self.runtime, "library-1")
+            with patch("app.library.time.time", return_value=100):
+                handler.on_any_event(
+                    DirMovedEvent(str(root / "Old"), str(root / "Middle"))
+                )
+            with patch("app.library.time.time", return_value=104):
+                handler.on_any_event(
+                    DirMovedEvent(str(root / "Middle"), str(root / "New"))
+                )
+            job = self.runtime.enqueue("library-1", "reconcile")
+            self.runtime._cancel_events[job["id"]] = threading.Event()
+
+            def event_during_scan(*_args, **_kwargs):
+                handler.on_any_event(FileModifiedEvent(str(root / "New" / "Movie.mp4")))
+
+            with (
+                patch("app.library.time.time", return_value=110),
+                patch(
+                    "app.library.LibraryScanner.scan", side_effect=event_during_scan
+                ) as scan,
+            ):
+                self.runtime._execute_job(job["id"], "library-1", "reconcile")
+                self.assertEqual(
+                    scan.call_args.kwargs["targets"], {"Old", "Middle", "New"}
+                )
+                self.assertEqual(self._scan_due_targets(), set())
+            with patch("app.library.time.time", return_value=116):
+                self.assertEqual(self._scan_due_targets(), {"Old", "Middle", "New"})
+            self.assertEqual(
+                self.db.execute("SELECT top_level_root FROM library_reconcile_targets"),
+                [],
+            )
+
+    def test_watcher_move_links_already_queued_roots_durably(self):
+        self._create_durable_targets()
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            self.db.execute("UPDATE libraries SET directory=?", (str(root),))
+            handler = _LibraryChangeHandler(self.runtime, "library-1")
+            with patch("app.library.time.time", return_value=100):
+                handler.on_any_event(
+                    FileModifiedEvent(str(root / "From" / "Movie.mp4"))
+                )
+                handler.on_any_event(FileModifiedEvent(str(root / "To" / "Movie.mp4")))
+            with patch("app.library.time.time", return_value=104):
+                handler.on_any_event(
+                    DirMovedEvent(str(root / "From"), str(root / "To"))
+                )
+            self.runtime._reconcile_target_cache.clear()
+            self.runtime._reconcile_cache_loaded.clear()
+            self.runtime._reconcile_pending.clear()
+            with patch("app.library.time.time", return_value=108):
+                handler.on_any_event(FileModifiedEvent(str(root / "To" / "Movie.mp4")))
+            with patch("app.library.time.time", return_value=110):
+                self.assertEqual(self._scan_due_targets(), set())
+            with patch("app.library.time.time", return_value=114):
+                self.assertEqual(self._scan_due_targets(), {"From", "To"})
+
+    def test_watcher_move_debounce_has_a_bound_during_repeated_events(self):
+        self._create_durable_targets()
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            self.db.execute("UPDATE libraries SET directory=?", (str(root),))
+            handler = _LibraryChangeHandler(self.runtime, "library-1")
+            with patch("app.library.time.time", return_value=100):
+                handler.on_any_event(
+                    DirMovedEvent(str(root / "From"), str(root / "To"))
+                )
+            for replay in (104, 108, 112, 116, 120, 124, 128, 132):
+                with patch("app.library.time.time", return_value=replay):
+                    handler.on_any_event(
+                        FileModifiedEvent(str(root / "To" / "Movie.mp4"))
+                    )
+            with patch("app.library.time.time", return_value=132):
+                self.assertEqual(self._scan_due_targets(), {"From", "To"})
 
     def test_root_locks_follow_platform_case_semantics(self):
         upper = self.runtime._root_lock("Show", "Show")

@@ -9,7 +9,9 @@ import time
 from datetime import datetime, timezone
 from functools import wraps
 from pathlib import Path
+from urllib.parse import quote, urlencode
 
+from app import deezer_artwork, utaite_artwork
 from app.config import Config
 from app.images import LocalArtworkCache
 from app.local_metadata import LOCAL_ARTWORK_NAMES, local_artwork_type
@@ -28,7 +30,12 @@ from app.metadata_services import (
     _sanitize_lastfm_payload,
     merge_music_projection_fallback,
 )
-from app.models.metadata import MetadataLanguageSettings, normalize_metadata_locale
+from app.models.artist_artwork import ArtistArtworkSettings
+from app.models.metadata import (
+    MetadataLanguageSettings,
+    iso_now,
+    normalize_metadata_locale,
+)
 from app.providers import IMAGE_TYPES, PRIMARY_PROVIDER_BY_ENTITY
 from app.search_scoring import (
     CATALOG_FILTER_YEAR_FIELDS,
@@ -1207,6 +1214,55 @@ class Catalog:
                 MetadataLanguageSettings().prefer_no_language_for_backdrop()
             ),
         )
+
+    def artist_artwork_references(
+        self, user_id: str, entity_id: str
+    ) -> list[tuple[str, int]]:
+        enabled = ArtistArtworkSettings(self.db).get()
+        if not any(enabled.values()):
+            return []
+        row = self.require_entity(user_id, entity_id)
+        if row[3] != "artist" or not self._has_table("metadata_cache"):
+            return []
+        mbids = {
+            entry["id"]
+            for entry in self._provider_ids(entity_id, "artist")
+            if entry["provider"] == "musicbrainz" and entry["type"] == "artist"
+        }
+        if len(mbids) != 1:
+            return []
+        mbid = next(iter(mbids))
+        current_time = iso_now()
+        cache_scope = (
+            " FROM metadata_cache WHERE provider='musicbrainz' AND entity_type='artist' "
+            "AND locale='' AND expires_at>?"
+        )
+        references = []
+        for provider in (utaite_artwork, deezer_artwork):
+            if not enabled[provider.NAME]:
+                continue
+            field = f"$.{provider.RELATION_ID_FIELD}"
+            relation = (
+                "CASE WHEN json_valid(payload) "
+                f"THEN CASE WHEN json_type(payload,'{field}')='integer' "
+                f"THEN json_extract(payload,'{field}') END END"
+            )
+            found = self.db.execute(
+                "SELECT " + relation + cache_scope + " AND provider_id=?",
+                (current_time, mbid),
+            )
+            artist_id = found[0][0] if found else None
+            if not provider.valid_id(artist_id):
+                continue
+            reused = self.db.execute(
+                "SELECT 1"
+                + cache_scope
+                + f" AND provider_id<>? AND {relation}=? LIMIT 1",
+                (current_time, mbid, artist_id),
+            )
+            if not reused:
+                references.append((provider.NAME, artist_id))
+        return references
 
     @_catalog_read
     def item(self, user_id: str, entity_id: str, language: str) -> dict:
@@ -4043,6 +4099,33 @@ class Catalog:
             children=[row[0] for row in album_rows],
             language=language,
         )
+        # Keep optional art in artist detail, outside the shared offline serializer.
+        metadata = artist["metadata"]
+        images = metadata.get("images") or {}
+        if not images.get("Primary") and (
+            sources := self.artist_artwork_references(user_id, artist_id)
+        ):
+            providers = {
+                utaite_artwork.NAME: utaite_artwork.lookup,
+                deezer_artwork.NAME: deezer_artwork.lookup,
+            }
+            query = {"language": language}
+            provider = sources[0][0]
+            for name, remote_id in sources:
+                if version := providers[name].cached_version(self.db, remote_id):
+                    query["v"] = version
+                    provider = name
+                    break
+            artist["metadata"] = {
+                **metadata,
+                "images": {
+                    **images,
+                    "Primary": {
+                        "url": f"/api/catalog/items/{quote(artist_id, safe='')}/images/Primary?{urlencode(query)}",
+                        "provider": provider,
+                    },
+                },
+            }
         albums = [
             self._music_album_value(
                 user_id,

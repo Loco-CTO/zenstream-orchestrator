@@ -651,6 +651,48 @@
         "title": "AdminUsersResponse",
         "type": "object"
       },
+      "ArtistArtworkSettings": {
+        "additionalProperties": true,
+        "properties": {
+          "deezer": {
+            "examples": [
+              false
+            ],
+            "title": "Deezer",
+            "type": "boolean"
+          },
+          "utaitedb": {
+            "examples": [
+              false
+            ],
+            "title": "Utaitedb",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "deezer",
+          "utaitedb"
+        ],
+        "title": "ArtistArtworkSettings",
+        "type": "object"
+      },
+      "ArtistArtworkSettingsPatch": {
+        "additionalProperties": false,
+        "description": "Only explicitly edited provider switches; omitted values stay unchanged.",
+        "minProperties": 1,
+        "properties": {
+          "deezer": {
+            "title": "Deezer",
+            "type": "boolean"
+          },
+          "utaitedb": {
+            "title": "Utaitedb",
+            "type": "boolean"
+          }
+        },
+        "title": "ArtistArtworkSettingsPatch",
+        "type": "object"
+      },
       "ArtworkVariantStatus": {
         "additionalProperties": true,
         "properties": {
@@ -21251,6 +21293,168 @@
         ]
       }
     },
+    "/api/admin/metadata/artist-artwork": {
+      "get": {
+        "description": "Get artist artwork settings. This administrator operation manages provider, locale, refresh, or calendar integration state. Method: `GET`; path: `/api/admin/metadata/artist-artwork`.",
+        "operationId": "get_api_admin_metadata_artist_artwork",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ArtistArtworkSettings"
+                }
+              }
+            },
+            "description": "The operation completed successfully."
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is malformed or contains an unsupported value."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Authentication is required or the supplied credential has expired."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The authenticated principal is not allowed to perform this operation."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The requested resource is not available to this principal."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The resource is in conflict or the supplied revision is stale."
+          }
+        },
+        "security": [
+          {
+            "AdminSessionCookie": []
+          }
+        ],
+        "summary": "Get artist artwork settings",
+        "tags": [
+          "Admin · Metadata & Integrations"
+        ]
+      },
+      "patch": {
+        "description": "Update artist artwork settings. This administrator operation manages provider, locale, refresh, or calendar integration state. Method: `PATCH`; path: `/api/admin/metadata/artist-artwork`.",
+        "operationId": "patch_api_admin_metadata_artist_artwork",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ArtistArtworkSettingsPatch"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ArtistArtworkSettings"
+                }
+              }
+            },
+            "description": "The operation completed successfully."
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is malformed or contains an unsupported value."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Authentication is required or the supplied credential has expired."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The authenticated principal is not allowed to perform this operation."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The requested resource is not available to this principal."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The resource is in conflict or the supplied revision is stale."
+          }
+        },
+        "security": [
+          {
+            "AdminSessionCookie": []
+          }
+        ],
+        "summary": "Update artist artwork settings",
+        "tags": [
+          "Admin · Metadata & Integrations"
+        ]
+      }
+    },
     "/api/admin/metadata/languages": {
       "get": {
         "description": "Get metadata language settings. This administrator operation manages provider, locale, refresh, or calendar integration state. Method: `GET`; path: `/api/admin/metadata/languages`.",
@@ -26802,6 +27006,18 @@
         "responses": {
           "200": {
             "content": {
+              "image/jpeg": {
+                "schema": {
+                  "format": "binary",
+                  "type": "string"
+                }
+              },
+              "image/png": {
+                "schema": {
+                  "format": "binary",
+                  "type": "string"
+                }
+              },
               "image/webp": {
                 "schema": {
                   "format": "binary",
@@ -26809,7 +27025,7 @@
                 }
               }
             },
-            "description": "Private image content.",
+            "description": "Private image content. Optional artist artwork may return unmodified original bytes.",
             "headers": {
               "Cache-Control": {
                 "description": "Private cache policy for the selected image.",

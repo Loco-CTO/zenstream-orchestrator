@@ -2945,7 +2945,9 @@ class LibraryScanner:
             entity_type = old[0][1]
             if evidence and not evidence.files_still_apply(root.resolve()):
                 continue
-            moved_nfo = self._local_nfo_document(new_id) if entity_type == "movie" else None
+            moved_nfo = (
+                self._local_nfo_document(new_id) if entity_type == "movie" else None
+            )
             nfo_changed = False
             if moved_nfo is not None:
                 # Keep the newest local fields, but do not import provider

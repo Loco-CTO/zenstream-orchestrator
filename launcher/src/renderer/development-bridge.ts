@@ -91,12 +91,13 @@ export function createDevelopmentBridge(): LauncherBridge {
     cursorExpired: false,
   };
   return {
-    initialize: async () => ({
-      config: structuredClone(config),
-      state: { ...state },
-      credentials: null,
-      firstRunPending: false,
-    }),
+    initialize: () =>
+      Promise.resolve({
+        config: structuredClone(config),
+        state: { ...state },
+        credentials: null,
+        firstRunPending: false,
+      }),
     saveConfig: async (request) => ({
       config: {
         environment: { ...request.environment },
@@ -124,10 +125,11 @@ export function createDevelopmentBridge(): LauncherBridge {
     clearLogs: async () => undefined,
     exportLogs: async () => false,
     copyAndAcknowledgeCredentials: async () => undefined,
-    signInForSetup: async () => null,
-    chooseSetupLibraryFolder: async () => null,
-    addSetupLibrary: async ({ name, directory }) => ({ name, directory }),
-    completeFirstRun: async () => undefined,
+    signInForSetup: () => Promise.resolve(null),
+    chooseSetupLibraryFolder: () => Promise.resolve(null),
+    addSetupLibrary: ({ name, directory }) =>
+      Promise.resolve({ name, directory }),
+    completeFirstRun: () => Promise.resolve(),
     onOpenConfiguration: () => () => undefined,
     onState: (listener) => {
       stateListeners.add(listener);

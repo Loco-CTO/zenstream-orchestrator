@@ -144,7 +144,7 @@ function iconPath(): string {
     : path.resolve(__dirname, "../../../assets/icons/icon.png");
 }
 
-function send(channel: string, value: unknown): void {
+function send(channel: string, value?: unknown): void {
   if (mainWindow && !mainWindow.isDestroyed())
     mainWindow.webContents.send(channel, value);
 }
@@ -160,7 +160,7 @@ supervisor.on("state", (state: LauncherState) => {
 supervisor.on("credentials", (credentials: BootstrapCredentials) => {
   pendingCredentials = credentials;
   if (configStore.firstRunPending()) {
-    void configStore.rememberBootstrapCredentials(credentials).catch(() => {
+    configStore.rememberBootstrapCredentials(credentials).catch(() => {
       console.error("Could not preserve the initial administrator sign-in.");
     });
   }
@@ -202,6 +202,7 @@ function configureLoginStartup(enabled: boolean): void {
   });
 }
 
+/** Require an unfinished setup and a running loopback server for administrator operations. */
 function requireRunningFirstSetup(): string {
   if (!configStore.firstRunPending()) {
     throw new Error("Initial setup has already finished.");
@@ -364,10 +365,7 @@ function registerIpc(): void {
       const library = await firstRunAdmin.signIn(origin, signIn);
       if (generated) {
         clipboard.writeText(
-          "Username: " +
-            generated.username +
-            "\nPassword: " +
-            generated.password,
+          `Username: ${generated.username}\nPassword: ${generated.password}`,
         );
         await configStore.acknowledgeBootstrapCredentials();
         pendingCredentials = null;
@@ -378,7 +376,9 @@ function registerIpc(): void {
   );
   registerHandler("launcher:choose-setup-library-folder", async () => {
     requireRunningFirstSetup();
-    const result = await dialog.showOpenDialog(mainWindow!, {
+    const window = mainWindow;
+    if (!window) throw new Error("The setup window is unavailable.");
+    const result = await dialog.showOpenDialog(window, {
       properties: ["openDirectory"],
     });
     return result.canceled ? null : result.filePaths[0] || null;
@@ -400,7 +400,9 @@ function registerIpc(): void {
     }
     await configStore.completeFirstRun();
     rebuildTray();
-    void firstRunAdmin.signOut(origin).catch(() => undefined);
+    firstRunAdmin.signOut(origin).catch(() => {
+      console.warn("Could not revoke the initial setup session.");
+    });
   });
 }
 
@@ -535,7 +537,7 @@ if (!app.requestSingleInstanceLock()) {
     if (commandLine.includes(firstRunConfigOption)) {
       openFirstRunConfig = true;
       if (!mainWindow) return;
-      send("launcher:open-configuration", undefined);
+      send("launcher:open-configuration");
     }
     showWindow();
   });
@@ -546,7 +548,7 @@ if (!app.requestSingleInstanceLock()) {
     }
   });
   app.on("window-all-closed", () => undefined);
-  void app
+  app
     .whenReady()
     .then(async () => {
       if (!safeStorage.isEncryptionAvailable()) {

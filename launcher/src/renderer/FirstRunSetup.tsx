@@ -40,6 +40,7 @@ interface FirstRunSetupProps {
   run: (action: () => Promise<unknown>, success?: string) => Promise<void>;
 }
 
+/** Guide a new Windows profile through server settings, administrator access, and its first library. */
 export function FirstRunSetup({
   draft,
   state,
@@ -72,8 +73,9 @@ export function FirstRunSetup({
   );
   const step = ready ? (signedIn ? 2 : 1) : 0;
 
+  /** Authenticate with generated credentials or the user's existing administrator sign-in. */
   function signIn() {
-    void run(
+    run(
       async () => {
         const existing = await window.zenstreamLauncher.signInForSetup(
           credentials ? undefined : administrator,
@@ -327,7 +329,7 @@ export function FirstRunSetup({
             <form
               onSubmit={(event) => {
                 event.preventDefault();
-                void run(async () => {
+                run(async () => {
                   setLibrary(
                     await window.zenstreamLauncher.addSetupLibrary(
                       libraryDraft,
@@ -402,7 +404,7 @@ export function FirstRunSetup({
                       className="button secondary"
                       type="button"
                       onClick={() =>
-                        void run(async () => {
+                        run(async () => {
                           const directory =
                             await window.zenstreamLauncher.chooseSetupLibraryFolder();
                           if (directory)

@@ -288,7 +288,7 @@ export default function App() {
     const stopState = window.zenstreamLauncher.onState(setState);
     const stopCredentials =
       window.zenstreamLauncher.onCredentials(setCredentials);
-    void window.zenstreamLauncher
+    window.zenstreamLauncher
       .initialize()
       .then((initial) => {
         setConfig(initial.config);
@@ -320,6 +320,7 @@ export default function App() {
     }
   }
 
+  /** Persist the current draft and reconcile it with the saved values. */
   async function saveChanges(restart: boolean) {
     if (!draft) return;
     const secret: SecretChange =
@@ -339,8 +340,9 @@ export default function App() {
     setSecretValue("");
   }
 
-  async function save(restart: boolean) {
-    await run(
+  /** Save the draft from Configuration and show the result. */
+  function save(restart: boolean) {
+    return run(
       () => saveChanges(restart),
       restart
         ? "Configuration saved and restart requested."
@@ -405,24 +407,22 @@ export default function App() {
         notice={notice}
         onField={updateField}
         onBrowse={() =>
-          void run(async () => {
+          run(async () => {
             const directory =
               await window.zenstreamLauncher.chooseDirectory("METADATA_PATH");
             if (directory) updateField("METADATA_PATH", directory);
           })
         }
         onStart={() =>
-          void run(async () => {
+          run(async () => {
             await saveChanges(false);
             await window.zenstreamLauncher.start();
           })
         }
         run={run}
-        onOpenLogs={() =>
-          void run(() => window.zenstreamLauncher.openLogsFolder())
-        }
+        onOpenLogs={() => run(() => window.zenstreamLauncher.openLogsFolder())}
         onFinish={() =>
-          void run(async () => {
+          run(async () => {
             await window.zenstreamLauncher.completeFirstRun();
             setFirstRunPending(false);
             await window.zenstreamLauncher.openDashboard();
@@ -608,7 +608,7 @@ export default function App() {
             void run(() => window.zenstreamLauncher.openDataFolder())
           }
           onOpenLogs={() =>
-            void run(() => window.zenstreamLauncher.openLogsFolder())
+            run(() => window.zenstreamLauncher.openLogsFolder())
           }
           onReset={() => void resetDefaults()}
           onSave={(restart) => void save(restart)}

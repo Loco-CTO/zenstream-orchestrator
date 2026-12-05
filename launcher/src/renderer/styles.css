@@ -771,6 +771,8 @@ h1 {
   width: 36px;
   height: 36px;
   border-radius: 11px;
+  background-position: center;
+  background-size: cover;
 }
 .setup-layout {
   display: grid;

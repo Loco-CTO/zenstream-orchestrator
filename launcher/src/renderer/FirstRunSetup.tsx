@@ -8,7 +8,14 @@ import {
   IconPlayerPlay,
   IconServer,
 } from "@tabler/icons-react";
-import { useEffect, useRef, useState } from "react";
+import {
+  useEffect,
+  useRef,
+  useState,
+  type Dispatch,
+  type RefObject,
+  type SetStateAction,
+} from "react";
 import iconUrl from "../../../assets/icons/icon.png";
 import type {
   BootstrapCredentials,
@@ -97,7 +104,11 @@ export function FirstRunSetup({
   return (
     <main className="setup-shell">
       <header className="setup-header brand-block">
-        <img src={iconUrl} className="brand-icon" alt="" />
+        <span
+          className="brand-icon"
+          aria-hidden="true"
+          style={{ backgroundImage: `url("${iconUrl}")` }}
+        />
         <span>ZenStream Orchestrator</span>
       </header>
 
@@ -134,175 +145,25 @@ export function FirstRunSetup({
           )}
 
           {!ready ? (
-            <form
-              onSubmit={(event) => {
-                event.preventDefault();
-                onStart();
-              }}
-            >
-              <h2 id="setup-heading">Server settings</h2>
-              <p>
-                Choose a folder for Orchestrator’s database, artwork, and logs.
-              </p>
-              <fieldset disabled={busy || launching}>
-                <label htmlFor="setup-data-folder">Data folder</label>
-                <div className="input-with-action">
-                  <input
-                    id="setup-data-folder"
-                    value={draft.METADATA_PATH}
-                    onChange={(event) =>
-                      onField("METADATA_PATH", event.target.value)
-                    }
-                    required
-                  />
-                  <button
-                    className="button secondary"
-                    type="button"
-                    onClick={onBrowse}
-                  >
-                    <IconFolder size={17} /> Browse
-                  </button>
-                </div>
-
-                <details className="setup-network">
-                  <summary>Connection settings</summary>
-                  <p>
-                    Choose whether Orchestrator listens on this PC only or on
-                    your network as well.
-                  </p>
-                  <div className="setup-network-fields">
-                    <div>
-                      <label htmlFor="setup-host">Server access</label>
-                      <div className="input-with-action">
-                        <select
-                          id="setup-host"
-                          value={draft.ORCHESTRATOR_HOST}
-                          onChange={(event) =>
-                            onField("ORCHESTRATOR_HOST", event.target.value)
-                          }
-                        >
-                          <option value="127.0.0.1">This PC only</option>
-                          <option value="0.0.0.0">
-                            This PC and the network
-                          </option>
-                        </select>
-                      </div>
-                    </div>
-                    <div>
-                      <label htmlFor="setup-port">Port</label>
-                      <div className="input-with-action">
-                        <input
-                          id="setup-port"
-                          inputMode="numeric"
-                          value={draft.ORCHESTRATOR_PORT}
-                          onChange={(event) =>
-                            onField("ORCHESTRATOR_PORT", event.target.value)
-                          }
-                        />
-                      </div>
-                    </div>
-                  </div>
-                </details>
-              </fieldset>
-
-              {(launching || state.error) && (
-                <p className="setup-feedback" role="status">
-                  {state.error ?? "Starting Orchestrator…"}
-                </p>
-              )}
-              <div className="setup-actions">
-                <button
-                  className="button primary"
-                  type="submit"
-                  disabled={busy || launching}
-                >
-                  <IconPlayerPlay size={17} /> Save and start Orchestrator
-                </button>
-                {(launching || state.error) && (
-                  <button
-                    className="button secondary"
-                    type="button"
-                    disabled={busy}
-                    onClick={onOpenLogs}
-                  >
-                    Open logs folder
-                  </button>
-                )}
-              </div>
-            </form>
+            <ServerSettings
+              draft={draft}
+              busy={busy}
+              launching={launching}
+              serverError={state.error}
+              onField={onField}
+              onBrowse={onBrowse}
+              onStart={onStart}
+              onOpenLogs={onOpenLogs}
+            />
           ) : !signedIn ? (
-            <form
-              onSubmit={(event) => {
-                event.preventDefault();
-                signIn();
-              }}
-            >
-              <h2 id="setup-heading" ref={heading} tabIndex={-1}>
-                {credentials
-                  ? "Save your administrator sign-in"
-                  : "Sign in as administrator"}
-              </h2>
-              <p>
-                {credentials
-                  ? "Orchestrator generated these details. Copy them into your password manager so you can sign in to the dashboard later."
-                  : "Enter the administrator credentials for this data folder."}
-              </p>
-              <fieldset className="setup-signin" disabled={busy}>
-                <div>
-                  <label htmlFor="setup-username">Username</label>
-                  <div className="input-with-action">
-                    <input
-                      autoComplete="username"
-                      required
-                      readOnly={Boolean(credentials)}
-                      id="setup-username"
-                      value={credentials?.username ?? administrator.username}
-                      onChange={(event) =>
-                        setAdministrator({
-                          ...administrator,
-                          username: event.target.value,
-                        })
-                      }
-                    />
-                  </div>
-                </div>
-                <div>
-                  <label htmlFor="setup-password">Password</label>
-                  <div className="input-with-action">
-                    <input
-                      autoComplete="current-password"
-                      required
-                      readOnly={Boolean(credentials)}
-                      id="setup-password"
-                      type="password"
-                      value={credentials?.password ?? administrator.password}
-                      onChange={(event) =>
-                        setAdministrator({
-                          ...administrator,
-                          password: event.target.value,
-                        })
-                      }
-                    />
-                  </div>
-                </div>
-              </fieldset>
-              <div className="setup-actions">
-                <button
-                  className="button primary"
-                  type="submit"
-                  disabled={busy}
-                >
-                  {credentials ? (
-                    <IconClipboard size={17} />
-                  ) : (
-                    <IconKey size={17} />
-                  )}
-                  {credentials
-                    ? "Copy credentials and continue"
-                    : "Sign in and continue"}
-                </button>
-              </div>
-            </form>
+            <AdministratorSignIn
+              administrator={administrator}
+              credentials={credentials}
+              busy={busy}
+              heading={heading}
+              onSignIn={signIn}
+              setAdministrator={setAdministrator}
+            />
           ) : library ? (
             <div>
               <h2 id="setup-heading" ref={heading} tabIndex={-1}>
@@ -326,123 +187,348 @@ export function FirstRunSetup({
               </div>
             </div>
           ) : (
-            <form
-              onSubmit={(event) => {
-                event.preventDefault();
-                run(async () => {
-                  setLibrary(
-                    await window.zenstreamLauncher.addSetupLibrary(
-                      libraryDraft,
-                    ),
-                  );
-                }, "Library added. Orchestrator queued an initial scan.");
-              }}
-            >
-              <h2 id="setup-heading" ref={heading} tabIndex={-1}>
-                Add your first media library
-              </h2>
-              <p>
-                Choose a folder that already contains movies, TV shows or music.
-                Orchestrator will scan it and make the media available to your
-                ZenStream clients.
-              </p>
-              <fieldset className="setup-library-fields" disabled={busy}>
-                <div className="setup-library-pair">
-                  <div>
-                    <label htmlFor="setup-library-name">Library name</label>
-                    <div className="input-with-action">
-                      <input
-                        id="setup-library-name"
-                        placeholder="My movies"
-                        required
-                        value={libraryDraft.name}
-                        onChange={(event) =>
-                          setLibraryDraft({
-                            ...libraryDraft,
-                            name: event.target.value,
-                          })
-                        }
-                      />
-                    </div>
-                  </div>
-                  <div>
-                    <label htmlFor="setup-library-type">Media type</label>
-                    <div className="input-with-action">
-                      <select
-                        id="setup-library-type"
-                        value={libraryDraft.type}
-                        onChange={(event) =>
-                          setLibraryDraft({
-                            ...libraryDraft,
-                            type: event.target
-                              .value as SetupLibraryInput["type"],
-                          })
-                        }
-                      >
-                        <option value="movies">Movies</option>
-                        <option value="tv_series">TV shows</option>
-                        <option value="music">Music</option>
-                      </select>
-                    </div>
-                  </div>
-                </div>
-                <div>
-                  <label htmlFor="setup-library-directory">Media folder</label>
-                  <div className="input-with-action">
-                    <input
-                      id="setup-library-directory"
-                      required
-                      value={libraryDraft.directory}
-                      onChange={(event) =>
-                        setLibraryDraft({
-                          ...libraryDraft,
-                          directory: event.target.value,
-                        })
-                      }
-                    />
-                    <button
-                      className="button secondary"
-                      type="button"
-                      onClick={() =>
-                        run(async () => {
-                          const directory =
-                            await window.zenstreamLauncher.chooseSetupLibraryFolder();
-                          if (directory)
-                            setLibraryDraft((current) => ({
-                              ...current,
-                              directory,
-                            }));
-                        })
-                      }
-                    >
-                      <IconFolder size={17} /> Browse
-                    </button>
-                  </div>
-                </div>
-              </fieldset>
-              <div className="setup-actions">
-                <button
-                  className="button primary"
-                  type="submit"
-                  disabled={busy}
-                >
-                  <IconFolder size={17} /> Add library
-                </button>
-                {error && (
-                  <button
-                    className="button secondary"
-                    type="button"
-                    disabled={busy}
-                    onClick={() => setSignedIn(false)}
-                  >
-                    Sign in again
-                  </button>
-                )}
-              </div>
-            </form>
+            <LibrarySettings
+              busy={busy}
+              error={error}
+              heading={heading}
+              libraryDraft={libraryDraft}
+              run={run}
+              setLibrary={setLibrary}
+              setLibraryDraft={setLibraryDraft}
+              onSignInAgain={() => setSignedIn(false)}
+            />
           )}
         </section>
       </div>
     </main>
+  );
+}
+
+type ServerSettingsProps = Pick<
+  FirstRunSetupProps,
+  "draft" | "busy" | "onField" | "onBrowse" | "onStart" | "onOpenLogs"
+> & {
+  launching: boolean;
+  serverError: string | null;
+};
+
+/** Collect the data folder and server connection settings before startup. */
+function ServerSettings({
+  draft,
+  busy,
+  launching,
+  serverError,
+  onField,
+  onBrowse,
+  onStart,
+  onOpenLogs,
+}: ServerSettingsProps) {
+  return (
+    <form
+      onSubmit={(event) => {
+        event.preventDefault();
+        onStart();
+      }}
+    >
+      <h2 id="setup-heading">Server settings</h2>
+      <p>Choose a folder for Orchestrator’s database, artwork, and logs.</p>
+      <fieldset disabled={busy || launching}>
+        <label htmlFor="setup-data-folder">Data folder</label>
+        <div className="input-with-action">
+          <input
+            id="setup-data-folder"
+            value={draft.METADATA_PATH}
+            onChange={(event) => onField("METADATA_PATH", event.target.value)}
+            required
+          />
+          <button className="button secondary" type="button" onClick={onBrowse}>
+            <IconFolder size={17} /> Browse
+          </button>
+        </div>
+
+        <details className="setup-network">
+          <summary>Connection settings</summary>
+          <p>
+            Choose whether Orchestrator listens on this PC only or on your
+            network as well.
+          </p>
+          <div className="setup-network-fields">
+            <div>
+              <label htmlFor="setup-host">Server access</label>
+              <div className="input-with-action">
+                <select
+                  id="setup-host"
+                  value={draft.ORCHESTRATOR_HOST}
+                  onChange={(event) =>
+                    onField("ORCHESTRATOR_HOST", event.target.value)
+                  }
+                >
+                  <option value="127.0.0.1">This PC only</option>
+                  <option value="0.0.0.0">This PC and the network</option>
+                </select>
+              </div>
+            </div>
+            <div>
+              <label htmlFor="setup-port">Port</label>
+              <div className="input-with-action">
+                <input
+                  id="setup-port"
+                  inputMode="numeric"
+                  value={draft.ORCHESTRATOR_PORT}
+                  onChange={(event) =>
+                    onField("ORCHESTRATOR_PORT", event.target.value)
+                  }
+                />
+              </div>
+            </div>
+          </div>
+        </details>
+      </fieldset>
+
+      {(launching || serverError) && (
+        <p className="setup-feedback" role="status">
+          {serverError ?? "Starting Orchestrator…"}
+        </p>
+      )}
+      <div className="setup-actions">
+        <button
+          className="button primary"
+          type="submit"
+          disabled={busy || launching}
+        >
+          <IconPlayerPlay size={17} /> Save and start Orchestrator
+        </button>
+        {(launching || serverError) && (
+          <button
+            className="button secondary"
+            type="button"
+            disabled={busy}
+            onClick={onOpenLogs}
+          >
+            Open logs folder
+          </button>
+        )}
+      </div>
+    </form>
+  );
+}
+
+type AdministratorSignInProps = Pick<
+  FirstRunSetupProps,
+  "credentials" | "busy"
+> & {
+  administrator: BootstrapCredentials;
+  heading: RefObject<HTMLHeadingElement | null>;
+  onSignIn: () => void;
+  setAdministrator: (credentials: BootstrapCredentials) => void;
+};
+
+/** Prompt for an existing sign-in or show the credentials generated by Orchestrator. */
+function AdministratorSignIn({
+  administrator,
+  credentials,
+  busy,
+  heading,
+  onSignIn,
+  setAdministrator,
+}: AdministratorSignInProps) {
+  return (
+    <form
+      onSubmit={(event) => {
+        event.preventDefault();
+        onSignIn();
+      }}
+    >
+      <h2 id="setup-heading" ref={heading} tabIndex={-1}>
+        {credentials
+          ? "Save your administrator sign-in"
+          : "Sign in as administrator"}
+      </h2>
+      <p>
+        {credentials
+          ? "Orchestrator generated these details. Copy them into your password manager so you can sign in to the dashboard later."
+          : "Enter the administrator credentials for this data folder."}
+      </p>
+      <fieldset className="setup-signin" disabled={busy}>
+        <div>
+          <label htmlFor="setup-username">Username</label>
+          <div className="input-with-action">
+            <input
+              autoComplete="username"
+              required
+              readOnly={Boolean(credentials)}
+              id="setup-username"
+              value={credentials?.username ?? administrator.username}
+              onChange={(event) =>
+                setAdministrator({
+                  ...administrator,
+                  username: event.target.value,
+                })
+              }
+            />
+          </div>
+        </div>
+        <div>
+          <label htmlFor="setup-password">Password</label>
+          <div className="input-with-action">
+            <input
+              autoComplete="current-password"
+              required
+              readOnly={Boolean(credentials)}
+              id="setup-password"
+              type="password"
+              value={credentials?.password ?? administrator.password}
+              onChange={(event) =>
+                setAdministrator({
+                  ...administrator,
+                  password: event.target.value,
+                })
+              }
+            />
+          </div>
+        </div>
+      </fieldset>
+      <div className="setup-actions">
+        <button className="button primary" type="submit" disabled={busy}>
+          {credentials ? <IconClipboard size={17} /> : <IconKey size={17} />}
+          {credentials
+            ? "Copy credentials and continue"
+            : "Sign in and continue"}
+        </button>
+      </div>
+    </form>
+  );
+}
+
+type LibrarySettingsProps = Pick<
+  FirstRunSetupProps,
+  "busy" | "error" | "run"
+> & {
+  heading: RefObject<HTMLHeadingElement | null>;
+  libraryDraft: SetupLibraryInput;
+  setLibrary: (library: SetupLibrary) => void;
+  setLibraryDraft: Dispatch<SetStateAction<SetupLibraryInput>>;
+  onSignInAgain: () => void;
+};
+
+/** Collect the name, type, and media folder for the first library. */
+function LibrarySettings({
+  busy,
+  error,
+  heading,
+  libraryDraft,
+  run,
+  setLibrary,
+  setLibraryDraft,
+  onSignInAgain,
+}: LibrarySettingsProps) {
+  return (
+    <form
+      onSubmit={(event) => {
+        event.preventDefault();
+        run(async () => {
+          setLibrary(
+            await window.zenstreamLauncher.addSetupLibrary(libraryDraft),
+          );
+        }, "Library added. Orchestrator queued an initial scan.");
+      }}
+    >
+      <h2 id="setup-heading" ref={heading} tabIndex={-1}>
+        Add your first media library
+      </h2>
+      <p>
+        Choose a folder that already contains movies, TV shows or music.
+        Orchestrator will scan it and make the media available to your ZenStream
+        clients.
+      </p>
+      <fieldset className="setup-library-fields" disabled={busy}>
+        <div className="setup-library-pair">
+          <div>
+            <label htmlFor="setup-library-name">Library name</label>
+            <div className="input-with-action">
+              <input
+                id="setup-library-name"
+                placeholder="My movies"
+                required
+                value={libraryDraft.name}
+                onChange={(event) =>
+                  setLibraryDraft({
+                    ...libraryDraft,
+                    name: event.target.value,
+                  })
+                }
+              />
+            </div>
+          </div>
+          <div>
+            <label htmlFor="setup-library-type">Media type</label>
+            <div className="input-with-action">
+              <select
+                id="setup-library-type"
+                value={libraryDraft.type}
+                onChange={(event) =>
+                  setLibraryDraft({
+                    ...libraryDraft,
+                    type: event.target.value as SetupLibraryInput["type"],
+                  })
+                }
+              >
+                <option value="movies">Movies</option>
+                <option value="tv_series">TV shows</option>
+                <option value="music">Music</option>
+              </select>
+            </div>
+          </div>
+        </div>
+        <div>
+          <label htmlFor="setup-library-directory">Media folder</label>
+          <div className="input-with-action">
+            <input
+              id="setup-library-directory"
+              required
+              value={libraryDraft.directory}
+              onChange={(event) =>
+                setLibraryDraft({
+                  ...libraryDraft,
+                  directory: event.target.value,
+                })
+              }
+            />
+            <button
+              className="button secondary"
+              type="button"
+              onClick={() =>
+                run(async () => {
+                  const directory =
+                    await window.zenstreamLauncher.chooseSetupLibraryFolder();
+                  if (directory)
+                    setLibraryDraft((current) => ({
+                      ...current,
+                      directory,
+                    }));
+                })
+              }
+            >
+              <IconFolder size={17} /> Browse
+            </button>
+          </div>
+        </div>
+      </fieldset>
+      <div className="setup-actions">
+        <button className="button primary" type="submit" disabled={busy}>
+          <IconFolder size={17} /> Add library
+        </button>
+        {error && (
+          <button
+            className="button secondary"
+            type="button"
+            disabled={busy}
+            onClick={onSignInAgain}
+          >
+            Sign in again
+          </button>
+        )}
+      </div>
+    </form>
   );
 }

@@ -1,8 +1,14 @@
 import json
 import unittest
+from datetime import timedelta
+from unittest.mock import AsyncMock, patch
 
+from api.zenstream import application_routes, client_routes
 from app.database import DatabaseHandler
-from app.models.playback_viewer import PlaybackViewerStore
+from app.models.playback_viewer import PlaybackViewerStore, _iso, _now
+from fastapi import FastAPI
+from fastapi.testclient import TestClient
+from starlette.websockets import WebSocketDisconnect
 
 
 class PlaybackViewerStoreTest(unittest.TestCase):
@@ -14,8 +20,8 @@ class PlaybackViewerStoreTest(unittest.TestCase):
             "CREATE TABLE user_devices(id TEXT PRIMARY KEY,user_id TEXT,device_key TEXT,device_type TEXT,browser TEXT,operating_system TEXT,device_name TEXT,client_name TEXT,client_version TEXT,ip_address TEXT,first_seen_at TEXT,last_seen_at TEXT)",
             "CREATE TABLE library_entities(id TEXT PRIMARY KEY,entity_type TEXT,relative_path TEXT,season_number INTEGER,episode_number INTEGER)",
             "CREATE TABLE media_sources(id TEXT PRIMARY KEY,container TEXT,bitrate INTEGER,width INTEGER,height INTEGER,video_codec TEXT,audio_codec TEXT,probe_payload TEXT)",
-            "CREATE TABLE playback_sessions(id TEXT PRIMARY KEY,state TEXT,process_id INTEGER)",
-            "CREATE TABLE playback_viewer_sessions(id TEXT PRIMARY KEY,user_id TEXT,auth_session_id TEXT,device_id TEXT,entity_id TEXT,source_id TEXT,worker_session_id TEXT,mode TEXT,state TEXT,engine TEXT,position_seconds REAL,duration_seconds REAL,paused INTEGER,created_at TEXT,last_heartbeat_at TEXT,ended_at TEXT,requested_bitrate INTEGER,audio_stream_id TEXT,requested_mode TEXT)",
+            "CREATE TABLE playback_sessions(id TEXT PRIMARY KEY,state TEXT,process_id INTEGER,user_id TEXT,last_accessed_at TEXT)",
+            "CREATE TABLE playback_viewer_sessions(id TEXT PRIMARY KEY,user_id TEXT,auth_session_id TEXT,device_id TEXT,entity_id TEXT,source_id TEXT,worker_session_id TEXT,mode TEXT,state TEXT,engine TEXT,position_seconds REAL,duration_seconds REAL,paused INTEGER,created_at TEXT,last_heartbeat_at TEXT,ended_at TEXT,requested_bitrate INTEGER,audio_stream_id TEXT,requested_mode TEXT,tracking_mode TEXT)",
             "CREATE TABLE playback_viewer_commands(id TEXT PRIMARY KEY,viewer_session_id TEXT,action TEXT,state TEXT,issued_at TEXT,expires_at TEXT,delivered_at TEXT,acknowledged_at TEXT,error TEXT)",
         ):
             self.db.execute(statement)
@@ -107,6 +113,136 @@ class PlaybackViewerStoreTest(unittest.TestCase):
                 "SELECT state FROM playback_viewer_commands WHERE id=?", (stop["id"],)
             )[0][0],
             "acknowledged",
+        )
+
+    def _hls_viewer(self, device_id):
+        viewer_id = self.store.create_viewer(
+            "user-1",
+            "auth-1",
+            "entity-1",
+            "source-1",
+            "video-transcode",
+            {"device": {"deviceId": device_id}, "startPositionSeconds": 47},
+            "worker-1",
+        )
+        self.store.enable_hls_tracking(viewer_id)
+        return viewer_id
+
+    def test_segment_touches_only_one_viewer_without_overwriting_playhead(self):
+        first, second = (self._hls_viewer(key) for key in ("device-a", "device-b"))
+        before = _iso(_now() - timedelta(seconds=25))
+        self.db.execute(
+            "UPDATE playback_viewer_sessions SET last_heartbeat_at=?", (before,)
+        )
+        self.store.touch_stream("user-1", first, "wrong-worker")
+        self.store.touch_stream("wrong-user", first, "worker-1")
+        self.store.touch_stream("user-1", second, "worker-1")
+        rows = {
+            key: (last_activity, position, state)
+            for key, last_activity, position, state in self.db.read_execute(
+                "SELECT id,last_heartbeat_at,position_seconds,state FROM playback_viewer_sessions"
+            )
+        }
+        self.assertEqual(rows[first], (before, 47, "active"))
+        self.assertGreater(rows[second][0], before)
+        self.assertEqual(rows[second][1:], (47, "active"))
+
+    def test_control_preserves_paused_viewer_and_pushes_commands_without_segments(self):
+        viewer_id = self._hls_viewer("device-1")
+        before = _iso(_now() - timedelta(seconds=30))
+        self.db.execute(
+            "INSERT INTO playback_sessions(id,state,user_id,last_accessed_at) VALUES('worker-1','ready','user-1',?)",
+            (before,),
+        )
+        self.db.execute(
+            "UPDATE playback_viewer_sessions SET paused=1,last_heartbeat_at=?",
+            (before,),
+        )
+
+        app = FastAPI()
+        app.include_router(client_routes.router)
+        app.include_router(application_routes.router)
+
+        def update_state(user_id, session_id, requested_id, payload, *, hls_control):
+            return self.store.heartbeat(
+                user_id, session_id, requested_id, payload, hls_control=hls_control
+            )
+
+        with (
+            patch.object(
+                client_routes,
+                "websocket_identity",
+                return_value=({"id": "user-1"}, "wrong-auth"),
+            ),
+            patch.object(client_routes, "Account"),
+            patch.object(client_routes, "PlaybackViewerStore", return_value=self.store),
+            TestClient(app) as client,
+        ):
+            with (
+                self.assertRaises(WebSocketDisconnect) as denied,
+                client.websocket_connect(
+                    f"/api/ws/playback/viewers/{viewer_id}"
+                ) as socket,
+            ):
+                socket.receive_json()
+            self.assertEqual(denied.exception.code, 1008)
+
+        with (
+            patch.object(
+                client_routes,
+                "websocket_identity",
+                return_value=({"id": "user-1"}, "auth-1"),
+            ),
+            patch.object(client_routes, "Account"),
+            patch.object(client_routes, "PlaybackViewerStore", return_value=self.store),
+            patch.object(
+                client_routes, "_heartbeat_playback_viewer", side_effect=update_state
+            ),
+            patch.object(
+                application_routes, "_admin_request_async", new_callable=AsyncMock
+            ),
+            patch.object(
+                application_routes,
+                "_issue_admin_playback_command",
+                side_effect=self.store.issue_command,
+            ),
+            TestClient(app) as client,
+            client.websocket_connect(f"/api/ws/playback/viewers/{viewer_id}") as socket,
+        ):
+            self.assertEqual(socket.receive_json()["type"], "ready")
+            self.assertGreater(
+                self.db.read_execute("SELECT last_accessed_at FROM playback_sessions")[
+                    0
+                ][0],
+                before,
+            )
+            for action, position in (("resume", 47.5), ("pause", 51.25)):
+                response = client.post(
+                    f"/api/admin/sessions/{viewer_id}/command", json={"action": action}
+                )
+                self.assertEqual(response.status_code, 200)
+                command = socket.receive_json()["commands"][0]
+                self.assertEqual(command["action"], action)
+                socket.send_json(
+                    {
+                        "positionSeconds": position,
+                        "paused": action == "pause",
+                        "commandAcks": [{"id": command["id"], "success": True}],
+                    }
+                )
+            # A subsequent request is served on this same connection after its acknowledgment.
+            socket.send_json({})
+            response = client.post(
+                f"/api/admin/sessions/{viewer_id}/command", json={"action": "resume"}
+            )
+            self.assertEqual(
+                socket.receive_json()["commands"][0]["id"], response.json()["id"]
+            )
+        self.assertEqual(
+            self.db.read_execute(
+                "SELECT position_seconds,paused FROM playback_viewer_sessions"
+            ),
+            [(51.25, 1)],
         )
 
     def test_shared_worker_survives_until_last_viewer_ends(self):

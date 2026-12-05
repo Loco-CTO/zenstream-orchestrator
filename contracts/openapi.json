@@ -9228,6 +9228,20 @@
             "default": null,
             "description": "Explicitly opt in to one fixed initial H.264 HLS video quality. Do not combine with an audio streaming profile; omit to keep existing playback behavior.",
             "title": "Videostreamingprofile"
+          },
+          "viewerTracking": {
+            "anyOf": [
+              {
+                "const": "hls-v1",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Opt in to viewer-bound HLS delivery and WebSocket remote controls with lease-v1.",
+            "title": "Viewertracking"
           }
         },
         "title": "PlaybackCapabilityRequest",
@@ -9498,6 +9512,35 @@
               "viewer-0001"
             ],
             "title": "Viewerid"
+          },
+          "viewerSessionId": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "examples": [
+              "viewer-0001"
+            ],
+            "title": "Viewersessionid"
+          },
+          "viewerTracking": {
+            "anyOf": [
+              {
+                "const": "hls-v1",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Acknowledged only for viewer-bound video HLS with lease-v1.",
+            "title": "Viewertracking"
           }
         },
         "title": "PlaybackNegotiationResponse",
@@ -36048,6 +36091,19 @@
       ],
       "protocol": "websocket",
       "ticket": "Issue a socket ticket with /api/auth/socket-ticket and send it as query parameter ticket."
+    },
+    "/api/ws/playback/viewers/{viewer_id}": {
+      "clientMessages": [
+        "Player state: positionSeconds, durationSeconds, paused, optional commandAcks."
+      ],
+      "connection": "wss://server.example.invalid/api/ws/playback/viewers/viewer-0001?ticket=socket-ticket-example",
+      "description": "Available when video HLS negotiation acknowledges viewerTracking hls-v1.",
+      "protocol": "websocket",
+      "serverMessages": [
+        "ready",
+        "commands"
+      ],
+      "ticket": "Issue a socket ticket with /api/auth/socket-ticket for the same account session as negotiation."
     },
     "/api/ws/syncplay": {
       "connection": "wss://server.example.invalid/api/ws/syncplay?ticket=socket-ticket-example&participantId=browser-tab",

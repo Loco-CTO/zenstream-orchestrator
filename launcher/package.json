@@ -84,6 +84,7 @@
       "oneClick": false,
       "perMachine": false,
       "allowToChangeInstallationDirectory": true,
+      "include": "installer.nsh",
       "artifactName": "ZenStream-Orchestrator-Setup-${version}-${arch}.${ext}"
     },
     "portable": {

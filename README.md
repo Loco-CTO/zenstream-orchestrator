@@ -95,6 +95,8 @@ Use the Quick start setup to run the Orchestrator directly on the host. Native l
 
 The Windows x64 launcher starts the Orchestrator and administrator dashboard. Download the installer or portable executable from [GitHub Releases](https://github.com/Loco-CTO/zenstream-orchestrator/releases/latest).
 
+On a new Windows profile, complete setup in the launcher. Confirm the data folder and connection settings, start the server, save or enter the administrator sign-in, then connect your first media folder. The launcher queues a library scan and offers to open the dashboard when setup finishes. The installer's **Open first-run configuration** option opens this guide for new profiles and the Configuration tab for existing profiles.
+
 Use the launcher's Configuration tab to set the server host and port, public web URL, metadata path, and secret key. The dashboard opens at `http://127.0.0.1:9088/web/` by default. Use the Logs tab when the backend needs attention.
 
 Use **Configuration → Media tools and playback → NetEase lyrics** to change the lyrics fallback, then save and restart the backend.

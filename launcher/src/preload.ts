@@ -45,6 +45,15 @@ const bridge: LauncherBridge = {
   exportLogs: () => ipcRenderer.invoke("launcher:export-logs"),
   copyAndAcknowledgeCredentials: () =>
     ipcRenderer.invoke("launcher:copy-and-acknowledge-credentials"),
+  signInForSetup: (credentials) =>
+    ipcRenderer.invoke("launcher:sign-in-for-setup", credentials),
+  chooseSetupLibraryFolder: () =>
+    ipcRenderer.invoke("launcher:choose-setup-library-folder"),
+  addSetupLibrary: (input) =>
+    ipcRenderer.invoke("launcher:add-setup-library", input),
+  completeFirstRun: () => ipcRenderer.invoke("launcher:complete-first-run"),
+  onOpenConfiguration: (callback) =>
+    subscribe("launcher:open-configuration", callback),
   onState: (callback: (state: LauncherState) => void) =>
     subscribe("launcher:state", callback),
   onPersistedLog: (callback: (entry: PagedLogEntry) => void) =>
@@ -54,8 +63,9 @@ const bridge: LauncherBridge = {
     ipcRenderer.on("launcher:logs-reset", listener);
     return () => ipcRenderer.removeListener("launcher:logs-reset", listener);
   },
-  onCredentials: (callback: (credentials: BootstrapCredentials) => void) =>
-    subscribe("launcher:credentials", callback),
+  onCredentials: (
+    callback: (credentials: BootstrapCredentials | null) => void,
+  ) => subscribe("launcher:credentials", callback),
 };
 
 contextBridge.exposeInMainWorld("zenstreamLauncher", bridge);

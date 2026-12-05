@@ -99,11 +99,23 @@ export interface SaveConfigResult {
   state: LauncherState;
 }
 
+export interface SetupLibraryInput {
+  name: string;
+  type: "movies" | "tv_series" | "music";
+  directory: string;
+}
+
+export interface SetupLibrary {
+  name: string;
+  directory: string;
+}
+
 export interface LauncherBridge {
   initialize(): Promise<{
     config: EditableConfig;
     state: LauncherState;
     credentials: BootstrapCredentials | null;
+    firstRunPending: boolean;
   }>;
   saveConfig(request: SaveConfigRequest): Promise<SaveConfigResult>;
   resetDefaults(): Promise<EditableConfig>;
@@ -122,10 +134,17 @@ export interface LauncherBridge {
   clearLogs(): Promise<void>;
   exportLogs(): Promise<boolean>;
   copyAndAcknowledgeCredentials(): Promise<void>;
+  signInForSetup(
+    credentials?: BootstrapCredentials,
+  ): Promise<SetupLibrary | null>;
+  chooseSetupLibraryFolder(): Promise<string | null>;
+  addSetupLibrary(input: SetupLibraryInput): Promise<SetupLibrary>;
+  completeFirstRun(): Promise<void>;
+  onOpenConfiguration(callback: () => void): () => void;
   onState(callback: (state: LauncherState) => void): () => void;
   onPersistedLog(callback: (entry: PagedLogEntry) => void): () => void;
   onLogsReset(callback: () => void): () => void;
   onCredentials(
-    callback: (credentials: BootstrapCredentials) => void,
+    callback: (credentials: BootstrapCredentials | null) => void,
   ): () => void;
 }

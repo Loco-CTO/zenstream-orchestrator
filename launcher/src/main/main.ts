@@ -29,18 +29,23 @@ import type {
   LogEntry,
   ReadLogsRequest,
   SaveConfigRequest,
+  SetupLibraryInput,
 } from "../shared";
 import { ConfigStore } from "./config-store";
+import { FirstRunAdmin, getFirstRunOrigin } from "./first-run-admin";
 import { LauncherLogStore } from "./log-store";
 import { BackendSupervisor, type BackendCommand } from "./supervisor";
 
 const configStore = new ConfigStore();
+const firstRunAdmin = new FirstRunAdmin();
 let logStore: LauncherLogStore | null = null;
 let mainWindow: BrowserWindow | null = null;
 let tray: Tray | null = null;
 let pendingCredentials: BootstrapCredentials | null = null;
 let quitRequested = false;
 let exitReady = false;
+const firstRunConfigOption = "--first-run-config";
+let openFirstRunConfig = process.argv.includes(firstRunConfigOption);
 let packagedBackendCommand: BackendCommand | null = null;
 
 const supervisor = new BackendSupervisor({
@@ -139,7 +144,7 @@ function iconPath(): string {
     : path.resolve(__dirname, "../../../assets/icons/icon.png");
 }
 
-function send(channel: string, value: unknown): void {
+function send(channel: string, value?: unknown): void {
   if (mainWindow && !mainWindow.isDestroyed())
     mainWindow.webContents.send(channel, value);
 }
@@ -154,6 +159,11 @@ supervisor.on("state", (state: LauncherState) => {
 });
 supervisor.on("credentials", (credentials: BootstrapCredentials) => {
   pendingCredentials = credentials;
+  if (configStore.firstRunPending()) {
+    configStore.rememberBootstrapCredentials(credentials).catch(() => {
+      console.error("Could not preserve the initial administrator sign-in.");
+    });
+  }
   send("launcher:credentials", credentials);
   showWindow();
 });
@@ -192,11 +202,24 @@ function configureLoginStartup(enabled: boolean): void {
   });
 }
 
+/** Require an unfinished setup and a running loopback server for administrator operations. */
+function requireRunningFirstSetup(): string {
+  if (!configStore.firstRunPending()) {
+    throw new Error("Initial setup has already finished.");
+  }
+  const state = supervisor.snapshot();
+  if (state.status !== "running") {
+    throw new Error("Start Orchestrator before continuing setup.");
+  }
+  return getFirstRunOrigin(state.dashboardUrl);
+}
+
 function registerIpc(): void {
   registerHandler("launcher:initialize", () => ({
     config: configStore.view(),
     state: supervisor.snapshot(),
     credentials: pendingCredentials,
+    firstRunPending: configStore.firstRunPending(),
   }));
   registerHandler("launcher:reset-defaults", () => configStore.defaults());
   registerHandler(
@@ -209,6 +232,10 @@ function registerIpc(): void {
         logStore &&
         before.environment.METADATA_PATH !== config.environment.METADATA_PATH
       ) {
+        if (configStore.firstRunPending()) {
+          pendingCredentials = configStore.bootstrapCredentials();
+          send("launcher:credentials", pendingCredentials);
+        }
         await logStore.setDirectory(
           path.join(config.environment.METADATA_PATH, "logs"),
         );
@@ -236,6 +263,9 @@ function registerIpc(): void {
     mainWindow?.hide();
   });
   registerHandler("launcher:open-dashboard", async () => {
+    if (configStore.firstRunPending()) {
+      throw new Error("Complete first-run setup to open the dashboard.");
+    }
     if (supervisor.snapshot().status !== "running") {
       throw new Error(
         "The dashboard is available after Orchestrator is running.",
@@ -314,13 +344,65 @@ function registerIpc(): void {
     await logStore.exportTo(result.filePath);
     return true;
   });
-  registerHandler("launcher:copy-and-acknowledge-credentials", () => {
+  registerHandler("launcher:copy-and-acknowledge-credentials", async () => {
     if (!pendingCredentials)
       throw new Error("No bootstrap credentials are waiting to be copied.");
     clipboard.writeText(
       `Username: ${pendingCredentials.username}\nPassword: ${pendingCredentials.password}`,
     );
+    if (configStore.firstRunPending()) {
+      await configStore.acknowledgeBootstrapCredentials();
+    }
     pendingCredentials = null;
+  });
+  registerHandler(
+    "launcher:sign-in-for-setup",
+    async (_event, credentials?: BootstrapCredentials) => {
+      const origin = requireRunningFirstSetup();
+      const generated = pendingCredentials;
+      const signIn = generated ?? credentials;
+      if (!signIn) throw new Error("Enter your administrator sign-in.");
+      const library = await firstRunAdmin.signIn(origin, signIn);
+      if (generated) {
+        clipboard.writeText(
+          `Username: ${generated.username}\nPassword: ${generated.password}`,
+        );
+        await configStore.acknowledgeBootstrapCredentials();
+        pendingCredentials = null;
+        send("launcher:credentials", null);
+      }
+      return library;
+    },
+  );
+  registerHandler("launcher:choose-setup-library-folder", async () => {
+    requireRunningFirstSetup();
+    const window = mainWindow;
+    if (!window) throw new Error("The setup window is unavailable.");
+    const result = await dialog.showOpenDialog(window, {
+      properties: ["openDirectory"],
+    });
+    return result.canceled ? null : result.filePaths[0] || null;
+  });
+  registerHandler(
+    "launcher:add-setup-library",
+    (_event, input: SetupLibraryInput) =>
+      firstRunAdmin.addLibrary(requireRunningFirstSetup(), input),
+  );
+  registerHandler("launcher:complete-first-run", async () => {
+    const origin = requireRunningFirstSetup();
+    if (pendingCredentials) {
+      throw new Error(
+        "Save your administrator credentials before finishing setup.",
+      );
+    }
+    if (!(await firstRunAdmin.firstLibrary(origin))) {
+      throw new Error("Add your first media library before finishing setup.");
+    }
+    await configStore.completeFirstRun();
+    rebuildTray();
+    firstRunAdmin.signOut(origin).catch(() => {
+      console.warn("Could not revoke the initial setup session.");
+    });
   });
 }
 
@@ -359,7 +441,13 @@ function createWindow(): void {
     void mainWindow.loadFile(path.join(__dirname, "../../dist/index.html"));
   }
   mainWindow.once("ready-to-show", () => {
-    if (!process.argv.includes("--hidden")) mainWindow?.show();
+    if (
+      configStore.firstRunPending() ||
+      openFirstRunConfig ||
+      !process.argv.includes("--hidden")
+    ) {
+      mainWindow?.show();
+    }
   });
 }
 
@@ -377,6 +465,7 @@ function rebuildTray(state = supervisor.snapshot()): void {
     state.status,
   );
   const startup = configStore.view().startWithWindows;
+  const setupPending = configStore.firstRunPending();
   tray.setToolTip(`ZenStream Orchestrator — ${state.status}`);
   tray.setContextMenu(
     Menu.buildFromTemplate([
@@ -385,18 +474,18 @@ function rebuildTray(state = supervisor.snapshot()): void {
       { label: "Show Launcher", click: showWindow },
       {
         label: "Open Dashboard",
-        enabled: running,
+        enabled: running && !setupPending,
         click: () => void shell.openExternal(state.dashboardUrl),
       },
       { type: "separator" },
       {
         label: "Start",
-        enabled: !active,
+        enabled: !active && !setupPending,
         click: () => void supervisor.start(),
       },
       {
         label: "Restart",
-        enabled: active,
+        enabled: active && !setupPending,
         click: () => void supervisor.restart(),
       },
       { label: "Stop", enabled: active, click: () => void supervisor.stop() },
@@ -405,6 +494,7 @@ function rebuildTray(state = supervisor.snapshot()): void {
         label: "Start with Windows",
         type: "checkbox",
         checked: startup,
+        enabled: !setupPending,
         click: (item) => {
           const current = configStore.view();
           void configStore
@@ -433,6 +523,7 @@ async function requestQuit(): Promise<void> {
   mainWindow?.hide();
   await supervisor.stop();
   await logStore?.close();
+  await configStore.flush();
   exitReady = true;
   tray?.destroy();
   tray = null;
@@ -442,7 +533,14 @@ async function requestQuit(): Promise<void> {
 if (!app.requestSingleInstanceLock()) {
   app.quit();
 } else {
-  app.on("second-instance", showWindow);
+  app.on("second-instance", (_event, commandLine) => {
+    if (commandLine.includes(firstRunConfigOption)) {
+      openFirstRunConfig = true;
+      if (!mainWindow) return;
+      send("launcher:open-configuration");
+    }
+    showWindow();
+  });
   app.on("before-quit", (event) => {
     if (!exitReady) {
       event.preventDefault();
@@ -450,7 +548,7 @@ if (!app.requestSingleInstanceLock()) {
     }
   });
   app.on("window-all-closed", () => undefined);
-  void app
+  app
     .whenReady()
     .then(async () => {
       if (!safeStorage.isEncryptionAvailable()) {
@@ -459,6 +557,7 @@ if (!app.requestSingleInstanceLock()) {
         );
       }
       await configStore.load();
+      pendingCredentials = configStore.bootstrapCredentials();
       logStore = new LauncherLogStore(
         path.join(configStore.view().environment.METADATA_PATH, "logs"),
       );
@@ -472,7 +571,9 @@ if (!app.requestSingleInstanceLock()) {
       tray = new Tray(iconPath());
       tray.on("click", showWindow);
       rebuildTray();
-      await supervisor.start();
+      if (!openFirstRunConfig && !configStore.firstRunPending()) {
+        await supervisor.start();
+      }
     })
     .catch((error) => {
       dialog.showErrorBox("Launcher startup failed", String(error));

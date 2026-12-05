@@ -15,6 +15,7 @@ from app.catalog import (
 from app.database import DatabaseHandler
 from app.models.account import Account
 from app.models.metadata import IMAGE_LANGUAGE_SCHEMA
+from app.passwords import password_hasher
 from fastapi import HTTPException
 
 
@@ -2139,7 +2140,12 @@ class CatalogTest(unittest.TestCase):
         legacy_id = "legacy-id"
         self.db.execute(
             "INSERT INTO users VALUES(?,?,?,?,0)",
-            (legacy_id, "legacy", hashlib.sha256(b"legacy-pass").hexdigest(), "sha256"),
+            (
+                legacy_id,
+                "legacy",
+                password_hasher.hash(hashlib.sha256(b"legacy-pass").hexdigest()),
+                "argon2id-sha256",
+            ),
         )
         self.assertEqual(
             account.authenticate_password("legacy", "legacy-pass")["id"], legacy_id
@@ -2197,7 +2203,7 @@ class CatalogTest(unittest.TestCase):
             "argon2id",
         )
 
-    def test_change_password_accepts_legacy_sha256_current_password(self):
+    def test_change_password_accepts_wrapped_legacy_current_password(self):
         account = self.account()
         legacy_id = "legacy-change-password"
         self.db.execute(
@@ -2205,8 +2211,8 @@ class CatalogTest(unittest.TestCase):
             (
                 legacy_id,
                 "legacy-change-password",
-                hashlib.sha256(b"legacy-pass").hexdigest(),
-                "sha256",
+                password_hasher.hash(hashlib.sha256(b"legacy-pass").hexdigest()),
+                "argon2id-sha256",
             ),
         )
 

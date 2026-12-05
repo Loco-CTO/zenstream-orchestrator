@@ -3,10 +3,8 @@ import secrets
 from datetime import datetime, timedelta, timezone
 
 from app.config import Config
-from argon2 import PasswordHasher
-from argon2.exceptions import InvalidHashError, VerifyMismatchError
+from app.passwords import password_hasher, verify_password
 
-_hasher = PasswordHasher()
 ADMIN_SESSION_COOKIE = "__Host-zenstream-admin"
 
 
@@ -27,18 +25,7 @@ class Admin:
 
     @staticmethod
     def hash_password(password: str) -> str:
-        return _hasher.hash(password)
-
-    @staticmethod
-    def _password_valid(stored: str, scheme: str, password: str) -> bool:
-        if scheme == "argon2id":
-            try:
-                return _hasher.verify(stored, password)
-            except (VerifyMismatchError, InvalidHashError):
-                return False
-        return secrets.compare_digest(
-            stored, hashlib.sha256(password.encode("utf-8")).hexdigest()
-        )
+        return password_hasher.hash(password)
 
     @classmethod
     def bootstrap(cls) -> tuple[str, str] | None:
@@ -56,24 +43,39 @@ class Admin:
         return username, password
 
     def login(self, password: str) -> str | bool:
-        row = self._db.execute(
-            "SELECT password,COALESCE(password_scheme,'sha256') FROM admins WHERE username = ? AND disabled = 0",
+        rows = self._db.execute(
+            "SELECT password,password_scheme FROM admins WHERE username=? AND disabled=0",
             (self.username,),
         )
-        if not row or not self._password_valid(row[0][0], row[0][1], password):
+        if not rows:
             return False
+        stored, scheme = rows[0]
+        if not verify_password(stored, scheme, password):
+            return False
+
+        replacement = None
+        if scheme != "argon2id" or password_hasher.check_needs_rehash(stored):
+            replacement = self.hash_password(password)
         token = secrets.token_urlsafe(32)
         expires_at = _iso(datetime.now(timezone.utc) + timedelta(days=7))
         with self._db.transaction() as cursor:
-            if row[0][1] != "argon2id" or _hasher.check_needs_rehash(row[0][0]):
+            if replacement is not None:
                 cursor.execute(
-                    "UPDATE admins SET password=?,password_scheme='argon2id' WHERE username=?",
-                    (self.hash_password(password), self.username),
+                    "UPDATE admins SET password=?,password_scheme='argon2id' "
+                    "WHERE username=? AND disabled=0 AND password=? AND password_scheme=?",
+                    (replacement, self.username, stored, scheme),
                 )
+                if cursor.rowcount != 1:
+                    return False
+                stored, scheme = replacement, "argon2id"
             cursor.execute(
-                "INSERT INTO admin_sessions (username, token_hash, expires_at) VALUES (?, ?, ?)",
-                (self.username, _token_hash(token), expires_at),
+                "INSERT INTO admin_sessions (username, token_hash, expires_at) "
+                "SELECT username,?,? FROM admins "
+                "WHERE username=? AND disabled=0 AND password=? AND password_scheme=?",
+                (_token_hash(token), expires_at, self.username, stored, scheme),
             )
+            if cursor.rowcount != 1:
+                return False
         return token
 
     def authenticate(self, token: str) -> bool:

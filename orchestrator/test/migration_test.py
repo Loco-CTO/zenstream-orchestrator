@@ -1,10 +1,16 @@
+import hashlib
 import sqlite3
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 from alembic import command
 from alembic.config import Config
+from app.database import DatabaseHandler
+from app.models.account import Account
+from app.models.admin import Admin
+from app.passwords import password_hasher
 
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
 
@@ -20,6 +26,110 @@ class PersistenceMigrationTest(unittest.TestCase):
             "sqlalchemy.url", f"sqlite:///{database_path.as_posix()}"
         )
         return config
+
+    def test_legacy_password_migration_preserves_sign_in_and_sessions(self):
+        with tempfile.TemporaryDirectory() as directory:
+            database_path = Path(directory) / "orchestrator.db"
+            config = self._config(database_path)
+            previous_revision = "0071_watcher_move_groups"
+            command.upgrade(config, previous_revision)
+
+            legacy_password = "legacy-fixture-pässword"
+            # Digest stored by pre-migration releases for the fixture above.
+            legacy_digest = (
+                "e6befb6cc68588d1ec5c0139aec58286b05935e477c76285fb4a553d510b778a"
+            )
+            modern_hash = password_hasher.hash("modern-fixture-password")
+            db = DatabaseHandler("sqlite", {}, str(database_path))
+            try:
+                db.execute(
+                    "INSERT INTO admins(username,password,is_root) VALUES('old-admin',?,1)",
+                    (legacy_digest,),
+                )
+                old_admin_session = "synthetic-existing-admin-session"
+                db.execute(
+                    "INSERT INTO admin_sessions(username,token_hash,expires_at) "
+                    "VALUES('old-admin',?,'9999-01-01T00:00:00+00:00')",
+                    (hashlib.sha256(old_admin_session.encode()).hexdigest(),),
+                )
+                db.execute(
+                    "INSERT INTO users(id,username,password,password_scheme) "
+                    "VALUES('u1','old-user',?,'')",
+                    (legacy_digest,),
+                )
+                db.execute(
+                    "INSERT INTO users(id,username,password,password_scheme) "
+                    "VALUES('u2','modern-user',?,'argon2id')",
+                    (modern_hash,),
+                )
+                with (
+                    patch("app.models.admin.Config") as admin_config,
+                    patch("app.models.account.Config") as account_config,
+                ):
+                    admin_config.return_value.database = db
+                    account_config.return_value.database = db
+                    admin = Admin("old-admin")
+                    account = Account()
+                    old_user_session = account.create_session("u1")["token"]
+
+                    self.assertFalse(admin.login(legacy_password))
+                    self.assertIsNone(
+                        account.authenticate_password("old-user", legacy_password)
+                    )
+                    command.upgrade(config, "head")
+
+                    wrapped_admin = db.execute(
+                        "SELECT password,password_scheme,is_root FROM admins WHERE username='old-admin'"
+                    )[0]
+                    wrapped_user = db.execute(
+                        "SELECT password,password_scheme FROM users WHERE id='u1'"
+                    )[0]
+                    self.assertEqual(wrapped_admin[1:], ("argon2id-sha256", 1))
+                    self.assertEqual(wrapped_user[1], "argon2id-sha256")
+                    self.assertNotEqual(wrapped_admin[0], wrapped_user[0])
+                    self.assertTrue(
+                        password_hasher.verify(wrapped_admin[0], legacy_digest)
+                    )
+                    self.assertTrue(
+                        password_hasher.verify(wrapped_user[0], legacy_digest)
+                    )
+                    self.assertEqual(
+                        db.execute(
+                            "SELECT password,password_scheme FROM users WHERE id='u2'"
+                        )[0],
+                        (modern_hash, "argon2id"),
+                    )
+
+                    self.assertTrue(admin.authenticate(old_admin_session))
+                    self.assertFalse(admin.login("wrong-fixture-password"))
+                    self.assertIsNone(
+                        account.authenticate_password("old-user", legacy_digest)
+                    )
+                    self.assertEqual(
+                        account.authenticate_token(old_user_session)["id"], "u1"
+                    )
+                    with self.assertRaisesRegex(RuntimeError, "migrated passwords"):
+                        command.downgrade(config, previous_revision)
+
+                    admin_token = admin.login(legacy_password)
+                    self.assertTrue(admin.authenticate(admin_token))
+                    self.assertEqual(
+                        account.authenticate_password("old-user", legacy_password)[
+                            "id"
+                        ],
+                        "u1",
+                    )
+                    for query in (
+                        "SELECT password,password_scheme FROM admins WHERE username='old-admin'",
+                        "SELECT password,password_scheme FROM users WHERE id='u1'",
+                    ):
+                        stored, scheme = db.execute(query)[0]
+                        self.assertEqual(scheme, "argon2id")
+                        self.assertTrue(password_hasher.verify(stored, legacy_password))
+
+                    command.downgrade(config, previous_revision)
+            finally:
+                db.close()
 
     def test_clean_upgrade_builds_normalized_image_schema_and_hot_indexes(self):
         with tempfile.TemporaryDirectory() as directory:

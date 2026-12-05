@@ -1,5 +1,16 @@
 # Accounts and playback access
 
+## Password storage
+
+Client and administrator passwords use Argon2id. On upgrade, the database wraps
+each remaining legacy SHA-256 password digest in a salted Argon2id hash. The
+same password still works, and the next successful password sign-in replaces
+the wrapped hash with a direct Argon2id hash of the password. Existing sessions
+continue to work.
+
+Older Orchestrator versions cannot verify wrapped hashes. Before downgrading,
+have affected users and administrators sign in or reset their passwords.
+
 ## Client session contract
 
 Client authentication is implemented in `orchestrator/api/zenstream/client_routes.py` and `orchestrator/app/models/account.py`. Clients that opt into `refresh-v1` use short-lived access tokens with rotating refresh tokens, an idle lifetime, and an absolute session cap. Legacy sessions remain valid and upgrade on authenticated bootstrap; do not introduce a forced logout during migration. Device metadata is optional; a credentials-only login uses the account's legacy device record with an unknown device type.

@@ -488,6 +488,8 @@ h1 {
 }
 .input-with-action input,
 .input-with-action select,
+.setup-field input,
+.setup-field select,
 .secret-controls input,
 .secret-controls select,
 .log-filters select,
@@ -501,6 +503,8 @@ h1 {
 }
 .input-with-action input,
 .input-with-action select,
+.setup-field input,
+.setup-field select,
 .secret-controls input,
 .secret-controls select,
 .log-filters select {
@@ -508,6 +512,8 @@ h1 {
 }
 .input-with-action input:focus,
 .input-with-action select:focus,
+.setup-field input:focus,
+.setup-field select:focus,
 .secret-controls input:focus,
 .secret-controls select:focus,
 .log-filters select:focus,
@@ -860,6 +866,15 @@ h1 {
   margin-bottom: 7px;
   font-size: 13px;
   font-weight: 700;
+}
+.setup-card .setup-field {
+  display: grid;
+  gap: 7px;
+  margin: 0;
+}
+.setup-field input,
+.setup-field select {
+  font-weight: 400;
 }
 .setup-card fieldset {
   min-width: 0;

@@ -410,39 +410,11 @@ function LibrarySettings({
           libraryDraft={libraryDraft}
           setLibraryDraft={setLibraryDraft}
         />
-        <div>
-          <label htmlFor="setup-library-directory">Media folder</label>
-          <div className="input-with-action">
-            <input
-              id="setup-library-directory"
-              required
-              value={libraryDraft.directory}
-              onChange={(event) =>
-                setLibraryDraft({
-                  ...libraryDraft,
-                  directory: event.target.value,
-                })
-              }
-            />
-            <button
-              className="button secondary"
-              type="button"
-              onClick={() =>
-                run(async () => {
-                  const directory =
-                    await window.zenstreamLauncher.chooseSetupLibraryFolder();
-                  if (directory)
-                    setLibraryDraft((current) => ({
-                      ...current,
-                      directory,
-                    }));
-                })
-              }
-            >
-              <IconFolder size={17} /> Browse
-            </button>
-          </div>
-        </div>
+        <LibraryFolder
+          libraryDraft={libraryDraft}
+          run={run}
+          setLibraryDraft={setLibraryDraft}
+        />
       </fieldset>
       <div className="setup-actions">
         <button className="button primary" type="submit" disabled={busy}>
@@ -476,34 +448,24 @@ function ConnectionSettings({
         as well.
       </p>
       <div className="setup-network-fields">
-        <div>
-          <label htmlFor="setup-host">Server access</label>
-          <div className="input-with-action">
-            <select
-              id="setup-host"
-              value={draft.ORCHESTRATOR_HOST}
-              onChange={(event) =>
-                onField("ORCHESTRATOR_HOST", event.target.value)
-              }
-            >
-              <option value="127.0.0.1">This PC only</option>
-              <option value="0.0.0.0">This PC and the network</option>
-            </select>
-          </div>
-        </div>
-        <div>
-          <label htmlFor="setup-port">Port</label>
-          <div className="input-with-action">
-            <input
-              id="setup-port"
-              inputMode="numeric"
-              value={draft.ORCHESTRATOR_PORT}
-              onChange={(event) =>
-                onField("ORCHESTRATOR_PORT", event.target.value)
-              }
-            />
-          </div>
-        </div>
+        <SetupSelect
+          label="Server access"
+          id="setup-host"
+          value={draft.ORCHESTRATOR_HOST}
+          options={serverAccessOptions}
+          onChange={(host) => onField("ORCHESTRATOR_HOST", host)}
+        />
+        <label className="setup-field">
+          Port
+          <input
+            id="setup-port"
+            inputMode="numeric"
+            value={draft.ORCHESTRATOR_PORT}
+            onChange={(event) =>
+              onField("ORCHESTRATOR_PORT", event.target.value)
+            }
+          />
+        </label>
       </div>
     </details>
   );
@@ -516,42 +478,118 @@ function LibraryNameAndType({
 }: Pick<LibrarySettingsProps, "libraryDraft" | "setLibraryDraft">) {
   return (
     <div className="setup-library-pair">
-      <div>
-        <label htmlFor="setup-library-name">Library name</label>
-        <div className="input-with-action">
-          <input
-            id="setup-library-name"
-            placeholder="My movies"
-            required
-            value={libraryDraft.name}
-            onChange={(event) =>
-              setLibraryDraft({
-                ...libraryDraft,
-                name: event.target.value,
-              })
-            }
-          />
-        </div>
-      </div>
-      <div>
-        <label htmlFor="setup-library-type">Media type</label>
-        <div className="input-with-action">
-          <select
-            id="setup-library-type"
-            value={libraryDraft.type}
-            onChange={(event) =>
-              setLibraryDraft({
-                ...libraryDraft,
-                type: event.target.value as SetupLibraryInput["type"],
-              })
-            }
-          >
-            <option value="movies">Movies</option>
-            <option value="tv_series">TV shows</option>
-            <option value="music">Music</option>
-          </select>
-        </div>
+      <label className="setup-field">
+        Library name
+        <input
+          id="setup-library-name"
+          placeholder="My movies"
+          required
+          value={libraryDraft.name}
+          onChange={(event) =>
+            setLibraryDraft({ ...libraryDraft, name: event.target.value })
+          }
+        />
+      </label>
+      <SetupSelect
+        label="Media type"
+        id="setup-library-type"
+        value={libraryDraft.type}
+        options={mediaTypeOptions}
+        onChange={(type) => setLibraryDraft({ ...libraryDraft, type })}
+      />
+    </div>
+  );
+}
+
+/** Choose the existing folder containing the media for the first library. */
+function LibraryFolder({
+  libraryDraft,
+  run,
+  setLibraryDraft,
+}: Pick<LibrarySettingsProps, "libraryDraft" | "run" | "setLibraryDraft">) {
+  return (
+    <div>
+      <label htmlFor="setup-library-directory">Media folder</label>
+      <div className="input-with-action">
+        <input
+          id="setup-library-directory"
+          required
+          value={libraryDraft.directory}
+          onChange={(event) =>
+            setLibraryDraft({
+              ...libraryDraft,
+              directory: event.target.value,
+            })
+          }
+        />
+        <button
+          className="button secondary"
+          type="button"
+          onClick={() =>
+            run(async () => {
+              const directory =
+                await window.zenstreamLauncher.chooseSetupLibraryFolder();
+              if (directory)
+                setLibraryDraft((current) => ({
+                  ...current,
+                  directory,
+                }));
+            })
+          }
+        >
+          <IconFolder size={17} /> Browse
+        </button>
       </div>
     </div>
+  );
+}
+
+const serverAccessOptions = [
+  { value: "127.0.0.1", label: "This PC only" },
+  { value: "0.0.0.0", label: "This PC and the network" },
+];
+
+const mediaTypeOptions = [
+  { value: "movies", label: "Movies" },
+  { value: "tv_series", label: "TV shows" },
+  { value: "music", label: "Music" },
+] satisfies { value: SetupLibraryInput["type"]; label: string }[];
+
+interface SetupSelectProps<Value extends string> {
+  label: string;
+  id: string;
+  value: Value;
+  options: readonly { value: Value; label: string }[];
+  onChange: (value: Value) => void;
+}
+
+/** Render a labeled choice and accept only the supplied option values. */
+function SetupSelect<Value extends string>({
+  label,
+  id,
+  value,
+  options,
+  onChange,
+}: SetupSelectProps<Value>) {
+  return (
+    <label className="setup-field">
+      {label}
+      <select
+        id={id}
+        value={value}
+        onChange={(event) => {
+          const selected = options.find(
+            (option) => option.value === event.target.value,
+          );
+          if (selected) onChange(selected.value);
+        }}
+      >
+        {options.map((option) => (
+          <option key={option.value} value={option.value}>
+            {option.label}
+          </option>
+        ))}
+      </select>
+    </label>
   );
 }

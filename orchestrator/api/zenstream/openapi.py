@@ -3846,7 +3846,7 @@ def _response_for(path: str, method: str) -> dict[str, Any]:
         }
     if method == "GET" and path == "/api/admin/storage":
         result["202"] = _empty_response(
-            "Storage measurement is in progress.",
+            "Storage measurement is in progress. Request includePending to receive available results.",
             {
                 "Retry-After": {
                     "description": "Seconds before polling again.",

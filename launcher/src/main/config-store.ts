@@ -96,10 +96,12 @@ export class ConfigStore {
     };
   }
 
+  /** Keep the guide active until the new profile completes setup. */
   firstRunPending(): boolean {
     return this.loaded().firstRunPending;
   }
 
+  /** Recover the administrator credentials after an interrupted first run. */
   bootstrapCredentials(): BootstrapCredentials | null {
     const { encryptedBootstrap } = this.loaded();
     return encryptedBootstrap
@@ -109,6 +111,7 @@ export class ConfigStore {
       : null;
   }
 
+  /** Protect generated credentials with Windows secure storage until copied. */
   rememberBootstrapCredentials(
     credentials: BootstrapCredentials,
   ): Promise<void> {
@@ -118,6 +121,7 @@ export class ConfigStore {
     );
   }
 
+  /** Discard the saved copy after the user copies the administrator sign-in. */
   acknowledgeBootstrapCredentials(): Promise<void> {
     return this.update((current) => ({
       ...current,
@@ -125,6 +129,7 @@ export class ConfigStore {
     }));
   }
 
+  /** Persist setup completion and clear any remaining bootstrap credentials. */
   completeFirstRun(): Promise<void> {
     return this.update((current) => ({
       ...current,
@@ -133,6 +138,7 @@ export class ConfigStore {
     }));
   }
 
+  /** Wait for queued configuration writes before closing the launcher. */
   flush(): Promise<void> {
     return this.writes;
   }
@@ -182,11 +188,13 @@ export class ConfigStore {
     return this.view();
   }
 
+  /** Require a loaded profile before reading or updating its state. */
   private loaded(): StoredConfig {
     if (!this.stored) throw new Error("Launcher configuration has not loaded.");
     return this.stored;
   }
 
+  /** Serialize writes and publish each state only after it is saved. */
   private update(
     change: (current: StoredConfig) => StoredConfig,
   ): Promise<void> {
@@ -201,6 +209,7 @@ export class ConfigStore {
     return write;
   }
 
+  /** Write a complete profile atomically so an interruption leaves readable data. */
   private async persist(config: StoredConfig): Promise<void> {
     const directory = path.dirname(this.configPath);
     const temporary = `${this.configPath}.${process.pid}.tmp`;

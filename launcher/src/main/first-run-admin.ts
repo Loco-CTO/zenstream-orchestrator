@@ -8,6 +8,7 @@ interface Library {
   directory: string;
 }
 
+/** Use the local server origin for requests that carry administrator credentials. */
 export function getFirstRunOrigin(dashboardUrl: string): string {
   const url = new URL(dashboardUrl);
   if (
@@ -21,10 +22,17 @@ export function getFirstRunOrigin(dashboardUrl: string): string {
   return url.origin;
 }
 
+/** Manages a temporary administrator session for the Windows setup guide. */
 export class FirstRunAdmin {
-  private browser = () => session.fromPartition("launcher-first-run");
+  private readonly partition = "launcher-first-run";
 
-  private async request(origin: string, route: string, init: RequestInit = {}) {
+  /** Get the in-memory session after Electron is ready to make requests. */
+  private browser() {
+    return session.fromPartition(this.partition);
+  }
+
+  /** Send authenticated requests with a same-origin header and no redirects. */
+  private request(origin: string, route: string, init: RequestInit = {}) {
     return this.browser().fetch(origin + route, {
       ...init,
       headers: { Origin: origin, ...init.headers },
@@ -34,6 +42,7 @@ export class FirstRunAdmin {
     });
   }
 
+  /** Start a fresh administrator session and find any existing media library. */
   async signIn(origin: string, credentials: BootstrapCredentials) {
     if (
       typeof credentials?.username !== "string" ||
@@ -58,6 +67,7 @@ export class FirstRunAdmin {
     return this.firstLibrary(origin);
   }
 
+  /** Return the first physical library, if one has already been configured. */
   async firstLibrary(origin: string): Promise<Library | null> {
     const result = await this.request(origin, "/api/admin/libraries");
     if (!result.ok) throw new Error("Sign in as an administrator to continue.");
@@ -65,6 +75,7 @@ export class FirstRunAdmin {
     return libraries.find((library) => library.directory) ?? null;
   }
 
+  /** Create the first physical library, reusing an existing one on retry. */
   async addLibrary(origin: string, input: SetupLibraryInput): Promise<Library> {
     const existing = await this.firstLibrary(origin);
     if (existing) return existing;
@@ -99,6 +110,7 @@ export class FirstRunAdmin {
     return (await result.json()) as Library;
   }
 
+  /** Revoke the setup session and discard its local cookies. */
   async signOut(origin: string): Promise<void> {
     try {
       await this.request(origin, "/api/admin/logout", { method: "POST" });

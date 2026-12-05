@@ -230,14 +230,25 @@ class MetadataMissingInspectionTest(unittest.TestCase):
         return str(path)
 
     def test_credit_only_artist_search_keeps_local_identity_and_rejects_ambiguity(self):
-        self.db.execute("ALTER TABLE library_entities ADD COLUMN parent_id TEXT")
+        for column in (
+            "parent_id",
+            "relative_path",
+            "match_method",
+            "match_status",
+            "match_confidence",
+            "updated_at",
+        ):
+            self.db.execute(f"ALTER TABLE library_entities ADD COLUMN {column} TEXT")
         self.db.execute(
-            "INSERT INTO library_entities(id,library_id,entity_type) VALUES"
-            "('guest','library-1','artist'),('ambiguous','library-1','artist')"
+            "INSERT INTO library_entities(id,library_id,entity_type,relative_path) VALUES"
+            "('guest','library-1','artist','Guest Artist'),"
+            "('ambiguous','library-1','artist','Same Name'),"
+            "('local-twin','library-1','artist','Twin'),"
+            "('other-twin','library-1','artist','Twin')"
         )
         self.db.execute("CREATE TABLE music_artist_credits(track_id,artist_id)")
         self.db.execute(
-            "INSERT INTO music_artist_credits VALUES('track','guest'),('track','ambiguous')"
+            "INSERT INTO music_artist_credits VALUES('track','guest'),('track','ambiguous'),('track','local-twin')"
         )
         job = MetadataMissingJob(MagicMock(db=self.db))
         service = MagicMock()
@@ -252,13 +263,15 @@ class MetadataMissingInspectionTest(unittest.TestCase):
             [
                 ("guest", "library-1", "Music", "artist", "Guest Artist", None),
                 ("ambiguous", "library-1", "Music", "artist", "Same Name", None),
+                ("local-twin", "library-1", "Music", "artist", "Twin", None),
             ],
             service,
             "run-1",
             lambda: False,
         )
         self.assertEqual(remaining, [])
-        self.assertEqual([item["name"] for item in incomplete], ["Same Name"])
+        self.assertEqual([item["name"] for item in incomplete], ["Same Name", "Twin"])
+        self.assertEqual(service.client.return_value.search.call_count, 2)
         self.assertEqual(
             self.db.execute(
                 "SELECT entity_id,provider_id FROM entity_provider_ids WHERE provider='musicbrainz'"
@@ -266,8 +279,10 @@ class MetadataMissingInspectionTest(unittest.TestCase):
             [("guest", "mb-guest")],
         )
         self.assertEqual(
-            self.db.execute("SELECT provider_id,state FROM metadata_missing_state"),
-            [("ambiguous", "retry")],
+            self.db.execute(
+                "SELECT provider_id,state FROM metadata_missing_state ORDER BY provider_id"
+            ),
+            [("ambiguous", "retry"), ("local-twin", "retry")],
         )
 
     def test_finds_partial_fields_and_each_missing_artwork_type(self):

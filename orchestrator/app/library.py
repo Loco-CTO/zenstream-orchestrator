@@ -39,6 +39,7 @@ from app.local_metadata import (
 from app.logging_config import get_logger
 from app.metadata_domain import clean_music_title, music_filename_parts
 from app.progress import WholeJobProgress
+from app.track_move_witness import HASH_PREFIX, STALE_HASH, find_track_moves
 from app.worker_config import configured_worker_limit
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.exc import TimeoutError as SQLAlchemyTimeoutError
@@ -152,6 +153,7 @@ SEASON_RE = re.compile(r"(?i)^(?:season\s*|s)(\d+)$")
 ACTIVE_JOB_STATES = ("queued", "running", "terminating")
 WATCHER_RECONCILE_DEBOUNCE_SECONDS = 5.0
 WATCHER_RECONCILE_FLUSH_INTERVAL_SECONDS = 1.0
+WATCHER_MOVE_DEBOUNCE_MAX_SECONDS = 30.0
 MUSIC_FULL_RECONCILE_TARGET = "__zenstream_music_full__"
 # The metadata scheduler uses the same identity contract as admission.  A
 # secondary/local identity is useful for display, but it must not make an
@@ -289,6 +291,103 @@ def new_id() -> str:
 
 QUICK_FINGERPRINT_SAMPLE_SIZE = 1024 * 1024
 SIDECAR_STAT_TIMEOUT_SECONDS = 10.0
+
+
+@dataclass(frozen=True)
+class _MoveFile:
+    id: str
+    relative_path: str
+    role: str
+    language: str | None
+    flags: str | None
+    size: int
+    modified_ns: int
+    fingerprint: str | None
+    blur_hash: str | None
+
+    def match_key(self) -> tuple | None:
+        if self.fingerprint:
+            return self.role, self.fingerprint
+        # Text sidecars deliberately do not have a content fingerprint. Keep
+        # their IDs only when their name and stat metadata agree.
+        if self.role in {"subtitle", "lyrics"}:
+            return (
+                self.role,
+                _path_key(Path(self.relative_path).name),
+                self.language,
+                self.flags,
+                self.size,
+                self.modified_ns,
+            )
+        return None
+
+
+def _pair_moved_files(
+    old_files: list[_MoveFile],
+    new_files: list[_MoveFile],
+    *,
+    previous_path: str | None = None,
+    discovered_path: str | None = None,
+) -> list[tuple[_MoveFile, _MoveFile]]:
+    def group(files, key_fn):
+        groups = {}
+        for file in files:
+            if (key := key_fn(file)) is not None:
+                groups.setdefault(key, []).append(file)
+        return groups
+
+    def metadata_attachments(files, entity_path):
+        if not entity_path:
+            return {}
+        anchor = Path(_path_key(entity_path))
+
+        def attachment(file):
+            if file.role != "metadata":
+                return None
+            path = Path(_path_key(file.relative_path))
+            # A movie can be a directory; an episode or track is a file.
+            for parent in (anchor, anchor.parent):
+                if parent in path.parents:
+                    return path.relative_to(parent)
+            return None
+
+        return group(files, attachment)
+
+    # A sidecar on the same item-relative attachment path can be edited
+    # during a move. Preserve its row ID but apply the newly scanned hash.
+    old_metadata = metadata_attachments(old_files, previous_path)
+    new_metadata = metadata_attachments(new_files, discovered_path)
+    pairs = [
+        (old_group[0], new_metadata[key][0])
+        for key, old_group in old_metadata.items()
+        if len(old_group) == len(new_metadata.get(key, [])) == 1
+    ]
+    attached_old = {old_file.id for old_file, _ in pairs}
+    attached_new = {new_file.id for _, new_file in pairs}
+    old_groups = group(
+        [file for file in old_files if file.id not in attached_old], _MoveFile.match_key
+    )
+    new_groups = group(
+        [file for file in new_files if file.id not in attached_new], _MoveFile.match_key
+    )
+    for key, old_group in old_groups.items():
+        new_group = new_groups.get(key, [])
+        if len(old_group) == len(new_group) == 1:
+            pairs.append((old_group[0], new_group[0]))
+        elif new_group:
+            # Identical fingerprints can describe different source paths.
+            # Pair only unambiguous surviving filenames; other copies adopt
+            # the new rows rather than guessing which identity belongs where.
+            def filename(file):
+                return _path_key(Path(file.relative_path).name)
+
+            old_names = group(old_group, filename)
+            new_names = group(new_group, filename)
+            for name, old_named in old_names.items():
+                new_named = new_names.get(name, [])
+                if len(old_named) == len(new_named) == 1:
+                    pairs.append((old_named[0], new_named[0]))
+    return pairs
 
 
 def _quick_fingerprint(path: Path, size: int | None = None) -> tuple[str, int]:
@@ -1941,6 +2040,11 @@ class LibraryScanner:
         self._scan_complete = False
         try:
             self._check_termination(should_terminate)
+            movie_root_entries = None
+            if library["type"] == "movies" and targets is not None:
+                targets, movie_root_entries = self._movie_reconcile_targets(
+                    root, targets
+                )
             stage_context = {"root": str(root)}
             if targets is not None:
                 stage_context["targetCount"] = len(targets)
@@ -1957,7 +2061,12 @@ class LibraryScanner:
             )
             if library["type"] == "movies":
                 count = self._scan_movies(
-                    library_id, root, job_id, should_terminate, targets
+                    library_id,
+                    root,
+                    job_id,
+                    should_terminate,
+                    targets,
+                    root_entries=movie_root_entries,
                 )
             elif library["type"] == "tv_series":
                 count = self._scan_series(
@@ -1988,7 +2097,16 @@ class LibraryScanner:
                 )
                 self._check_termination(should_terminate)
             self._set_stage(job_id, "Reconciling moved entities")
-            self._reconcile_moved_entities(library_id, root, targets=targets)
+            series_move_snapshot = (
+                self._missing_series_for_move(library_id, root, targets)
+                if library["type"] == "tv_series"
+                else {}
+            )
+            self._reconcile_moved_entities(
+                library_id, root, targets=targets, should_stop=should_terminate
+            )
+            if series_move_snapshot:
+                self._reconcile_moved_series(series_move_snapshot)
             self._set_stage(job_id, "Pruning entities without playable media")
             concurrent_reconcile = targets is None and bool(
                 self.db.execute(
@@ -2277,6 +2395,12 @@ class LibraryScanner:
                 "JOIN library_entities track ON track.id=credit.track_id "
                 "WHERE credit.artist_id=entity.id AND track.library_id=entity.library_id "
                 "AND track.entity_type='track'))"
+            )
+        if self._has_table("user_follow_targets"):
+            query += (
+                " AND (entity_type<>'artist' OR NOT EXISTS ("
+                "SELECT 1 FROM user_follow_targets follow "
+                "WHERE follow.entity_id=entity.id AND follow.target_type='artist'))"
             )
         rows = self.db.execute(query, (library_id,))
         missing = []
@@ -2608,11 +2732,127 @@ class LibraryScanner:
             if empty or len(surviving) != 1:
                 model.refresh_roots([], affected_library_ids=dependent_ids)
 
+    def _transfer_moved_files(
+        self,
+        cursor,
+        tables: set[str],
+        old_id: str,
+        new_id: str,
+        *,
+        previous_path: str | None,
+        discovered_path: str | None,
+        verified_track_pair: tuple[str, str] | None = None,
+    ) -> bool:
+        """Transfer the discovered file inventory without swapping probe identities."""
+        has_blur_hash = "image_blur_hash" in self._media_file_columns()
+        blur_field = "image_blur_hash" if has_blur_hash else "NULL"
+        file_query = (
+            "SELECT id,relative_path,role,language,flags,size,modified_ns,"
+            f"quick_fingerprint,{blur_field} FROM media_files WHERE entity_id=?"
+        )
+        old_files = [_MoveFile(*row) for row in cursor.execute(file_query, (old_id,))]
+        new_files = [_MoveFile(*row) for row in cursor.execute(file_query, (new_id,))]
+        pairs = _pair_moved_files(
+            old_files,
+            new_files,
+            previous_path=previous_path,
+            discovered_path=discovered_path,
+        )
+        if verified_track_pair is not None:
+            old_track, new_track = verified_track_pair
+            pairs = [
+                (old, new)
+                for old, new in pairs
+                if old.role != "media" and new.role != "media"
+            ]
+            pairs.append(
+                (
+                    next(row for row in old_files if row.id == old_track),
+                    next(row for row in new_files if row.id == new_track),
+                )
+            )
+        paired_old = {value.id for value, _ in pairs}
+        paired_new = {value.id for _, value in pairs}
+        pending_targets = {(value.relative_path, value.role) for _, value in pairs}
+        has_sources = "media_sources" in tables
+
+        for file in old_files:
+            if file.id not in paired_old:
+                cursor.execute("DELETE FROM media_files WHERE id=?", (file.id,))
+            elif (file.relative_path, file.role) in pending_targets:
+                # If old/new paths overlap, vacate the unique path before
+                # updating the matches. In particular, names may be swapped.
+                cursor.execute(
+                    "UPDATE media_files SET relative_path=? WHERE id=?",
+                    (f"__zenstream_move__/{new_id}/{file.id}", file.id),
+                )
+
+        for old_file, new_file in pairs:
+            assignments = "relative_path=?,language=?,flags=?,size=?,modified_ns=?,quick_fingerprint=?"
+            values = (
+                new_file.relative_path,
+                new_file.language,
+                new_file.flags,
+                new_file.size,
+                new_file.modified_ns,
+                new_file.fingerprint,
+            )
+            if has_blur_hash:
+                assignments += ",image_blur_hash=COALESCE(?,image_blur_hash)"
+                values += (new_file.blur_hash,)
+            cursor.execute(
+                f"UPDATE media_files SET {assignments} WHERE id=?",
+                (*values, old_file.id),
+            )
+            if has_sources:
+                if new_file.role == "media":
+                    # Preserve the established probe ID. If the old source had
+                    # never been probed, retain the newly discovered probe.
+                    cursor.execute(
+                        "UPDATE media_sources SET entity_id=?,media_file_id=? "
+                        "WHERE media_file_id=? AND NOT EXISTS "
+                        "(SELECT 1 FROM media_sources WHERE media_file_id=?)",
+                        (old_id, old_file.id, new_file.id, old_file.id),
+                    )
+                    if cursor.rowcount and "media_track_languages" in tables:
+                        cursor.execute(
+                            "INSERT OR IGNORE INTO media_track_languages(media_file_id,track_type,language) "
+                            "SELECT ?,track_type,language FROM media_track_languages WHERE media_file_id=?",
+                            (old_file.id, new_file.id),
+                        )
+                cursor.execute(
+                    "DELETE FROM media_sources WHERE media_file_id=?", (new_file.id,)
+                )
+            cursor.execute("DELETE FROM media_files WHERE id=?", (new_file.id,))
+
+        for file in new_files:
+            if file.id not in paired_new:
+                cursor.execute(
+                    "UPDATE media_files SET entity_id=? WHERE id=?", (old_id, file.id)
+                )
+        if has_sources:
+            cursor.execute(
+                "UPDATE media_sources SET entity_id=? WHERE entity_id=?",
+                (old_id, new_id),
+            )
+
+        artwork_present = any(
+            row.role == "image" for rows in (old_files, new_files) for row in rows
+        )
+        if artwork_present and "catalog_artwork_selection" in tables:
+            # A cached image may still exist even when no longer attached to
+            # this item. Do not retain it as the item's previous selection.
+            cursor.execute(
+                "DELETE FROM catalog_artwork_selection WHERE entity_id=? AND provider='local'",
+                (old_id,),
+            )
+        return artwork_present
+
     def _entity_fingerprint(self, entity_id: str) -> str | None:
         if "quick_fingerprint" not in self._media_file_columns():
             return None
         rows = self.db.execute(
-            "SELECT role,quick_fingerprint FROM media_files WHERE entity_id=? AND role='media' ORDER BY role,relative_path",
+            "SELECT role,quick_fingerprint FROM media_files WHERE entity_id=? AND role='media' ORDER BY quick_fingerprint",
             (entity_id,),
         )
         if not rows or any(not row[1] for row in rows):
@@ -2624,6 +2864,7 @@ class LibraryScanner:
         library_id: str,
         root: Path,
         targets: set[str] | None = None,
+        should_stop: Callable[[], bool] | None = None,
     ) -> None:
         """Match newly discovered leaf entities to vanished paths by unique hash."""
         if "quick_fingerprint" not in self._media_file_columns():
@@ -2652,9 +2893,24 @@ class LibraryScanner:
                 and _top_level_key(row[2]) in normalized_targets
             )
         ]
+        verified, excluded = (
+            find_track_moves(
+                self.db,
+                root.resolve(),
+                old_ids,
+                new_ids,
+                should_stop or (lambda: False),
+            )
+            if old_ids and new_ids and "file_hash" in self._media_file_columns()
+            else ([], set())
+        )
+        if should_stop is not None:
+            self._check_termination(should_stop)
         old_by_key: dict[tuple[str, str], list[str]] = {}
         new_by_key: dict[tuple[str, str], list[str]] = {}
         for entity_id in old_ids:
+            if entity_id in excluded:
+                continue
             row = self.db.execute(
                 "SELECT entity_type FROM library_entities WHERE id=?", (entity_id,)
             )
@@ -2662,6 +2918,8 @@ class LibraryScanner:
             if row and fingerprint:
                 old_by_key.setdefault((row[0][0], fingerprint), []).append(entity_id)
         for entity_id in new_ids:
+            if entity_id in excluded:
+                continue
             row = self.db.execute(
                 "SELECT entity_type FROM library_entities WHERE id=?", (entity_id,)
             )
@@ -2669,13 +2927,19 @@ class LibraryScanner:
             if row and fingerprint:
                 new_by_key.setdefault((row[0][0], fingerprint), []).append(entity_id)
 
-        for key, old_matches in old_by_key.items():
-            new_matches = new_by_key.get(key, [])
-            if len(old_matches) != 1 or len(new_matches) != 1:
-                continue
-            old_id, new_id = old_matches[0], new_matches[0]
+        moves = [
+            (match.old.entity_id, match.new.entity_id, match) for match in verified
+        ]
+        moves.extend(
+            (old_matches[0], new_by_key[key][0], None)
+            for key, old_matches in old_by_key.items()
+            if len(old_matches) == len(new_by_key.get(key, [])) == 1
+        )
+        for old_id, new_id, evidence in moves:
+            if should_stop is not None:
+                self._check_termination(should_stop)
             old = self.db.execute(
-                "SELECT relative_path,parent_id,season_number,episode_number,episode_end_number,disc_number,track_number FROM library_entities WHERE id=?",
+                "SELECT relative_path,entity_type FROM library_entities WHERE id=?",
                 (old_id,),
             )
             replacement = self.db.execute(
@@ -2684,10 +2948,36 @@ class LibraryScanner:
             )
             if not old or not replacement:
                 continue
-            old_values = old[0]
             new_values = replacement[0]
+            entity_type = old[0][1]
+            if evidence and not evidence.files_still_apply(root.resolve()):
+                continue
+            moved_nfo = (
+                self._local_nfo_document(new_id) if entity_type == "movie" else None
+            )
+            nfo_changed = False
+            if moved_nfo is not None:
+                # Keep the newest local fields, but do not import provider
+                # matches from a provisional entity into the established movie.
+                previous_nfo = self._local_nfo_document(old_id)
+                previous_ids = (previous_nfo or {}).get("ids")
+                moved_nfo["providerId"] = old_id
+                moved_nfo["ids"] = [
+                    {"provider": "local", "identifierType": "movie", "id": old_id},
+                    *(
+                        identity
+                        for identity in (
+                            previous_ids if isinstance(previous_ids, list) else []
+                        )
+                        if isinstance(identity, dict)
+                        and identity.get("provider") != "local"
+                    ),
+                ]
+                nfo_changed = previous_nfo != moved_nfo
             try:
                 with self.db.transaction() as cursor:
+                    if evidence and not evidence.binding_still_applies(cursor):
+                        continue
                     # The stable entity cannot claim the renamed path while
                     # the newly indexed replacement still owns its unique
                     # (library, type, path) tuple.  Vacate it transactionally
@@ -2706,65 +2996,29 @@ class LibraryScanner:
                             "SELECT name FROM sqlite_master WHERE type='table'"
                         )
                     }
-                    old_files = (
-                        list(
-                            cursor.execute(
-                                "SELECT id,relative_path,role,language,flags,size,modified_ns,quick_fingerprint FROM media_files WHERE entity_id=? ORDER BY role,relative_path",
-                                (old_id,),
-                            )
-                        )
-                        if "media_files" in tables
-                        else []
+                    artwork_present = self._transfer_moved_files(
+                        cursor,
+                        tables,
+                        old_id,
+                        new_id,
+                        previous_path=old[0][0],
+                        discovered_path=new_values[0],
+                        verified_track_pair=(evidence.old.file_id, evidence.new.file_id)
+                        if evidence
+                        else None,
                     )
-                    new_files = (
-                        list(
-                            cursor.execute(
-                                "SELECT id,relative_path,role,language,flags,size,modified_ns,quick_fingerprint FROM media_files WHERE entity_id=? ORDER BY role,relative_path",
-                                (new_id,),
-                            )
-                        )
-                        if "media_files" in tables
-                        else []
-                    )
-                    # Keep media-file IDs where the moved entity has the same
-                    # role inventory. This also keeps existing probe sources
-                    # attached to the stable file identity.
-                    paired = min(len(old_files), len(new_files))
-                    for index in range(paired):
-                        old_file, new_file = old_files[index], new_files[index]
-                        if old_file[2] != new_file[2]:
-                            continue
-                        cursor.execute(
-                            "UPDATE media_files SET relative_path=?,role=?,language=?,flags=?,size=?,modified_ns=?,quick_fingerprint=? WHERE id=?",
-                            (*new_file[1:8], old_file[0]),
-                        )
-                        if "media_sources" in tables:
-                            cursor.execute(
-                                "DELETE FROM media_sources WHERE media_file_id=?",
-                                (new_file[0],),
-                            )
-                        cursor.execute(
-                            "DELETE FROM media_files WHERE id=?", (new_file[0],)
-                        )
-                    for old_file in old_files[paired:]:
-                        cursor.execute(
-                            "DELETE FROM media_files WHERE id=?", (old_file[0],)
-                        )
-                    for new_file in new_files[paired:]:
-                        cursor.execute(
-                            "UPDATE media_files SET entity_id=? WHERE id=?",
-                            (old_id, new_file[0]),
-                        )
-                    if "media_sources" in tables:
-                        cursor.execute(
-                            "UPDATE media_sources SET entity_id=? WHERE entity_id=?",
-                            (old_id, new_id),
-                        )
+                    if evidence:
+                        evidence.adopt_binding(cursor)
                     if "collection_members" in tables:
                         cursor.execute(
                             "UPDATE collection_members SET source_entity_id=? WHERE source_entity_id=?",
                             (old_id, new_id),
                         )
+                    moved_episode_nfo = (
+                        self._adopt_moved_episode_nfo(cursor, tables, old_id, new_id)
+                        if entity_type == "episode"
+                        else None
+                    )
                     if "user_item_state" in tables:
                         cursor.execute(
                             "DELETE FROM user_item_state WHERE entity_id=? AND user_id IN (SELECT user_id FROM user_item_state WHERE entity_id=?)",
@@ -2774,11 +3028,33 @@ class LibraryScanner:
                             "UPDATE user_item_state SET entity_id=? WHERE entity_id=?",
                             (old_id, new_id),
                         )
-                    if "catalog_search" in tables:
+                    if moved_nfo is not None:
+                        if nfo_changed:
+                            self._write_local_nfo_cache(old_id, "movie", moved_nfo)
                         cursor.execute(
-                            "UPDATE catalog_search SET entity_id=? WHERE entity_id=?",
-                            (old_id, new_id),
+                            "INSERT OR IGNORE INTO entity_provider_ids"
+                            "(entity_id,provider,identifier_type,provider_id,is_primary) "
+                            "VALUES(?,'local','movie',?,0)",
+                            (old_id, old_id),
                         )
+                        cursor.execute(
+                            "DELETE FROM metadata_cache WHERE provider='local' "
+                            "AND entity_type='movie' AND provider_id=?",
+                            (new_id,),
+                        )
+                    if "catalog_search" in tables:
+                        if moved_nfo is not None:
+                            # The stable projection is retained or rebuilt below.
+                            # Relabeling the provisional row would create a duplicate.
+                            cursor.execute(
+                                "DELETE FROM catalog_search WHERE entity_id=?",
+                                (new_id,),
+                            )
+                        else:
+                            cursor.execute(
+                                "UPDATE catalog_search SET entity_id=? WHERE entity_id=?",
+                                (old_id, new_id),
+                            )
                     cursor.execute(
                         "DELETE FROM entity_provider_ids WHERE entity_id=?", (new_id,)
                     )
@@ -2795,8 +3071,23 @@ class LibraryScanner:
                     new_id,
                 )
                 continue
+            if nfo_changed:
+                self._project_local_nfo(old_id, "movie", moved_nfo)
+                self._mark_changed(old_id, metadata_changed=True)
+                self._scan_refresh_root_ids.add(old_id)
             self._scan_seen_ids.add(old_id)
             self._scan_reconciled_ids.add(old_id)
+            if artwork_present:
+                try:
+                    from app.metadata_services import reproject_entity_artwork
+
+                    reproject_entity_artwork(self.db, old_id)
+                except Exception:
+                    logger.debug(
+                        "moved artwork projection refresh deferred entity_id=%s",
+                        old_id,
+                        exc_info=True,
+                    )
             if new_id in self._scan_refresh_root_ids:
                 self._scan_refresh_root_ids.discard(new_id)
                 self._scan_refresh_root_ids.add(old_id)
@@ -2806,6 +3097,250 @@ class LibraryScanner:
             self._scan_created_ids = [
                 value for value in self._scan_created_ids if value != new_id
             ]
+            if moved_episode_nfo is not None:
+                self._project_local_nfo(old_id, "episode", moved_episode_nfo)
+                self._mark_changed(old_id, metadata_changed=True)
+
+    def _series_move_episodes(self, series_id: str) -> list[tuple]:
+        return self.db.execute(
+            "SELECT season.id,season.relative_path,season.season_number,"
+            "episode.id,episode.season_number,episode.episode_number,"
+            "episode.episode_end_number FROM library_entities season "
+            "LEFT JOIN library_entities episode ON episode.parent_id=season.id "
+            "AND episode.entity_type='episode' "
+            "WHERE season.parent_id=? AND season.entity_type='season'",
+            (series_id,),
+        )
+
+    def _missing_series_for_move(
+        self, library_id: str, root: Path, targets: set[str] | None
+    ) -> dict[str, list[tuple]]:
+        """Capture the season memberships before the leaf move pass changes them."""
+        if (
+            not self._scan_created_ids
+            or "quick_fingerprint" not in self._media_file_columns()
+        ):
+            return {}
+        rows = self.db.execute(
+            "SELECT id,relative_path FROM library_entities "
+            "WHERE library_id=? AND entity_type='series'",
+            (library_id,),
+        )
+        created = set(self._scan_created_ids) & self._scan_seen_ids
+        if not any(series_id in created for series_id, _path in rows):
+            return {}
+        selected = {_top_level_key(path) for path in targets or ()}
+        snapshot = {}
+        for series_id, path in rows:
+            if not path or series_id in self._scan_seen_ids:
+                continue
+            key = _top_level_key(path)
+            if key in self._scan_deferred_roots or (
+                targets is not None and key not in selected
+            ):
+                continue
+            # A scan can miss an unreadable root. Only an actual absence is
+            # evidence that the original show may have moved.
+            try:
+                (root / path).lstat()
+                continue
+            except FileNotFoundError:
+                pass
+            except (OSError, ValueError):
+                continue
+            episodes = self._series_move_episodes(series_id)
+            if episodes and all(row[3] is not None for row in episodes):
+                snapshot[series_id] = episodes
+        return snapshot
+
+    def _reconcile_moved_series(self, snapshot: dict[str, list[tuple]]) -> None:
+        """Keep the old parent IDs only when the complete episode tree moved."""
+        created = set(self._scan_created_ids) & self._scan_seen_ids
+        for old_series, old_rows in snapshot.items():
+            old_episodes = {row[3]: row for row in old_rows}
+            if not old_episodes.keys() <= self._scan_reconciled_ids:
+                continue
+            destination = self.db.execute(
+                "SELECT series.id,series.relative_path FROM library_entities episode "
+                "JOIN library_entities season ON season.id=episode.parent_id "
+                "JOIN library_entities series ON series.id=season.parent_id "
+                "WHERE episode.id=? AND series.entity_type='series'",
+                (next(iter(old_episodes)),),
+            )
+            if not destination:
+                continue
+            new_series, new_path = destination[0]
+            if (
+                not new_path
+                or new_series not in created
+                or new_series in self._scan_rejected_ids
+                or _top_level_key(new_path) in self._scan_deferred_roots
+            ):
+                continue
+            new_episodes = {
+                row[3]: row for row in self._series_move_episodes(new_series)
+            }
+            # Partial moves, added/replaced episodes, and episodes that could
+            # not be matched uniquely do not prove the parent is the same show.
+            if old_episodes.keys() != new_episodes.keys():
+                continue
+            new_seasons = {}
+            for episode_id, old in old_episodes.items():
+                new = new_episodes[episode_id]
+                old_season, new_season, season_path = old[0], new[0], new[1]
+                if (
+                    new_season not in created
+                    or not season_path
+                    or new_season in self._scan_rejected_ids
+                    or old[2] != new[2]
+                    or old[4:] != new[4:]
+                    or new_seasons.setdefault(old_season, (new_season, season_path))
+                    != (new_season, season_path)
+                ):
+                    break
+            else:
+                # A season split or merge cannot preserve both original IDs.
+                if len({row[0] for row in new_seasons.values()}) != len(new_seasons):
+                    continue
+                pairs = [
+                    (old_series, new_series, new_path, "series"),
+                    *(
+                        (old_season, new_season, path, "season")
+                        for old_season, (new_season, path) in new_seasons.items()
+                    ),
+                ]
+                if self._transfer_series_move(pairs):
+                    self._scan_refresh_root_ids.add(old_series)
+
+    def _transfer_series_move(self, pairs: list[tuple[str, str, str, str]]) -> bool:
+        """Replace a provisional TV hierarchy without cascading its retained children."""
+        nfo_changes = []
+        try:
+            with self.db.transaction() as cursor:
+                for old_id, new_id, _path, _kind in pairs:
+                    # Explicitly different provider matches outweigh identical
+                    # media. Never replace a manual or existing stable match.
+                    if cursor.execute(
+                        "SELECT 1 FROM entity_provider_ids old JOIN entity_provider_ids new "
+                        "ON old.provider=new.provider AND old.identifier_type=new.identifier_type "
+                        "WHERE old.entity_id=? AND new.entity_id=? AND old.provider<>'local' "
+                        "AND old.provider_id<>new.provider_id LIMIT 1",
+                        (old_id, new_id),
+                    ).fetchone():
+                        return False
+                for old_id, new_id, path, kind in pairs:
+                    cursor.execute(
+                        "UPDATE library_entities SET relative_path=? WHERE id=?",
+                        (f"__zenstream_move__/{new_id}", new_id),
+                    )
+                    cursor.execute(
+                        "UPDATE library_entities SET relative_path=?,updated_at=? WHERE id=?",
+                        (path, now(), old_id),
+                    )
+                    cursor.execute(
+                        "UPDATE library_entities SET parent_id=? WHERE parent_id=?",
+                        (old_id, new_id),
+                    )
+                    # Series and season files are sidecars, independent of the
+                    # stable playable file/source IDs already moved with episodes.
+                    cursor.execute(
+                        "DELETE FROM media_files WHERE entity_id=?", (old_id,)
+                    )
+                    cursor.execute(
+                        "UPDATE media_files SET entity_id=? WHERE entity_id=?",
+                        (old_id, new_id),
+                    )
+                    cursor.execute(
+                        "UPDATE media_sources SET entity_id=? WHERE entity_id=?",
+                        (old_id, new_id),
+                    )
+                    cursor.execute(
+                        "UPDATE OR IGNORE user_item_state SET entity_id=? WHERE entity_id=?",
+                        (old_id, new_id),
+                    )
+                    cursor.execute(
+                        "UPDATE OR IGNORE collection_members SET source_entity_id=? "
+                        "WHERE source_entity_id=?",
+                        (old_id, new_id),
+                    )
+                    nfo = self._local_nfo_document(new_id)
+                    previous_nfo = self._local_nfo_document(old_id)
+                    if nfo is not None:
+                        nfo["providerId"] = old_id
+                        previous_ids = (previous_nfo or {}).get("ids")
+                        nfo["ids"] = [
+                            {"provider": "local", "identifierType": kind, "id": old_id},
+                            *(
+                                item
+                                for item in (
+                                    previous_ids
+                                    if isinstance(previous_ids, list)
+                                    else []
+                                )
+                                if isinstance(item, dict)
+                                and item.get("provider") != "local"
+                            ),
+                        ]
+                        if nfo != previous_nfo:
+                            self._write_local_nfo_cache(old_id, kind, nfo)
+                            nfo_changes.append((old_id, kind, nfo))
+                        cursor.execute(
+                            "INSERT OR IGNORE INTO entity_provider_ids "
+                            "(entity_id,provider,identifier_type,provider_id,is_primary) "
+                            "VALUES(?,'local',?,?,0)",
+                            (old_id, kind, old_id),
+                        )
+                    elif (
+                        (source := self._local_nfo_sources.get(new_id))
+                        and self._nfo_file_for_entity(source[1], kind, source[2])
+                        is None
+                        and previous_nfo is not None
+                    ):
+                        cursor.execute(
+                            "DELETE FROM metadata_cache "
+                            "WHERE provider='local' AND entity_type=? AND provider_id=?",
+                            (kind, old_id),
+                        )
+                        nfo_changes.append((old_id, kind, {}))
+                    cursor.execute(
+                        "DELETE FROM metadata_cache "
+                        "WHERE provider='local' AND entity_type=? AND provider_id=?",
+                        (kind, new_id),
+                    )
+                    cursor.execute(
+                        "DELETE FROM catalog_search WHERE entity_id=?", (new_id,)
+                    )
+                    cursor.execute("DELETE FROM library_entities WHERE id=?", (new_id,))
+        except Exception:
+            logger.exception(
+                "failed to preserve moved TV hierarchy series=%s", pairs[0][0]
+            )
+            return False
+        removed = {new_id for _old_id, new_id, _path, _kind in pairs}
+        self._scan_seen_ids.difference_update(removed)
+        self._scan_refresh_root_ids.difference_update(removed)
+        self._scan_created_ids = [
+            item for item in self._scan_created_ids if item not in removed
+        ]
+        for changed in self._scan_delta.values():
+            changed.difference_update(removed)
+        with self._publication_lock:
+            for new_id in removed:
+                self._pending_publication_roots.pop(new_id, None)
+        for old_id, _new_id, _path, _kind in pairs:
+            self._scan_seen_ids.add(old_id)
+            self._scan_reconciled_ids.add(old_id)
+            self._mark_changed(old_id)
+        for old_id, kind, nfo in nfo_changes:
+            # Clear the old overlay before releasing its local identity.
+            self._project_local_nfo(old_id, kind, nfo)
+            if not nfo:
+                self.db.execute(
+                    "DELETE FROM entity_provider_ids WHERE entity_id=? AND provider='local'",
+                    (old_id,),
+                )
+            self._mark_changed(old_id, metadata_changed=True)
+        return True
 
     def _remove_created_entities(self) -> None:
         if not self._scan_created_ids:
@@ -2958,6 +3493,47 @@ class LibraryScanner:
                 ("local", entity_type, entity_id, "", encoded, timestamp, expires_at),
             )
 
+    def _adopt_moved_episode_nfo(
+        self, cursor, tables: set[str], stable_id: str, provisional_id: str
+    ) -> dict | None:
+        """Keep parsed episode fields without adopting a provisional provider match."""
+        document = self._local_nfo_document(provisional_id)
+        if document is None:
+            return None
+        from app.metadata_services import MetadataSearchProjection
+
+        previous = self._local_nfo_document(stable_id)
+        previous_ids = (previous or {}).get("ids")
+        document["providerId"] = stable_id
+        document["ids"] = [
+            {"provider": "local", "identifierType": "episode", "id": stable_id},
+            *(
+                identity
+                for identity in (previous_ids if isinstance(previous_ids, list) else [])
+                if isinstance(identity, dict) and identity.get("provider") != "local"
+            ),
+        ]
+        changed = previous != document
+        if changed:
+            self._write_local_nfo_cache(stable_id, "episode", document)
+        cursor.execute(
+            "INSERT OR IGNORE INTO entity_provider_ids"
+            "(entity_id,provider,identifier_type,provider_id,is_primary) "
+            "VALUES(?,'local','episode',?,0)",
+            (stable_id, stable_id),
+        )
+        cursor.execute(
+            "DELETE FROM metadata_cache WHERE provider='local' "
+            "AND entity_type='episode' AND provider_id=?",
+            (provisional_id,),
+        )
+        # The stable episode is indexed in its own right; remapping the provisional
+        # FTS row would duplicate it and leave the row-ID lookup inconsistent.
+        MetadataSearchProjection._delete_legacy_search_rows(
+            cursor, tables, provisional_id
+        )
+        return document if changed else None
+
     def _project_local_nfo(
         self, entity_id: str, entity_type: str, document: dict
     ) -> None:
@@ -3051,11 +3627,13 @@ class LibraryScanner:
                 "DELETE FROM metadata_cache WHERE provider='local' AND entity_type=? AND provider_id=?",
                 (entity_type, entity_id),
             )
+            # The local projection needs this association to find the entity
+            # and restore the previous provider fields before unlinking it.
+            self._project_local_nfo(entity_id, entity_type, {})
             self.db.execute(
                 "DELETE FROM entity_provider_ids WHERE entity_id=? AND provider='local'",
                 (entity_id,),
             )
-            self._project_local_nfo(entity_id, entity_type, {})
             self._mark_changed(entity_id, metadata_changed=True)
             return True
 
@@ -3074,6 +3652,30 @@ class LibraryScanner:
         document["provider"] = "local"
         document["providerId"] = entity_id
         nfo_ids = parse_nfo_ids(nfo, entity_type)
+        if entity_type == "artist":
+            artist_nfo_ids = {
+                value
+                for provider, identifier_type, value in nfo_ids
+                if provider == "musicbrainz" and identifier_type == "artist"
+            }
+            if artist_nfo_ids and (
+                len(artist_nfo_ids) != 1
+                or not self._attach_unclaimed_music_artist_id(
+                    entity_id, next(iter(artist_nfo_ids))
+                )
+            ):
+                self._log_music_conflict(
+                    entity_id,
+                    entity_type,
+                    "artist_identity_conflict",
+                    "The artist NFO does not match the existing or uniquely available MusicBrainz identity",
+                    {"nfoArtistIds": sorted(artist_nfo_ids)},
+                )
+                nfo_ids = [
+                    identity
+                    for identity in nfo_ids
+                    if identity[:2] != ("musicbrainz", "artist")
+                ]
         document["ids"] = [
             {
                 "provider": "local",
@@ -3086,8 +3688,13 @@ class LibraryScanner:
         ]
         document["_localNfo"] = True
         changed = previous != document
-        if nfo_ids:
-            self._ids(entity_id, nfo_ids)
+        nfo_ids_to_write = [
+            identity
+            for identity in nfo_ids
+            if entity_type != "artist" or identity[:2] != ("musicbrainz", "artist")
+        ]
+        if nfo_ids_to_write:
+            self._ids(entity_id, nfo_ids_to_write)
         self.db.execute(
             "INSERT OR REPLACE INTO entity_provider_ids(entity_id,provider,identifier_type,provider_id,is_primary) VALUES(?,?,?,?,0)",
             (entity_id, "local", entity_type, entity_id),
@@ -5495,6 +6102,17 @@ class LibraryScanner:
                 )
                 if content_changed and role == "media":
                     probe_media_rows.append((old[0], str(root), relative_path))
+                if (
+                    role == "media"
+                    and path.suffix.lower() in AUDIO_EXTENSIONS
+                    and "file_hash" in columns
+                ):
+                    pending_writes.append(
+                        (
+                            "UPDATE media_files SET file_hash=? WHERE id=? AND file_hash LIKE ?",
+                            (STALE_HASH, old[0], HASH_PREFIX + "%"),
+                        )
+                    )
                 pending_writes.append(
                     (
                         f"UPDATE media_files SET language=?,flags=?,size=?,modified_ns=?{',quick_fingerprint=?' if has_fingerprint else ''} WHERE id=?",
@@ -6010,6 +6628,62 @@ class LibraryScanner:
                 plan.append((season_dir, season_folder_number, episode_records))
         return plan
 
+    @staticmethod
+    def _movie_reconcile_targets(
+        root: Path, targets: set[str]
+    ) -> tuple[set[str], list[Path] | None]:
+        """Resolve edits/removals of flat movie files or NFOs by root-local stem."""
+        stems = set()
+        for target in targets:
+            path = Path(os.fspath(target).replace("\\", "/"))
+            if (
+                len(path.parts) == 1
+                and not path.is_absolute()
+                and not path.drive
+                and path.suffix.casefold() in VIDEO_EXTENSIONS | NFO_EXTENSIONS
+            ):
+                stems.add(_path_key(path.stem))
+        if not stems:
+            return targets, None
+        entries = list(root.iterdir())
+        return targets | {
+            path.name
+            for path in entries
+            if path.suffix.casefold() in VIDEO_EXTENSIONS
+            and _path_key(path.stem) in stems
+        }, entries
+
+    @classmethod
+    def _flat_movie_nfos(
+        cls, entries: list[Path]
+    ) -> dict[Path, tuple[Path, os.stat_result]]:
+        videos: dict[str, list[Path]] = {}
+        sidecars: dict[str, list[Path]] = {}
+        for path in entries:
+            suffix = path.suffix.casefold()
+            if suffix in NFO_EXTENSIONS:
+                sidecars.setdefault(_path_key(path.stem), []).append(path)
+            elif suffix in VIDEO_EXTENSIONS:
+                videos.setdefault(_path_key(path.stem), []).append(path)
+        result = {}
+        for stem, candidates in sidecars.items():
+            matches = [
+                path for path in videos.get(stem, []) if cls._is_supported_video(path)
+            ]
+            if len(matches) != 1:
+                continue
+            admitted = []
+            for path in candidates:
+                try:
+                    file_stat = path.lstat()
+                except OSError:
+                    continue
+                if stat.S_ISREG(file_stat.st_mode):
+                    admitted.append((path, file_stat))
+            if len(admitted) == 1:
+                result[matches[0]] = admitted[0]
+        return result
+
     def _scan_movies(
         self,
         library_id: str,
@@ -6017,6 +6691,8 @@ class LibraryScanner:
         job_id: str,
         should_terminate: Callable[[], bool],
         targets: set[str] | None = None,
+        *,
+        root_entries: list[Path] | None = None,
     ) -> int:
         self._set_stage(
             job_id,
@@ -6029,15 +6705,25 @@ class LibraryScanner:
             targets=sorted(targets) if targets else None,
         )
         enumeration_started = time.monotonic()
+        candidates = self._target_entries(root, targets)
         entries = sorted(
             (
                 path
-                for path in self._target_entries(root, targets)
+                for path in candidates
                 if self._is_directory_or_inaccessible(path)
                 or path.suffix.lower() in VIDEO_EXTENSIONS
             ),
             key=lambda path: _path_key(relative(str(root), str(path))),
         )
+        if root_entries is None:
+            root_entries = (
+                candidates
+                if targets is None
+                else list(root.iterdir())
+                if any(path.suffix.casefold() in VIDEO_EXTENSIONS for path in entries)
+                else []
+            )
+        flat_nfos = self._flat_movie_nfos(root_entries)
         logger.info(
             "library scan root enumeration complete library_id=%s job_id=%s type=movies root=%s entries=%s duration_seconds=%.1f",
             library_id,
@@ -6061,6 +6747,8 @@ class LibraryScanner:
             else:
                 try:
                     files = [(entry, entry.stat())]
+                    if entry in flat_nfos:
+                        files.append(flat_nfos[entry])
                 except OSError:
                     self._record_access_error(entry)
                     files = []
@@ -6579,22 +7267,221 @@ class LibraryScanner:
         self._scan_seen_ids.add(entity_id)
         return entity_id
 
-    def _music_artist_by_name(self, library_id: str, name: str) -> str | None:
+    def _music_artist_candidates(
+        self, library_id: str, name: str, *, entity_id: str | None = None
+    ) -> list[str]:
+        """Return all display-name matches, including pathless artists."""
         normalized = _music_normalize(name)
         if not normalized:
-            return None
-        rows = self.db.execute(
-            "SELECT id,relative_path FROM library_entities "
-            "WHERE library_id=? AND entity_type='artist' AND parent_id IS NULL "
-            "ORDER BY id",
-            (library_id,),
+            return []
+        cache = self._has_table("metadata_cache")
+        title = (
+            "CASE WHEN json_valid(local.payload) "
+            "THEN CASE WHEN json_type(local.payload,'$.title')='text' "
+            "THEN json_extract(local.payload,'$.title') END END"
+            if cache
+            else "NULL"
         )
-        for entity_id, relative_path in rows:
-            if _music_normalize(relative_path) == normalized:
-                entity_id = str(entity_id)
-                self._scan_seen_ids.add(entity_id)
-                return entity_id
-        return None
+        join = (
+            " LEFT JOIN metadata_cache local ON local.provider='local' "
+            "AND local.entity_type='artist' AND local.provider_id=e.id AND local.locale=''"
+            if cache
+            else ""
+        )
+        rows = self.db.execute(
+            f"SELECT e.id,e.relative_path,{title} FROM library_entities e"
+            + join
+            + " WHERE e.library_id=? AND e.entity_type='artist' AND e.parent_id IS NULL"
+            + (" AND e.id=?" if entity_id else "")
+            + " ORDER BY e.id",
+            (library_id, entity_id) if entity_id else (library_id,),
+        )
+        return list(
+            dict.fromkeys(
+                str(entity_id)
+                for entity_id, path, label in rows
+                if normalized == _music_normalize(label or path)
+            )
+        )
+
+    def _music_artist_ids(self, entity_id: str) -> set[str]:
+        return {
+            str(row[0])
+            for row in self.db.execute(
+                "SELECT provider_id FROM entity_provider_ids WHERE entity_id=? "
+                "AND provider='musicbrainz' AND identifier_type='artist'",
+                (entity_id,),
+            )
+        }
+
+    def _music_artist_manual(self, entity_id: str) -> bool:
+        return bool(
+            self.db.execute(
+                "SELECT 1 FROM library_entities WHERE id=? AND match_method='manual'",
+                (entity_id,),
+            )
+        )
+
+    def _attach_unclaimed_music_artist_id(
+        self, entity_id: str, provider_id: str
+    ) -> bool:
+        """A sidecar can fill a vacant artist identity, not replace or duplicate one."""
+        with self.db.transaction():
+            current = self._music_artist_ids(entity_id)
+            if current:
+                return current == {provider_id}
+            owner = self.db.execute(
+                "SELECT library_id,match_method FROM library_entities WHERE id=? AND entity_type='artist'",
+                (entity_id,),
+            )
+            if not owner or owner[0][1] == "manual":
+                return False
+            duplicate = self.db.execute(
+                "SELECT 1 FROM entity_provider_ids p JOIN library_entities e ON e.id=p.entity_id "
+                "WHERE e.library_id=? AND e.entity_type='artist' AND e.id<>? "
+                "AND p.provider='musicbrainz' AND p.identifier_type='artist' AND p.provider_id=?",
+                (owner[0][0], entity_id, provider_id),
+            )
+            if duplicate:
+                return False
+            return self._replace_ids(
+                entity_id, [("musicbrainz", "artist", provider_id)]
+            )
+
+    def _new_pathless_music_artist(self, library_id: str) -> str:
+        entity_id = new_id()
+        timestamp = now()
+        self.db.execute(
+            "INSERT INTO library_entities(id,library_id,parent_id,entity_type,relative_path,created_at,updated_at) "
+            "VALUES(?,?,NULL,'artist',NULL,?,?)",
+            (entity_id, library_id, timestamp, timestamp),
+        )
+        self._scan_created_ids.append(entity_id)
+        self._scan_delta["added"].add(entity_id)
+        return entity_id
+
+    def _resolve_indexed_music_artist(
+        self,
+        library_id: str,
+        name: str,
+        provider_id: str | None,
+        *,
+        owner: str | None = None,
+        artist_directory: str | None = None,
+        primary: bool = False,
+        infer_for_owner: bool = False,
+    ) -> str | None:
+        """Choose identity before display name; never replace an established MBID."""
+        if provider_id:
+            provider_id = str(provider_id)
+        folder_key = (
+            _music_identity_key_text(("artist-folder", artist_directory))
+            if artist_directory and self._has_table("music_identity_keys")
+            else None
+        )
+        if (
+            owner
+            and not provider_id
+            and self._music_artist_candidates(library_id, name, entity_id=owner)
+        ):
+            if not folder_key or self.db.execute(
+                "SELECT 1 FROM music_identity_keys WHERE entity_id=? "
+                "AND entity_type='artist' AND identity_key=?",
+                (owner, folder_key),
+            ):
+                self._scan_seen_ids.add(owner)
+                return owner
+        with self.db.transaction():
+            linked_owner = self._music_artist_ids(owner) if owner else set()
+            if (
+                owner
+                and primary
+                and self._music_artist_manual(owner)
+                or provider_id
+                and owner
+                and provider_id in linked_owner
+            ):
+                entity = owner
+            else:
+                entity = (
+                    self._music_entity_by_provider_id(
+                        library_id, "artist", "artist", provider_id
+                    )
+                    if provider_id
+                    else None
+                )
+                if entity is None:
+                    matches = self._music_artist_candidates(library_id, name)
+                    aliases = []
+                    if folder_key:
+                        aliases = [
+                            str(row[0])
+                            for row in self.db.execute(
+                                "SELECT entity_id FROM music_identity_keys WHERE library_id=? "
+                                "AND entity_type='artist' AND identity_key=?",
+                                (library_id, folder_key),
+                            )
+                            if row[0] in matches
+                        ]
+                    if infer_for_owner:
+                        # Provider-only evidence may enrich this owner once,
+                        # but cannot rewrite its known identity or select a sibling.
+                        if (
+                            owner is None
+                            or linked_owner
+                            or self._music_artist_manual(owner)
+                            or matches != [owner]
+                        ):
+                            return None
+                        entity = owner
+                    elif provider_id:
+                        candidates = [owner] if owner in matches else aliases or matches
+                        if len(candidates) == 1:
+                            candidate = candidates[0]
+                            if not self._music_artist_ids(
+                                candidate
+                            ) and not self._music_artist_manual(candidate):
+                                entity = candidate
+                    else:
+                        candidates = [owner] if owner in matches else aliases or matches
+                        if len(candidates) == 1:
+                            entity = candidates[0]
+                        elif len(candidates) > 1:
+                            if not primary:
+                                return None
+                            providerless = [
+                                candidate
+                                for candidate in candidates
+                                if not self._music_artist_ids(candidate)
+                                and not self._music_artist_manual(candidate)
+                            ]
+                            if len(providerless) == 1:
+                                entity = providerless[0]
+                    if entity is None:
+                        occupied = self.db.execute(
+                            "SELECT 1 FROM library_entities WHERE library_id=? "
+                            "AND entity_type='artist' AND relative_path=?",
+                            (library_id, name),
+                        )
+                        if occupied or matches:
+                            entity = self._new_pathless_music_artist(library_id)
+                            # Keep the display name visible to other workers
+                            # in the same atomic operation as its new identity.
+                            self._persist_music_local_artist(entity, name)
+                        else:
+                            entity = self._entity(library_id, None, "artist", name)
+            if (
+                provider_id
+                and not self._music_artist_ids(entity)
+                and not self._music_artist_manual(entity)
+            ):
+                self._replace_ids(entity, [("musicbrainz", "artist", provider_id)])
+            if folder_key:
+                self._persist_music_identity_keys(
+                    entity, library_id, "artist", [(folder_key, "path")]
+                )
+        self._scan_seen_ids.add(entity)
+        return entity
 
     def _persist_music_local_artist(
         self, artist_id: str, name: str, ingest=None
@@ -7101,65 +7988,6 @@ class LibraryScanner:
         artist_name = primary_credit["name"] if primary_credit else fallback_artist_name
         artist_key = _music_normalize(artist_name)
         embedded_artist_id = primary_credit.get("id") if primary_credit else None
-        artist = None
-        if embedded_artist_id:
-            artist = self._music_entity_by_provider_id(
-                library_id, "artist", "artist", embedded_artist_id
-            )
-        artist = (
-            artist
-            or artist_entities.get(artist_key)
-            or self._music_artist_by_name(library_id, artist_name)
-        )
-        if not artist:
-            artist = self._entity(library_id, None, "artist", artist_name)
-        artist_entities[artist_key] = artist
-        self._music_local_metadata[artist] = _music_local_document(
-            first_path,
-            first_tags,
-            "artist",
-            artist_name=artist_name,
-        )
-        artist_directory = (
-            root / relative_first.parts[0]
-            if relative_first.parts and (root / relative_first.parts[0]).is_dir()
-            else first_path.parent
-        )
-        processed_artist_assets = getattr(self, "_music_artist_assets_processed", set())
-        if artist not in processed_artist_assets:
-            artist_directory_files = self._music_directory_files(artist_directory)
-            if artist_directory_files is None:
-                artist_assets = []
-                self._defer_root(
-                    relative(str(root), str(artist_directory)),
-                    "artist artwork directory is inaccessible",
-                )
-            else:
-                artist_assets = [
-                    path
-                    for path in artist_directory_files
-                    if path.suffix.lower() in IMAGE_EXTENSIONS
-                    or path.suffix.casefold() in NFO_EXTENSIONS
-                ]
-            self._files(
-                artist,
-                root,
-                artist_assets,
-                job_id=job_id,
-                discovered_stats=getattr(self, "_music_file_stats", None),
-            )
-            self._persist_nfo_metadata(
-                artist,
-                "artist",
-                artist_directory,
-                artist_assets,
-                base_document=self._music_local_metadata.get(artist),
-            )
-            processed_artist_assets.add(artist)
-            self._music_artist_assets_processed = processed_artist_assets
-        if embedded_artist_id:
-            self._replace_ids(artist, [("musicbrainz", "artist", embedded_artist_id)])
-
         embedded_release_ids = []
         for _, tags in group_entries:
             embedded_release_ids.extend(_music_ids(tags, "release"))
@@ -7266,6 +8094,70 @@ class LibraryScanner:
                     self._scan_seen_ids.discard(provider_release)
                     provider_release = None
             release = provider_release
+        ownership = self.db.execute(
+            "SELECT parent_id FROM library_entities WHERE library_id=? "
+            "AND entity_type='release' AND "
+            + ("id=?" if release else "relative_path=?"),
+            (library_id, release or album_path),
+        )
+        previous_owner = str(ownership[0][0]) if ownership and ownership[0][0] else None
+        artist_directory_key = (
+            relative_first.parts[0] if len(relative_first.parts) >= 3 else None
+        )
+        artist = self._resolve_indexed_music_artist(
+            library_id,
+            artist_name,
+            embedded_artist_id,
+            owner=previous_owner,
+            artist_directory=artist_directory_key,
+            primary=True,
+        )
+        assert artist is not None  # Album ownership is never a name-only guest link.
+        artist_entities[artist_key] = artist
+        self._music_local_metadata[artist] = _music_local_document(
+            first_path,
+            first_tags,
+            "artist",
+            artist_name=artist_name,
+        )
+        artist_directory = (
+            root / relative_first.parts[0]
+            if relative_first.parts and (root / relative_first.parts[0]).is_dir()
+            else first_path.parent
+        )
+        processed_artist_assets = getattr(self, "_music_artist_assets_processed", set())
+        if artist not in processed_artist_assets:
+            artist_directory_files = self._music_directory_files(artist_directory)
+            if artist_directory_files is None:
+                artist_assets = []
+                self._defer_root(
+                    relative(str(root), str(artist_directory)),
+                    "artist artwork directory is inaccessible",
+                )
+            else:
+                artist_assets = [
+                    path
+                    for path in artist_directory_files
+                    if path.suffix.lower() in IMAGE_EXTENSIONS
+                    or path.suffix.casefold() in NFO_EXTENSIONS
+                ]
+            self._files(
+                artist,
+                root,
+                artist_assets,
+                job_id=job_id,
+                discovered_stats=getattr(self, "_music_file_stats", None),
+            )
+            self._persist_nfo_metadata(
+                artist,
+                "artist",
+                artist_directory,
+                artist_assets,
+                base_document=self._music_local_metadata.get(artist),
+            )
+            processed_artist_assets.add(artist)
+            self._music_artist_assets_processed = processed_artist_assets
+
         if not release:
             release_path = album_path
             path_conflict = False
@@ -8110,28 +9002,6 @@ class LibraryScanner:
         artist_provider_id = (
             str(artist_provider_rows[0][0]) if artist_provider_rows else None
         )
-        if not artist_provider_id:
-            # If the local parent has no identity yet, only attach a provider
-            # credit whose name matches that explicit parent. Never use the
-            # first release credit as an implicit reparenting signal.
-            for document in release_document_values:
-                matching = next(
-                    (
-                        value
-                        for value in self._music_document_credits(document)
-                        if value.get("id")
-                        and _music_normalize(value.get("name"))
-                        == _music_normalize(artist_name)
-                    ),
-                    None,
-                )
-                if matching:
-                    artist_provider_id = str(matching["id"])
-                    self._replace_ids(
-                        artist,
-                        [("musicbrainz", "artist", artist_provider_id)],
-                    )
-                    break
         if artist_provider_id:
             try:
                 ingest.ingest_locales(
@@ -8143,7 +9013,7 @@ class LibraryScanner:
                     target_entity_id=artist,
                 )
                 self.db.execute(
-                    "UPDATE library_entities SET match_status='matched',match_confidence=1.0,match_method='musicbrainz_credit',updated_at=? WHERE id=?",
+                    "UPDATE library_entities SET match_status='matched',match_confidence=1.0,match_method='musicbrainz_credit',updated_at=? WHERE id=? AND match_method IS NOT 'manual'",
                     (now(), artist),
                 )
             except Exception as error:
@@ -8401,13 +9271,6 @@ class LibraryScanner:
             or artist_local.get("title")
             or artist_local.get("albumArtist")
         )
-        parent_id_rows = self.db.execute(
-            "SELECT provider_id FROM entity_provider_ids WHERE entity_id=? "
-            "AND provider='musicbrainz' AND identifier_type='artist' "
-            "ORDER BY is_primary DESC,provider_id LIMIT 1",
-            (album_artist_id,),
-        )
-        album_artist_provider_id = str(parent_id_rows[0][0]) if parent_id_rows else None
 
         def primary_from_document(document: dict) -> dict | None:
             if not isinstance(document, dict):
@@ -8440,17 +9303,35 @@ class LibraryScanner:
         if primary_credit is None:
             primary_credit = {"name": "Unknown Artist"}
         album_artist_name = primary_credit["name"]
-        parent_credit = {
-            "name": album_artist_name,
-            "id": album_artist_provider_id or primary_credit.get("id"),
-        }
+        owner_ids = self._music_artist_ids(album_artist_id)
+        if not owner_ids:
+            named_evidence = {
+                str(credit["id"])
+                for credit in [primary_credit, *release_values]
+                if credit.get("id")
+                and _music_normalize(credit["name"])
+                == _music_normalize(album_artist_name)
+            }
+            # Multiple exact same-name IDs do not authorize a providerless
+            # album-owner binding from whichever credit happened to be first.
+            if len(named_evidence) == 1:
+                self._resolve_indexed_music_artist(
+                    library_id,
+                    album_artist_name,
+                    next(iter(named_evidence)),
+                    owner=album_artist_id,
+                    infer_for_owner=True,
+                )
+            owner_ids = self._music_artist_ids(album_artist_id)
         attempted_provider_ids: set[str] = set()
         changed_artist_ids: set[str] = set()
         marked_entities: dict[str, str] = {}
         artist_entities = getattr(self, "_music_artist_entities", {})
 
         def mark_matched(entity: str, method: str) -> None:
-            if marked_entities.get(entity) == method:
+            if marked_entities.get(entity) == method or self._music_artist_manual(
+                entity
+            ):
                 return
             current = self.db.execute(
                 "SELECT match_status,match_confidence,match_method "
@@ -8470,35 +9351,11 @@ class LibraryScanner:
         def dedupe(values: list[dict]) -> list[dict]:
             return self._music_document_credits({"artists": values})
 
-        def resolve_artist(credit: dict, *, primary: bool = False) -> str:
-            name = credit["name"]
-            provider_id = credit.get("id")
-            entity = None
-            normalized_name = _music_normalize(name)
-            if primary:
-                entity = album_artist_id
-            elif provider_id:
-                entity = self._music_entity_by_provider_id(
-                    library_id, "artist", "artist", provider_id
-                )
-            entity = entity or artist_entities.get(normalized_name)
-            entity = entity or self._music_artist_by_name(library_id, name)
-            if not entity:
-                entity = self._entity(library_id, None, "artist", name)
+        def hydrate(entity: str, name: str, provider_id: str | None) -> None:
             self._scan_seen_ids.add(entity)
-            artist_entities[normalized_name] = entity
+            artist_entities[_music_normalize(name)] = entity
             self._persist_music_local_artist(entity, name, ingest)
             if provider_id:
-                current_provider_id = self.db.execute(
-                    "SELECT provider_id FROM entity_provider_ids "
-                    "WHERE entity_id=? AND provider='musicbrainz' "
-                    "AND identifier_type='artist' LIMIT 1",
-                    (entity,),
-                )
-                if not current_provider_id or str(current_provider_id[0][0]) != str(
-                    provider_id
-                ):
-                    self._replace_ids(entity, [("musicbrainz", "artist", provider_id)])
                 if not resolve_provider_metadata:
                     mark_matched(entity, "musicbrainz_credit")
                 elif provider_id not in attempted_provider_ids:
@@ -8524,32 +9381,56 @@ class LibraryScanner:
                         )
             else:
                 mark_matched(entity, "local_metadata")
-            return entity
 
+        resolved_exact: dict[str, str] = {}
+        hydrate(
+            album_artist_id,
+            album_artist_name,
+            next(iter(owner_ids)) if len(owner_ids) == 1 else None,
+        )
         for track in tracks:
             self._check_termination(should_terminate)
             local = track.get("local") or {}
-            candidates = [parent_credit]
-            candidates.extend(release_values)
+            candidates = list(release_values)
             candidates.extend(values_from(local.get("artists")))
             candidates.extend(values_from(local.get("contributingArtists")))
             candidates.extend(values_from(track.get("resolved_artists")))
             credits = dedupe(candidates)
-            rows = []
-            seen_artist_ids: set[str] = set()
+            rows = [(track["entity_id"], album_artist_id, 0, album_artist_name)]
+            seen_artist_ids = {album_artist_id}
             for credit in credits:
-                artist_entity = resolve_artist(credit, primary=not rows)
-                if artist_entity in seen_artist_ids:
+                name, provider_id = credit["name"], credit.get("id")
+                if not provider_id and _music_normalize(name) == _music_normalize(
+                    album_artist_name
+                ):
                     continue
-                seen_artist_ids.add(artist_entity)
-                rows.append(
-                    (
-                        track["entity_id"],
-                        artist_entity,
-                        len(rows),
-                        credit["name"],
+                if (
+                    not provider_id
+                    and artist_entities.get(_music_normalize(name)) == album_artist_id
+                    and not self._music_artist_candidates(library_id, name)
+                ):
+                    continue
+                if provider_id in owner_ids:
+                    continue
+                artist_entity = resolved_exact.get(provider_id) if provider_id else None
+                if artist_entity is None:
+                    artist_entity = self._resolve_indexed_music_artist(
+                        library_id, name, provider_id
                     )
+                    if provider_id and artist_entity:
+                        resolved_exact[provider_id] = artist_entity
+                if artist_entity is None or artist_entity in seen_artist_ids:
+                    continue
+                hydrate(
+                    artist_entity,
+                    name,
+                    str(provider_id)
+                    if provider_id
+                    and provider_id in self._music_artist_ids(artist_entity)
+                    else None,
                 )
+                seen_artist_ids.add(artist_entity)
+                rows.append((track["entity_id"], artist_entity, len(rows), name))
             existing = [
                 (str(row[0]), int(row[1]), str(row[2]))
                 for row in self.db.execute(
@@ -8962,7 +9843,7 @@ class LibraryScanner:
                     same_name = _music_normalize(
                         credit.get("name")
                     ) == _music_normalize(artist_name)
-                    if same_provider_id or same_name:
+                    if same_provider_id or (same_name and not credit.get("id")):
                         continue
                     ordered_credits.append(credit)
                 release_document["artists"] = ordered_credits
@@ -8971,33 +9852,47 @@ class LibraryScanner:
             self._update_music_projection_fields(release_id, release_document)
 
             primary_provider_id = primary_credit.get("id")
-            target_artist_id = None
-            if primary_provider_id:
-                target_artist_id = self._music_entity_by_provider_id(
-                    library_id,
-                    "artist",
-                    "artist",
-                    str(primary_provider_id),
+            if (
+                len(
+                    {
+                        credit["id"]
+                        for credit in release_credits
+                        if credit.get("id")
+                        and _music_normalize(credit.get("name"))
+                        == _music_normalize(artist_name)
+                    }
                 )
-            target_artist_id = target_artist_id or self._music_artist_by_name(
-                library_id, artist_name
-            )
-            if target_artist_id is None and _music_normalize(
+                > 1
+            ):
+                primary_provider_id = None
+            same_display_name = _music_normalize(
                 current_artist_name
-            ) == _music_normalize(artist_name):
+            ) == _music_normalize(artist_name)
+            known_owner_ids = self._music_artist_ids(old_album_artist_id)
+            if self._music_artist_manual(old_album_artist_id) or known_owner_ids:
+                # A cached historical credit isn't authority to overwrite an
+                # identified owner or to transfer its followed releases.
                 target_artist_id = old_album_artist_id
-            if target_artist_id is None:
-                target_artist_id = self._entity(library_id, None, "artist", artist_name)
+            else:
+                target_artist_id = self._resolve_indexed_music_artist(
+                    library_id,
+                    artist_name,
+                    primary_provider_id,
+                    owner=old_album_artist_id if same_display_name else None,
+                    primary=True,
+                )
+            assert target_artist_id is not None
             self._scan_seen_ids.add(target_artist_id)
             self._music_artist_entities[_music_normalize(artist_name)] = (
                 target_artist_id
             )
-            self._persist_music_local_artist(target_artist_id, artist_name, ingest)
-            if primary_provider_id:
-                self._replace_ids(
-                    target_artist_id,
-                    [("musicbrainz", "artist", str(primary_provider_id))],
-                )
+            self._persist_music_local_artist(
+                target_artist_id,
+                current_artist_name
+                if target_artist_id == old_album_artist_id
+                else artist_name,
+                ingest,
+            )
 
             album_artist_id = target_artist_id
             affected_libraries.add(library_id)
@@ -9141,15 +10036,20 @@ class LibraryScanner:
     def _remove_orphan_music_artists(self, library_id: str) -> None:
         if not self._has_table("music_artist_credits"):
             return
-        rows = self.db.execute(
+        query = (
             "SELECT artist.id FROM library_entities artist "
             "WHERE artist.library_id=? AND artist.entity_type='artist' "
             "AND NOT EXISTS (SELECT 1 FROM library_entities release "
             "WHERE release.parent_id=artist.id AND release.entity_type='release') "
             "AND NOT EXISTS (SELECT 1 FROM music_artist_credits credit "
-            "WHERE credit.artist_id=artist.id)",
-            (library_id,),
+            "WHERE credit.artist_id=artist.id)"
         )
+        if self._has_table("user_follow_targets"):
+            query += (
+                " AND NOT EXISTS (SELECT 1 FROM user_follow_targets follow "
+                "WHERE follow.entity_id=artist.id AND follow.target_type='artist')"
+            )
+        rows = self.db.execute(query, (library_id,))
         orphan_ids = [str(row[0]) for row in rows]
         if not orphan_ids:
             return
@@ -11338,6 +12238,7 @@ class _LibraryChangeHandler(FileSystemEventHandler):
             self.library_id,
             getattr(event, "src_path", None),
             getattr(event, "dest_path", None),
+            link_move=getattr(event, "event_type", None) == "moved",
         )
 
 
@@ -11837,14 +12738,16 @@ class LibraryRuntime:
                     (timestamp, library_id),
                 )
 
-    def request_reconcile(self, library_id: str, *paths: str | None) -> None:
+    def request_reconcile(
+        self, library_id: str, *paths: str | None, link_move: bool = False
+    ) -> None:
         """Persist and debounce watcher changes into top-level reconciles."""
         self._ensure_reconcile_state()
         library = self.store.get(library_id)
         if not library:
             return
         root = Path(library["directory"])
-        targets: set[str] = set()
+        targets: dict[str, str] = {}
         full_music_fallback = False
         for value in paths:
             if not value:
@@ -11867,7 +12770,8 @@ class LibraryRuntime:
                         # including deleted files whose paths no longer exist.
                         full_music_fallback = True
                         continue
-                targets.add(relative_path.parts[0])
+                target = relative_path.parts[0]
+                targets[_top_level_key(target)] = target
             else:
                 # An event on the library directory itself has no target root
                 # to scope. Queue a full traversal as the safe fallback.
@@ -11893,12 +12797,12 @@ class LibraryRuntime:
             return
         if not targets:
             return
-        deadline = time.time() + WATCHER_RECONCILE_DEBOUNCE_SECONDS
+        event_time = time.time()
         timestamp = now()
         has_queue = self._durable_reconcile_targets_available()
         if not has_queue:
             queued = self._reconcile_targets.setdefault(library_id, set())
-            for target in targets:
+            for target in targets.values():
                 queued.difference_update(
                     {
                         existing
@@ -11915,34 +12819,91 @@ class LibraryRuntime:
             return
         with self._reconcile_state_lock:
             cache = self._load_reconcile_target_cache(library_id)
-            pending = self._reconcile_pending.setdefault(library_id, set())
-            new_records: list[dict[str, object]] = []
-            for target in targets:
-                key = _top_level_key(target)
-                record = cache.get(key)
-                if record is None:
-                    record = {
-                        "top_level_root": target,
-                        "stored_root": target,
-                        "debounce_until": deadline,
-                        "event_count": 1,
-                        "revision": 1,
-                        "first_seen_at": timestamp,
-                        "last_seen_at": timestamp,
-                    }
-                    cache[key] = record
-                    new_records.append(dict(record))
-                    continue
-                record["top_level_root"] = target
-                record["debounce_until"] = deadline
-                record["event_count"] = int(record["event_count"]) + 1
-                record["revision"] = int(record["revision"]) + 1
-                record["last_seen_at"] = timestamp
-                pending.add(key)
-            if new_records:
-                self._persist_new_reconcile_targets(library_id, new_records)
+            if link_move and len(targets) > 1:
+                self._queue_reconcile_roots(
+                    library_id, targets, event_time, timestamp, is_link=True
+                )
+            else:
+                # A call that isn't an explicit move must not link existing
+                # groups just because it includes both as separate targets.
+                partitions: dict[object, dict[str, str]] = {}
+                for key, target in targets.items():
+                    group = cache.get(key, {}).get("move_group")
+                    partitions.setdefault(group, {})[key] = target
+                for partition in partitions.values():
+                    self._queue_reconcile_roots(
+                        library_id, partition, event_time, timestamp, is_link=False
+                    )
         with self.condition:
             self.condition.notify_all()
+
+    def _queue_reconcile_roots(
+        self,
+        library_id: str,
+        targets: dict[str, str],
+        event_time: float,
+        timestamp: str,
+        *,
+        is_link: bool,
+    ) -> None:
+        cache = self._load_reconcile_target_cache(library_id)
+        deadline = event_time + WATCHER_RECONCILE_DEBOUNCE_SECONDS
+        pending = self._reconcile_pending.setdefault(library_id, set())
+        groups = {
+            group for key in targets if (group := cache.get(key, {}).get("move_group"))
+        }
+        members = set(targets)
+        group = None
+        group_started = None
+        if is_link or groups:
+            # A->B followed by B->C is one move cohort. Resetting B's timer
+            # without A would turn the scan into separate add/delete jobs.
+            members.update(
+                key for key, record in cache.items() if record["move_group"] in groups
+            )
+            group = min(groups) if groups else new_id()
+            group_started = min(
+                (
+                    float(cache[key]["move_started_at"])
+                    for key in members
+                    if key in cache and cache[key]["move_started_at"] is not None
+                ),
+                default=event_time,
+            )
+            deadline = min(deadline, group_started + WATCHER_MOVE_DEBOUNCE_MAX_SECONDS)
+        new_target = False
+        for key in members:
+            target = targets.get(key)
+            record = cache.get(key)
+            if record is None:
+                new_target = True
+                cache[key] = {
+                    "top_level_root": target,
+                    "stored_root": None,
+                    "debounce_until": deadline,
+                    "event_count": 1,
+                    "revision": 1,
+                    "first_seen_at": timestamp,
+                    "last_seen_at": timestamp,
+                    "move_group": group,
+                    "move_started_at": group_started,
+                }
+            else:
+                if target is not None:
+                    record["top_level_root"] = target
+                    record["event_count"] = int(record["event_count"]) + 1
+                    record["last_seen_at"] = timestamp
+                record["debounce_until"] = deadline
+                record["revision"] = int(record["revision"]) + 1
+                record["move_group"] = group
+                record["move_started_at"] = group_started
+            pending.add(key)
+        if new_target or is_link:
+            # Persist a link and all its members atomically, including
+            # members already queued before the explicit move arrived.
+            self._persist_reconcile_changes(
+                {library_id: {key: cache[key] for key in members}}
+            )
 
     def _ensure_reconcile_state(self) -> None:
         if not hasattr(self, "_reconcile_state_lock"):
@@ -11972,15 +12933,18 @@ class LibraryRuntime:
             if record is None:
                 record = {
                     "top_level_root": MUSIC_FULL_RECONCILE_TARGET,
-                    "stored_root": MUSIC_FULL_RECONCILE_TARGET,
+                    "stored_root": None,
                     "debounce_until": deadline,
                     "event_count": 1,
                     "revision": 1,
                     "first_seen_at": timestamp,
                     "last_seen_at": timestamp,
+                    "move_group": None,
+                    "move_started_at": None,
                 }
                 cache[key] = record
-                self._persist_new_reconcile_targets(library_id, [dict(record)])
+                self._reconcile_pending.setdefault(library_id, set()).add(key)
+                self._persist_reconcile_changes({library_id: {key: record}})
             else:
                 record["top_level_root"] = MUSIC_FULL_RECONCILE_TARGET
                 record["debounce_until"] = deadline
@@ -12011,11 +12975,20 @@ class LibraryRuntime:
         if library_id in self._reconcile_cache_loaded:
             return cache
         rows = self.store.db.execute(
-            "SELECT top_level_root,debounce_until,event_count,revision,first_seen_at,last_seen_at "
-            "FROM library_reconcile_targets WHERE library_id=?",
+            "SELECT top_level_root,debounce_until,event_count,revision,first_seen_at,last_seen_at,"
+            "move_group,move_started_at FROM library_reconcile_targets WHERE library_id=?",
             (library_id,),
         )
-        for root, deadline, event_count, revision, first_seen, last_seen in rows:
+        for (
+            root,
+            deadline,
+            event_count,
+            revision,
+            first_seen,
+            last_seen,
+            group,
+            started,
+        ) in rows:
             cache[_top_level_key(root)] = {
                 "top_level_root": root,
                 "stored_root": root,
@@ -12024,145 +12997,133 @@ class LibraryRuntime:
                 "revision": int(revision),
                 "first_seen_at": first_seen,
                 "last_seen_at": last_seen,
+                "move_group": group,
+                "move_started_at": started,
             }
         self._reconcile_cache_loaded.add(library_id)
         return cache
 
-    def _persist_new_reconcile_targets(
-        self, library_id: str, records: list[dict[str, object]]
+    def _persist_reconcile_changes(
+        self, changes: dict[str, dict[str, dict[str, object]]]
     ) -> None:
-        if not records:
-            return
+        """Persist selected pending roots while holding the reconcile state lock."""
+        missing_libraries: set[str] = set()
         with self.store.db.transaction() as cursor:
-            cursor.execute("SELECT 1 FROM libraries WHERE id=?", (library_id,))
-            if not cursor.fetchone():
-                self._reconcile_target_cache.pop(library_id, None)
-                self._reconcile_pending.pop(library_id, None)
-                return
-            for record in records:
-                cursor.execute(
-                    """
-                    INSERT INTO library_reconcile_targets
-                        (library_id,top_level_root,debounce_until,event_count,revision,first_seen_at,last_seen_at)
-                    VALUES(?,?,?,?,?,?,?)
-                    ON CONFLICT(library_id,top_level_root) DO UPDATE SET
-                        debounce_until=excluded.debounce_until,
-                        event_count=excluded.event_count,
-                        revision=excluded.revision,
-                        first_seen_at=excluded.first_seen_at,
-                        last_seen_at=excluded.last_seen_at
-                    """,
-                    (
-                        library_id,
+            for library_id, records in changes.items():
+                cursor.execute("SELECT 1 FROM libraries WHERE id=?", (library_id,))
+                if not cursor.fetchone():
+                    missing_libraries.add(library_id)
+                    continue
+                for record in records.values():
+                    values = (
                         record["top_level_root"],
                         record["debounce_until"],
                         record["event_count"],
                         record["revision"],
                         record["first_seen_at"],
                         record["last_seen_at"],
-                    ),
-                )
+                        record["move_group"],
+                        record["move_started_at"],
+                    )
+                    if record["stored_root"] is not None:
+                        cursor.execute(
+                            """
+                            UPDATE library_reconcile_targets
+                            SET top_level_root=?, debounce_until=?, event_count=?,
+                                revision=?, first_seen_at=?, last_seen_at=?,
+                                move_group=?, move_started_at=?
+                            WHERE library_id=? AND top_level_root=?
+                            """,
+                            (*values, library_id, record["stored_root"]),
+                        )
+                        if cursor.rowcount:
+                            continue
+                    cursor.execute(
+                        """
+                        INSERT INTO library_reconcile_targets
+                            (library_id,top_level_root,debounce_until,event_count,revision,
+                             first_seen_at,last_seen_at,move_group,move_started_at)
+                        VALUES(?,?,?,?,?,?,?,?,?)
+                        ON CONFLICT(library_id,top_level_root) DO UPDATE SET
+                            debounce_until=excluded.debounce_until,
+                            event_count=excluded.event_count,
+                            revision=excluded.revision,
+                            first_seen_at=excluded.first_seen_at,
+                            last_seen_at=excluded.last_seen_at,
+                            move_group=excluded.move_group,
+                            move_started_at=excluded.move_started_at
+                        """,
+                        (library_id, *values),
+                    )
+        for library_id, records in changes.items():
+            if library_id in missing_libraries:
+                self._reconcile_target_cache.pop(library_id, None)
+                self._reconcile_cache_loaded.discard(library_id)
+                self._reconcile_pending.pop(library_id, None)
+                continue
+            self._reconcile_pending[library_id].difference_update(records)
+            for record in records.values():
+                record["stored_root"] = record["top_level_root"]
 
-    def _flush_reconcile_updates(self, *, force: bool = False) -> None:
+    def _flush_reconcile_updates(self, *, force: bool = False) -> bool:
         if not self._durable_reconcile_targets_available():
-            return
-        self._ensure_reconcile_state()
+            return True
         current = time.monotonic()
         with self._reconcile_state_lock:
             if not force and (
                 current - self._reconcile_last_flush
                 < WATCHER_RECONCILE_FLUSH_INTERVAL_SECONDS
             ):
-                return
-            snapshots: list[tuple[str, str, dict[str, object]]] = []
+                return True
+            changes: dict[str, dict[str, dict[str, object]]] = {}
             for library_id, keys in self._reconcile_pending.items():
                 cache = self._reconcile_target_cache.get(library_id, {})
-                for key in keys:
-                    record = cache.get(key)
-                    if record is not None:
-                        snapshots.append((library_id, key, dict(record)))
-            if not snapshots:
-                self._reconcile_last_flush = current
-                return
-            for library_id, key, _record in snapshots:
-                self._reconcile_pending.setdefault(library_id, set()).discard(key)
-
-        try:
-            with self.store.db.transaction() as cursor:
-                existing_libraries: dict[str, bool] = {}
-                for library_id, _key, record in snapshots:
-                    if library_id not in existing_libraries:
-                        cursor.execute(
-                            "SELECT 1 FROM libraries WHERE id=?", (library_id,)
-                        )
-                        existing_libraries[library_id] = bool(cursor.fetchone())
-                    if not existing_libraries[library_id]:
-                        continue
-                    cursor.execute(
-                        """
-                        UPDATE library_reconcile_targets
-                        SET top_level_root=?, debounce_until=?, event_count=?,
-                            revision=?, first_seen_at=?, last_seen_at=?
-                        WHERE library_id=? AND top_level_root=?
-                        """,
-                        (
-                            record["top_level_root"],
-                            record["debounce_until"],
-                            record["event_count"],
-                            record["revision"],
-                            record["first_seen_at"],
-                            record["last_seen_at"],
-                            library_id,
-                            record["stored_root"],
-                        ),
-                    )
-                    if cursor.rowcount == 0:
-                        cursor.execute(
-                            """
-                            INSERT INTO library_reconcile_targets
-                                (library_id,top_level_root,debounce_until,event_count,revision,first_seen_at,last_seen_at)
-                            VALUES(?,?,?,?,?,?,?)
-                            """,
-                            (
-                                library_id,
-                                record["top_level_root"],
-                                record["debounce_until"],
-                                record["event_count"],
-                                record["revision"],
-                                record["first_seen_at"],
-                                record["last_seen_at"],
-                            ),
-                        )
-        except Exception:
-            with self._reconcile_state_lock:
-                for library_id, key, _record in snapshots:
-                    self._reconcile_pending.setdefault(library_id, set()).add(key)
-            logger.exception("durable watcher target flush failed")
-            return
-
-        with self._reconcile_state_lock:
-            for library_id, key, record in snapshots:
-                current_record = self._reconcile_target_cache.get(library_id, {}).get(
-                    key
-                )
-                if current_record is not None:
-                    current_record["stored_root"] = record["top_level_root"]
+                records = {key: cache[key] for key in keys if key in cache}
+                if records:
+                    changes[library_id] = records
+            try:
+                if changes:
+                    self._persist_reconcile_changes(changes)
+            except Exception:
+                logger.exception("durable watcher target flush failed")
+                return False
             self._reconcile_last_flush = current
+            return True
 
-    def _forget_reconcile_targets(
+    def _acknowledge_reconcile_targets(
         self, library_id: str, revisions: dict[str, int]
     ) -> None:
-        if not revisions:
-            return
-        self._ensure_reconcile_state()
+        """Acknowledge a move only when its entire claimed cohort is unchanged."""
         with self._reconcile_state_lock:
-            cache = self._reconcile_target_cache.get(library_id, {})
-            pending = self._reconcile_pending.get(library_id, set())
-            for target, revision in revisions.items():
-                key = _top_level_key(target)
-                record = cache.get(key)
-                if record is None or int(record["revision"]) != revision:
-                    continue
+            cache = self._load_reconcile_target_cache(library_id)
+            claimed = {
+                _top_level_key(root): revision for root, revision in revisions.items()
+            }
+            blocked_groups = {
+                group
+                for key, record in cache.items()
+                if (group := record["move_group"]) is not None
+                and claimed.get(key) != int(record["revision"])
+            }
+            acknowledged = set()
+            with self.store.db.transaction() as cursor:
+                for target, revision in revisions.items():
+                    key = _top_level_key(target)
+                    record = cache.get(key)
+                    if record is not None and (
+                        int(record["revision"]) != revision
+                        or record["move_group"] in blocked_groups
+                    ):
+                        continue
+                    cursor.execute(
+                        "DELETE FROM library_reconcile_targets "
+                        "WHERE library_id=? AND top_level_root=? AND revision=?",
+                        (library_id, target, revision),
+                    )
+                    if cursor.rowcount:
+                        acknowledged.add(key)
+            pending = self._reconcile_pending.setdefault(library_id, set())
+            for key in acknowledged:
                 cache.pop(key, None)
                 pending.discard(key)
 
@@ -12581,20 +13542,26 @@ class LibraryRuntime:
                 target_revisions: dict[str, int] = {}
                 library = self.store.get(library_id) or {}
                 if kind == "reconcile" and targets is None:
-                    # Watcher callbacks can continue while this worker is
-                    # being claimed.  Make the latest batched revision
-                    # visible before taking the due-target snapshot.
-                    self._flush_reconcile_updates(force=True)
-                    has_queue = self._durable_reconcile_targets_available()
-                    if has_queue:
-                        rows = self.store.db.execute(
-                            "SELECT top_level_root,revision FROM library_reconcile_targets WHERE library_id=? AND debounce_until<=? ORDER BY top_level_root",
-                            (library_id, time.time()),
+                    if self._durable_reconcile_targets_available():
+                        # Publish the latest grouped revisions and take the
+                        # due-target snapshot under the same watcher lock.
+                        with self._reconcile_state_lock:
+                            if not self._flush_reconcile_updates(force=True):
+                                self.store.update_job(
+                                    job_id,
+                                    state="completed",
+                                    finished_at=now(),
+                                    message="Watcher updates could not be flushed; scan deferred",
+                                )
+                                return
+                            rows = self.store.db.execute(
+                                "SELECT top_level_root,revision FROM library_reconcile_targets "
+                                "WHERE library_id=? AND debounce_until<=? ORDER BY top_level_root",
+                                (library_id, time.time()),
+                            )
+                        targets = set(
+                            {_top_level_key(row[0]): row[0] for row in rows}.values()
                         )
-                        targets_by_key: dict[str, str] = {}
-                        for row in rows:
-                            targets_by_key[_top_level_key(row[0])] = row[0]
-                        targets = set(targets_by_key.values())
                         target_revisions = {row[0]: int(row[1]) for row in rows}
                     else:
                         targets = self._reconcile_targets.pop(library_id, set())
@@ -12675,13 +13642,7 @@ class LibraryRuntime:
                 "terminating",
             }
             if revisions and can_acknowledge:
-                with self.store.db.transaction() as cursor:
-                    for target, revision in revisions.items():
-                        cursor.execute(
-                            "DELETE FROM library_reconcile_targets WHERE library_id=? AND top_level_root=? AND revision=?",
-                            (library_id, target, revision),
-                        )
-                self._forget_reconcile_targets(library_id, revisions)
+                self._acknowledge_reconcile_targets(library_id, revisions)
             with self._active_lock:
                 self._active_jobs.discard(job_id)
                 self._cancel_events.pop(job_id, None)

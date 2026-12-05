@@ -11,6 +11,7 @@ import {
 } from "@tabler/icons-react";
 import { adminFetch, readSession, Session } from "../components/admin-client";
 import { PageHeader, StatusMessage } from "../components/dashboard-surface";
+import { ArtistArtworkSettings } from "./artist-artwork-settings";
 
 type ProviderState = {
 	configured: boolean;
@@ -310,7 +311,7 @@ export default function MetadataPage() {
 					</button>
 				}
 			/>
-			<div className="mt-7 grid gap-6 lg:grid-cols-2">
+			<div className="mt-7 grid grid-cols-1 gap-6 lg:grid-cols-2">
 				<section className="console-card rounded-2xl p-6 lg:col-span-2">
 					<div className="flex items-start justify-between gap-4">
 						<div>
@@ -348,7 +349,7 @@ export default function MetadataPage() {
 						<select
 							value={languageToAdd}
 							onChange={(event) => setLanguageToAdd(event.target.value)}
-							className="console-input h-11 min-w-56 rounded-xl px-4 text-sm outline-none"
+							className="console-input h-11 w-56 max-w-full rounded-xl px-4 text-sm outline-none"
 						>
 							<option value="">Select a language</option>
 							{languageOptions
@@ -816,10 +817,30 @@ export default function MetadataPage() {
 						</div>
 						<IconKey className="text-[#5ee3d8]" size={22} />
 					</div>
-					<p className="mt-3 text-sm leading-6 console-muted">
+					<p className="mt-3 text-sm leading-6 text-[var(--text-2)]">
 						Optional music enrichment for artist, album, and track biographies, tags,
-						and artwork. MusicBrainz and local tags remain authoritative; the key is
-						stored encrypted and is never shown again.
+						and artwork. MusicBrainz and local tags keep working without Last.fm. Your
+						key is stored encrypted and never shown again.
+					</p>
+					<p
+						id="lastfm-api-notice"
+						className="mt-3 text-sm leading-6 text-[var(--text-2)]"
+					>
+						<strong className="font-semibold text-[var(--warning)]">
+							Last.fm Pro is required from 1 December 2026.
+						</strong>{" "}
+						The account that owns the key needs an active Pro subscription to create
+						new keys or fetch metadata with an existing key. The scrobbling exception
+						does not cover ZenStream’s metadata lookups.{" "}
+						<a
+							className="text-[var(--primary)] underline underline-offset-2"
+							href="https://support.last.fm/t/api-update-pro-will-not-be-required-to-use-scrobbling-methods/121188"
+							target="_blank"
+							rel="noreferrer"
+						>
+							Read the Last.fm API announcement
+						</a>
+						.
 					</p>
 					<p className="mt-3 text-xs console-muted">
 						Create a key in the{" "}
@@ -835,6 +856,8 @@ export default function MetadataPage() {
 					</p>
 					<input
 						name="lastfm-api-key"
+						aria-label="Last.fm API key"
+						aria-describedby="lastfm-api-notice"
 						autoComplete="off"
 						value={lastfm}
 						onChange={(event) => setLastfm(event.target.value)}
@@ -895,6 +918,7 @@ export default function MetadataPage() {
 						</div>
 					</div>
 				</div>
+				<ArtistArtworkSettings session={session} />
 			</div>
 			{message && <StatusMessage>{message}</StatusMessage>}
 		</div>

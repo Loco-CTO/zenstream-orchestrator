@@ -140,6 +140,21 @@ def _sample(
         required_fields = set(schema.get("required", []))
         result = {}
         for name, property_schema in properties.items():
+            if owner == "CatalogItem" and name == "artistFollowIdentity":
+                # Generic CatalogItem fixtures model a movie. The music artist
+                # detail fixture covers the optional artist observation instead.
+                continue
+            if owner in {
+                "PlaybackCapabilityRequest",
+                "PlaybackNegotiationResponse",
+            } and name in {
+                "videoStreamingProfile",
+                "videoTargetBitrate",
+                "videoEncoderMaxBitrate",
+            }:
+                # Keep the shared negotiate fixture as the single audio-profile
+                # example. Video and audio profiles are mutually exclusive.
+                continue
             if request and property_schema.get("readOnly"):
                 continue
             if not request and property_schema.get("writeOnly"):
@@ -206,6 +221,8 @@ def _sample(
         normalized = re.sub(r"[^a-z0-9]", "", field.lower())
         if owner == "CatalogItem" and normalized == "type":
             return "movie"
+        if owner == "PlaybackNegotiationResponse" and normalized == "mimetype":
+            return "application/vnd.apple.mpegurl"
         if normalized in {
             "password",
             "currentpassword",

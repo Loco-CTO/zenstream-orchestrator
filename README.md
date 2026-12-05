@@ -40,18 +40,32 @@ Copy `.env.example` to `.env`. The main settings are:
 - `ORCHESTRATOR_HOST` and `ORCHESTRATOR_PORT`: server bind address and port.
 - `ZENSTREAM_PUBLIC_WEB_URL` and `CORS_ORIGINS`: optional settings for a separately hosted web client.
 - NetEase lyrics are enabled by default when a client opens Lyrics or saves a music download. The server checks embedded and sidecar lyrics first and sends the artist and track title to NetEase only on a miss. Set `ZENSTREAM_NETEASE_LYRICS=0` to disable the fallback.
+- [Deezer and UtaiteDB artist artwork](METADATA.md#optional-artist-artwork) is off by default and configured in the administrator Metadata dashboard.
+- `ZENSTREAM_UTAITE_METADATA=1` enables optional [UtaiteDB artist aliases and profile links](METADATA.md#optional-utaitedb-artist-enrichment). It is off by default.
 
 Do not commit `.env` files or credentials. See `.env.example` for the complete list of settings.
 
 ## Quick start
 
-Requires Python 3.14 and FFmpeg/FFprobe. Create and activate a virtual environment, install the dependencies, and run:
+Requires Python 3.14 and FFmpeg/FFprobe. For the administrator dashboard, you also need Node.js 24+ and npm.
+
+Copy `.env.example` to `.env`, replace `SECRET_KEY` with a random secret, and set `METADATA_PATH` to a writable directory. To serve the dashboard from a source checkout, build it before starting the backend:
+
+```sh
+npm --prefix frontend ci --ignore-scripts --no-audit --no-fund
+npm --prefix frontend run build
+```
+
+Create and activate a virtual environment, install the backend dependencies, and start Orchestrator:
 
 ```sh
 python -m venv .venv
+# Activate .venv before running the next two commands.
 python -m pip install -r requirements.txt
 python orchestrator/init.py
 ```
+
+With the port from `.env.example`, open the dashboard at `http://127.0.0.1:9088/web/`. The backend can run without the frontend build, but `/web/` will return 503 until the dashboard assets are built and the backend is restarted.
 
 ## Deployment
 

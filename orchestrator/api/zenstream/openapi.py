@@ -12,6 +12,7 @@ import re
 import warnings
 from copy import deepcopy
 from typing import Any, Literal
+from uuid import UUID
 
 from app.offline_assets import OfflineAssetRequest, OfflineAssetResponse
 from app.offline_bundle import OfflineBundleResponse, OfflineItemBundleResponse
@@ -19,10 +20,12 @@ from app.offline_reconcile import OfflineReconcileRequest, OfflineReconcileRespo
 from app.offline_selections import OfflineSelectionRequest, OfflineSelectionResponse
 from app.offline_sync import AccountSyncRequest, AccountSyncResponse
 from app.storage_overview import StorageOverview
+from app.video_streaming import VideoStreamingProfile
 from fastapi import FastAPI
 from fastapi.openapi.utils import get_openapi
 from fastapi.routing import APIRoute
 from pydantic import BaseModel, ConfigDict, Field
+from pydantic.json_schema import SkipJsonSchema
 
 SCHEMA_REF = "#/components/schemas/{model}"
 
@@ -313,6 +316,14 @@ class PublicConfigResponse(DocsModel):
     apiVersion: int | None = Field(default=None, examples=[2])
     catalog: bool | None = Field(default=None, examples=[True])
     playback: bool | None = Field(default=None, examples=[True])
+    audioStreamingProfiles: list[Literal["data-saver-v1"]] | None = Field(
+        default=None,
+        description="Opt-in audio streaming profiles supported by this server. Absence or an empty list means no profile is advertised.",
+    )
+    videoStreamingProfiles: list[VideoStreamingProfile] | None = Field(
+        default=None,
+        description="Opt-in SDR video streaming profiles with the required local encoders. Absence or an empty list means no profile is advertised.",
+    )
     version: str | None = Field(default=None, examples=["1.5.1"])
     main: str | None = Field(default=None, examples=["1.5.1"])
 
@@ -647,6 +658,11 @@ class CatalogArtistCredit(DocsModel):
     joinPhrase: str | None = Field(default=None, examples=[" feat. "])
 
 
+class ArtistFollowIdentity(DocsModel):
+    musicBrainzId: UUID = Field(examples=["00000000-0000-4000-8000-000000000001"])
+    followingRevision: int = Field(ge=0, examples=[4])
+
+
 class CatalogItem(DocsModel):
     id: str | None = Field(default=None, examples=["item-0001"])
     type: str | None = Field(default=None, examples=["movie"])
@@ -669,6 +685,14 @@ class CatalogItem(DocsModel):
     collectionYearRange: str | None = Field(default=None, examples=["2020-2025"])
     albumId: str | None = Field(default=None, examples=["release-0001"])
     artistId: str | None = Field(default=None, examples=["artist-0001"])
+    artistFollowIdentity: ArtistFollowIdentity | None = Field(
+        default=None,
+        description=(
+            "The unique MusicBrainz identity of this local artist in its library and the "
+            "current account's following revision, captured for this presentation. "
+            "Omitted for non-artists and unresolved or ambiguous artists."
+        ),
+    )
     artistCredits: list[CatalogArtistCredit] | None = Field(
         default=None,
         description="Ordered album or track credits with local artist IDs for navigation.",
@@ -917,6 +941,14 @@ class MusicArtist(DocsModel):
     name: str | None = Field(default=None, examples=["Example Artist"])
     sortName: str | None = Field(default=None, examples=["Artist, Example"])
     musicBrainzId: str | None = Field(default=None, examples=["mbid-example"])
+    artistFollowIdentity: ArtistFollowIdentity | None = Field(
+        default=None,
+        description=(
+            "The unique MusicBrainz identity of this local artist in its library and the "
+            "current account's following revision, captured for this presentation. "
+            "Omitted for non-artists and unresolved or ambiguous artists."
+        ),
+    )
     releases: list[MusicRelease] = Field(default_factory=list)
     tracks: list[MusicTrack] = Field(default_factory=list)
     trackCount: int | None = Field(default=None, examples=[4])
@@ -939,6 +971,15 @@ class MusicTracksResponse(DocsModel):
 class PlaybackCapabilityRequest(DocsModel):
     sourceId: str | None = Field(default=None, examples=["source-0001"])
     playbackAccessMode: str | None = Field(default=None, examples=["lease-v1"])
+    audioStreamingProfile: Literal["data-saver-v1"] | None = Field(
+        default=None,
+        description="Explicitly opt in to bounded audio streaming for an audio-only music source. Omit to keep existing playback behavior.",
+    )
+    videoStreamingProfile: VideoStreamingProfile | None = Field(
+        default=None,
+        description="Explicitly opt in to one fixed initial H.264 HLS video quality. Do not combine with an audio streaming profile; omit to keep existing playback behavior.",
+    )
+    audioStreamId: int | None = Field(default=None, examples=[0])
     device: DeviceMetadata | None = None
     playerEngine: str | None = Field(default=None, examples=["media3"])
     directPlay: bool | None = Field(default=None, examples=[True])
@@ -962,6 +1003,35 @@ class PlaybackNegotiationResponse(DocsModel):
     sessionId: str | None = Field(default=None, examples=["session-0001"])
     viewerId: str | None = Field(default=None, examples=["viewer-0001"])
     sourceId: str | None = Field(default=None, examples=["source-0001"])
+    audioStreamId: int | None = Field(default=None, examples=[0])
+    mode: Literal["audio-transcode", "direct", "remux", "video-transcode"] | None = None
+    audioStreamingProfile: Literal["data-saver-v1"] | None = Field(
+        default=None,
+        description="The explicit audio streaming profile that was honored.",
+    )
+    videoStreamingProfile: VideoStreamingProfile | None = Field(
+        default=None,
+        description="The explicit initial video streaming profile that was honored.",
+    )
+    videoTargetBitrate: int | None = Field(
+        default=None,
+        description="H.264 video encoder target in bits per second. Not a total transport bitrate ceiling.",
+    )
+    videoEncoderMaxBitrate: int | None = Field(
+        default=None,
+        description="H.264 VBV maxrate setting in bits per second. Not a total transport rate ceiling.",
+    )
+    transport: Literal["hls", "direct"] | None = Field(
+        default=None,
+        description="Effective transport for an honored streaming profile.",
+    )
+    audioTargetBitrate: Literal[128000] | None = Field(
+        default=None,
+        description="The AAC encoder target in bits per second when an explicit streaming profile produces audio in HLS. Not a total transport bitrate ceiling.",
+    )
+    mimeType: str | None = Field(
+        default=None, examples=["application/vnd.apple.mpegurl"]
+    )
     mediaType: str | None = Field(default=None, examples=["video/mp4"])
     sources: list[MediaSource] = Field(default_factory=list)
     url: str | None = Field(
@@ -1260,6 +1330,19 @@ class MetadataProviderSettings(DocsModel):
 class MetadataLanguageSettingsResponse(DocsModel):
     locales: list[str] = Field(default_factory=list, examples=[["en-US", "en"]])
     preferNoLanguageForBackdrop: bool | None = Field(default=None, examples=[False])
+
+
+class ArtistArtworkSettings(DocsModel):
+    deezer: bool = Field(examples=[False])
+    utaitedb: bool = Field(examples=[False])
+
+
+class ArtistArtworkSettingsPatch(DocsModel):
+    """Only explicitly edited provider switches; omitted values stay unchanged."""
+
+    model_config = ConfigDict(extra="forbid", json_schema_extra={"minProperties": 1})
+    deezer: bool | SkipJsonSchema[None] = Field(default_factory=lambda: None)
+    utaitedb: bool | SkipJsonSchema[None] = Field(default_factory=lambda: None)
 
 
 class MetadataRefreshSettings(DocsModel):
@@ -1687,6 +1770,8 @@ DOC_MODELS: tuple[type[BaseModel], ...] = (
     BazarrDownloadResponse,
     MetadataProviderSettings,
     MetadataLanguageSettingsResponse,
+    ArtistArtworkSettings,
+    ArtistArtworkSettingsPatch,
     MetadataRefreshSettings,
     MetadataRefreshRequest,
     ProviderCredentialRequest,
@@ -2324,6 +2409,8 @@ _SUMMARY_OVERRIDES = {
     ("GET", "/api/admin/metadata/providers"): "Get metadata provider status",
     ("GET", "/api/admin/metadata/languages"): "Get metadata language settings",
     ("PUT", "/api/admin/metadata/languages"): "Update metadata language settings",
+    ("GET", "/api/admin/metadata/artist-artwork"): "Get artist artwork settings",
+    ("PATCH", "/api/admin/metadata/artist-artwork"): "Update artist artwork settings",
     ("GET", "/api/admin/metadata/refresh/settings"): "Get metadata refresh settings",
     ("PUT", "/api/admin/metadata/refresh/settings"): "Update metadata refresh settings",
     ("POST", "/api/admin/metadata/refresh"): "Queue metadata refresh",
@@ -2656,6 +2743,7 @@ _REQUEST_MODELS: dict[tuple[str, str], type[BaseModel]] = {
     ("PUT", "/api/admin/calendar/settings"): CalendarSettingsUpdate,
     ("PATCH", "/api/notifications/{notification_id}"): NotificationPatchRequest,
     ("PUT", "/api/admin/metadata/languages"): MetadataLanguageSettingsResponse,
+    ("PATCH", "/api/admin/metadata/artist-artwork"): ArtistArtworkSettingsPatch,
     ("PUT", "/api/admin/metadata/refresh/settings"): MetadataRefreshSettings,
     ("POST", "/api/admin/metadata/refresh"): MetadataRefreshRequest,
     ("PUT", "/api/admin/metadata/providers/{provider}"): ProviderCredentialRequest,
@@ -2884,6 +2972,8 @@ _RESPONSE_MODELS: dict[tuple[str, str], type[BaseModel]] = {
     ("GET", "/api/admin/metadata/providers"): MetadataProviderSettings,
     ("GET", "/api/admin/metadata/languages"): MetadataLanguageSettingsResponse,
     ("PUT", "/api/admin/metadata/languages"): MetadataLanguageSettingsResponse,
+    ("GET", "/api/admin/metadata/artist-artwork"): ArtistArtworkSettings,
+    ("PATCH", "/api/admin/metadata/artist-artwork"): ArtistArtworkSettings,
     ("GET", "/api/admin/metadata/refresh/settings"): MetadataRefreshSettings,
     ("PUT", "/api/admin/metadata/refresh/settings"): MetadataRefreshSettings,
     ("POST", "/api/admin/metadata/refresh"): RefreshQueueResponse,
@@ -3009,8 +3099,9 @@ _REQUEST_EXAMPLES: dict[type[BaseModel], Any] = {
     PlaybackCapabilityRequest: {
         "sourceId": "source-0001",
         "playbackAccessMode": "lease-v1",
-        "directPlay": True,
         "playerEngine": "media3",
+        "audioStreamingProfile": "data-saver-v1",
+        "audioStreamId": 0,
     },
     PlaybackAccessRequest: {
         "sourceId": "source-0001",
@@ -3234,6 +3325,8 @@ _RESPONSE_EXAMPLES: dict[type[BaseModel], Any] = {
         "apiVersion": 2,
         "catalog": True,
         "playback": True,
+        "audioStreamingProfiles": ["data-saver-v1"],
+        "videoStreamingProfiles": ["video-480p-v1", "video-720p-v1"],
         "version": "1.5.1",
         "main": "1.5.1",
     },
@@ -3495,6 +3588,8 @@ def _security_for(path: str, method: str) -> list[dict[str, list[Any]]] | list[A
         "/api/admin/login",
     }:
         return []
+    if path == "/api/admin/metadata/artist-artwork":
+        return [{"AdminSessionCookie": []}]
     if path.startswith("/api/admin/"):
         return [
             {"AdminSessionCookie": []},
@@ -3667,13 +3762,18 @@ def _response_for(path: str, method: str) -> dict[str, Any]:
         or "/people/" in path
         or (path.endswith("/avatar") and method == "GET")
     ):
-        media_types = (
-            ("image/webp", "image/gif") if path.endswith("/avatar") else ("image/webp",)
-        )
+        item_artwork = path == "/api/catalog/items/{entity_id}/images/{image_type}"
+        media_types = ("image/webp",)
+        if path.endswith("/avatar"):
+            media_types += ("image/gif",)
+        elif item_artwork:
+            media_types += ("image/jpeg", "image/png")
         result = {
             "200": _binary_response(
                 media_types,
-                "Private image content.",
+                "Private image content. Optional artist artwork may return unmodified original bytes."
+                if item_artwork
+                else "Private image content.",
                 {
                     "Cache-Control": {
                         "description": "Private cache policy for the selected image.",
@@ -3746,7 +3846,7 @@ def _response_for(path: str, method: str) -> dict[str, Any]:
         }
     if method == "GET" and path == "/api/admin/storage":
         result["202"] = _empty_response(
-            "Storage measurement is in progress.",
+            "Storage measurement is in progress. Request includePending to receive available results.",
             {
                 "Retry-After": {
                     "description": "Seconds before polling again.",
@@ -3852,6 +3952,8 @@ def _apply_operation_contract(
             "required": False,
             "content": _json_content(model, _REQUEST_EXAMPLES.get(model)),
         }
+        if (method, path) == ("PATCH", "/api/admin/metadata/artist-artwork"):
+            body["required"] = True
         if path == "/api/account/avatar":
             body = {
                 "required": True,

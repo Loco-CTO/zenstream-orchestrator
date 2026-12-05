@@ -2,6 +2,7 @@ import tempfile
 import threading
 import time
 import unittest
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from pathlib import Path
 from unittest.mock import patch
 
@@ -10,38 +11,41 @@ from sqlalchemy.exc import TimeoutError as SQLAlchemyTimeoutError
 
 
 class DatabaseHandlerTest(unittest.TestCase):
-    def test_file_reads_use_a_connection_per_thread(self):
+    def test_concurrent_file_reads_use_distinct_connections(self):
         with tempfile.TemporaryDirectory() as directory:
             database = DatabaseHandler(
                 "sqlite", {}, str(Path(directory) / "orchestrator.db")
             )
-            database.execute("CREATE TABLE values_table(value INTEGER)")
-            database.execute("INSERT INTO values_table VALUES(1)")
-            connections = []
-            lock = threading.Lock()
-            barrier = threading.Barrier(2)
+            try:
+                database.execute("CREATE TABLE values_table(value INTEGER)")
+                database.execute("INSERT INTO values_table VALUES(1)")
+                both_checked_out = threading.Barrier(2, timeout=5)
 
-            def read_value():
-                barrier.wait()
-                with database.read_session(label="test:per_thread"):
-                    self.assertEqual(
-                        database.read_execute("SELECT value FROM values_table"),
-                        [(1,)],
-                    )
-                    with lock:
-                        connections.append(id(database.read_local.connection))
+                def read_value():
+                    with database.read_session(label="test:per_thread"):
+                        connection = database.read_local.connection.connection
+                        # Sequential leases may legitimately reuse one pooled
+                        # connection. Keep both leases open until both check out.
+                        both_checked_out.wait()
+                        self.assertEqual(
+                            database.read_execute("SELECT value FROM values_table"),
+                            [(1,)],
+                        )
+                        return connection.driver_connection
 
-            first = threading.Thread(target=read_value)
-            second = threading.Thread(target=read_value)
-            first.start()
-            second.start()
-            first.join()
-            second.join()
-            database.close()
-
-        self.assertEqual(len(set(connections)), 2)
-        self.assertIsNone(getattr(database.read_local, "connection", None))
-        self.assertEqual(database.metrics()["reader_active"], 0)
+                with ThreadPoolExecutor(max_workers=2) as pool:
+                    jobs = [pool.submit(read_value) for _ in range(2)]
+                    try:
+                        first, second = (
+                            job.result() for job in as_completed(jobs, timeout=10)
+                        )
+                    finally:
+                        both_checked_out.abort()
+                    self.assertIsNot(first, second)
+                self.assertIsNone(getattr(database.read_local, "connection", None))
+                self.assertEqual(database.metrics()["reader_active"], 0)
+            finally:
+                database.close()
 
     def test_reader_leases_release_on_success_and_exception(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -266,34 +270,51 @@ class DatabaseHandlerTest(unittest.TestCase):
 
     def test_writer_gate_admits_waiters_in_arrival_order(self):
         database = DatabaseHandler("sqlite", {}, ":memory:")
-        database.execute("CREATE TABLE values_table(value INTEGER)")
-        holder_ready = threading.Event()
-        release_holder = threading.Event()
-        order = []
-
-        def holder():
-            with database.transaction():
-                holder_ready.set()
-                self.assertTrue(release_holder.wait(2))
-
-        def writer(value):
-            database.execute("INSERT INTO values_table VALUES(?)", (value,))
-            order.append(value)
-
-        holding = threading.Thread(target=holder)
-        holding.start()
-        self.assertTrue(holder_ready.wait(2))
-        writers = []
-        for value in range(4):
-            thread = threading.Thread(target=writer, args=(value,))
-            thread.start()
-            writers.append(thread)
-            time.sleep(0.02)
-        release_holder.set()
-        holding.join(2)
-        for thread in writers:
-            thread.join(2)
         try:
-            self.assertEqual(order, [0, 1, 2, 3])
+            database.execute("CREATE TABLE values_table(value INTEGER)")
+            holder_ready = threading.Event()
+            release_holder = threading.Event()
+            waiting = [threading.Event() for _ in range(4)]
+            writer_local = threading.local()
+            condition = database.lock._condition
+            original_wait = condition.wait
+
+            def observe_wait(timeout=None):
+                # A waiter is in the gate's queue once it reaches the wait
+                # after taking a ticket, not as soon as the thread starts.
+                waiting[writer_local.value].set()
+                return original_wait(timeout)
+
+            def holder():
+                with database.transaction():
+                    holder_ready.set()
+                    self.assertTrue(release_holder.wait(10))
+
+            def writer(value):
+                writer_local.value = value
+                database.execute("INSERT INTO values_table VALUES(?)", (value,))
+
+            with (
+                patch.object(condition, "wait", side_effect=observe_wait),
+                ThreadPoolExecutor(max_workers=5) as pool,
+            ):
+                holding = pool.submit(holder)
+                writers = []
+                try:
+                    self.assertTrue(holder_ready.wait(2))
+                    for value, queued in enumerate(waiting):
+                        writers.append(pool.submit(writer, value))
+                        self.assertTrue(queued.wait(2), f"Writer {value} did not queue")
+                finally:
+                    release_holder.set()
+                holding.result(timeout=5)
+                for future in writers:
+                    future.result(timeout=5)
+
+            # Thread return order is not commit order; read actual inserts.
+            self.assertEqual(
+                database.execute("SELECT value FROM values_table ORDER BY rowid"),
+                [(0,), (1,), (2,), (3,)],
+            )
         finally:
             database.close()

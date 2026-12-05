@@ -10,11 +10,8 @@ from datetime import datetime, timedelta, timezone
 
 from app.config import Config
 from app.models.metadata import _fernet
-from argon2 import PasswordHasher
-from argon2.exceptions import InvalidHashError, VerifyMismatchError
+from app.passwords import password_hasher, verify_password
 from cryptography.fernet import InvalidToken
-
-_hasher = PasswordHasher()
 
 
 def _now() -> datetime:
@@ -134,38 +131,29 @@ class Account:
             with self.db.transaction() as cursor:
                 cursor.execute(
                     "INSERT INTO users(id,username,password,password_scheme,disabled) VALUES(?,?,?,?,0)",
-                    (user_id, username, _hasher.hash(password), "argon2id"),
+                    (user_id, username, password_hasher.hash(password), "argon2id"),
                 )
         except Exception as error:
             raise ValueError("Username is already in use.") from error
         return self.public(self._row(user_id=user_id, read_only=True))
 
-    @staticmethod
-    def _password_matches(row, password: str) -> bool:
-        scheme = row[3] or "sha256"
-        if scheme == "argon2id":
-            try:
-                return _hasher.verify(row[2], password)
-            except (VerifyMismatchError, InvalidHashError):
-                return False
-        return secrets.compare_digest(
-            row[2], hashlib.sha256(password.encode("utf-8")).hexdigest()
-        )
-
     def authenticate_password(self, username: str, password: str) -> dict | None:
         row = self._row(username=username, read_only=True)
         if not row or row[4]:
             return None
-        scheme = row[3] or "sha256"
-        valid = self._password_matches(row, password)
-        if not valid:
+        stored, scheme = row[2:4]
+        if not verify_password(stored, scheme, password):
             return None
-        if scheme != "argon2id" or _hasher.check_needs_rehash(row[2]):
-            self.db.execute(
-                "UPDATE users SET password=?,password_scheme='argon2id' WHERE id=?",
-                (_hasher.hash(password), row[0]),
-            )
-            row = self._row(user_id=row[0], read_only=True)
+        if scheme != "argon2id" or password_hasher.check_needs_rehash(stored):
+            replacement = password_hasher.hash(password)
+            with self.db.transaction() as cursor:
+                cursor.execute(
+                    "UPDATE users SET password=?,password_scheme='argon2id' "
+                    "WHERE id=? AND COALESCE(disabled,0)=0 AND password=? AND password_scheme=?",
+                    (replacement, row[0], stored, scheme),
+                )
+                if cursor.rowcount != 1:
+                    return None
         return self.public(row)
 
     def create_session(
@@ -734,7 +722,7 @@ class Account:
             raise KeyError("User not found.")
         self.db.execute(
             "UPDATE users SET password=?,password_scheme='argon2id',disabled=0 WHERE id=?",
-            (_hasher.hash(password), user_id),
+            (password_hasher.hash(password), user_id),
         )
         self.revoke_user(user_id)
         return self.public(self._row(user_id=user_id, read_only=True))
@@ -754,18 +742,22 @@ class Account:
         row = self._row(user_id=user_id, read_only=True)
         if not row:
             raise KeyError("User not found.")
-        if not current_password or not self._password_matches(row, current_password):
+        stored, scheme = row[2:4]
+        if not current_password or not verify_password(
+            stored, scheme, current_password
+        ):
             raise ValueError("Current password is incorrect.")
 
-        password_hash = _hasher.hash(new_password)
+        password_hash = password_hasher.hash(new_password)
         session_ids = self._session_ids_for_user(user_id)
         with self.db.transaction() as cursor:
             cursor.execute(
-                "UPDATE users SET password=?,password_scheme='argon2id',disabled=0 WHERE id=?",
-                (password_hash, user_id),
+                "UPDATE users SET password=?,password_scheme='argon2id',disabled=0 "
+                "WHERE id=? AND password=? AND password_scheme=?",
+                (password_hash, user_id, stored, scheme),
             )
             if cursor.rowcount != 1:
-                raise KeyError("User not found.")
+                raise ValueError("Current password is incorrect.")
             if self._supports_refresh_schema():
                 revoked_at = _iso()
                 cursor.execute(

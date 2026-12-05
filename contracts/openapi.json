@@ -11261,6 +11261,30 @@
       },
       "StorageOverview": {
         "properties": {
+          "cacheMeasuredAt": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Cachemeasuredat"
+          },
+          "cacheStatus": {
+            "default": "pending",
+            "enum": [
+              "pending",
+              "delayed",
+              "ready",
+              "failed"
+            ],
+            "title": "Cachestatus",
+            "type": "string"
+          },
           "categories": {
             "items": {
               "$ref": "#/components/schemas/StorageUsage"
@@ -11276,6 +11300,24 @@
           "totalBytes": {
             "title": "Totalbytes",
             "type": "integer"
+          },
+          "volumeStatus": {
+            "default": "pending",
+            "enum": [
+              "pending",
+              "delayed",
+              "ready",
+              "failed"
+            ],
+            "title": "Volumestatus",
+            "type": "string"
+          },
+          "volumes": {
+            "items": {
+              "$ref": "#/components/schemas/VolumeUsage"
+            },
+            "title": "Volumes",
+            "type": "array"
           }
         },
         "required": [
@@ -12694,6 +12736,41 @@
           }
         },
         "title": "ViewerHeartbeatRequest",
+        "type": "object"
+      },
+      "VolumeUsage": {
+        "properties": {
+          "freeBytes": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Freebytes"
+          },
+          "path": {
+            "title": "Path",
+            "type": "string"
+          },
+          "totalBytes": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Totalbytes"
+          }
+        },
+        "required": [
+          "path"
+        ],
+        "title": "VolumeUsage",
         "type": "object"
       },
       "WatchHistoryPreferences": {
@@ -23580,15 +23657,28 @@
         "operationId": "get_api_admin_storage",
         "parameters": [
           {
-            "description": "Request a fresh storage measurement.",
+            "description": "Refresh managed storage and volume capacity in the background.",
             "example": false,
             "in": "query",
             "name": "refresh",
             "required": false,
             "schema": {
               "default": false,
-              "description": "Request a fresh storage measurement.",
+              "description": "Refresh managed storage and volume capacity in the background.",
               "title": "Refresh",
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "Return indexed media and available results while measurement runs.",
+            "example": false,
+            "in": "query",
+            "name": "includePending",
+            "required": false,
+            "schema": {
+              "default": false,
+              "description": "Return indexed media and available results while measurement runs.",
+              "title": "Includepending",
               "type": "boolean"
             }
           },
@@ -23640,7 +23730,7 @@
             "description": "The operation completed successfully."
           },
           "202": {
-            "description": "Storage measurement is in progress.",
+            "description": "Storage measurement is in progress. Request includePending to receive available results.",
             "headers": {
               "Retry-After": {
                 "description": "Seconds before polling again.",

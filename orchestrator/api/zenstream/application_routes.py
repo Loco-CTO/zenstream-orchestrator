@@ -883,19 +883,33 @@ async def admin_update_profile(
 async def admin_storage(
     request: Request,
     response: Response,
-    refresh: bool = Query(False, description="Request a fresh storage measurement."),
+    refresh: bool = Query(
+        False,
+        description="Refresh managed storage and volume capacity in the background.",
+    ),
+    includePending: bool = Query(
+        False,
+        description="Return indexed media and available results while measurement runs.",
+    ),
     Username: str | None = Header(None),
     TOKEN: str | None = Header(None),
 ):
     await _admin_request_async(request, Username, TOKEN)
-    pending, overview = await storage_overview(refresh)
     headers = {"Cache-Control": "no-store"}
-    if pending:
-        return Response(status_code=202, headers={**headers, "Retry-After": "2"})
-    if overview is None:
+    try:
+        overview = await storage_overview(refresh)
+    except Exception as error:
+        get_logger("storage").exception("could not read indexed storage")
         raise HTTPException(
             503, "Storage usage could not be measured.", headers=headers
-        )
+        ) from error
+    if not includePending:
+        if overview.cacheStatus in {"pending", "delayed"}:
+            return Response(status_code=202, headers={**headers, "Retry-After": "2"})
+        if overview.cacheStatus == "failed" and overview.cacheMeasuredAt is None:
+            raise HTTPException(
+                503, "Storage usage could not be measured.", headers=headers
+            )
     response.headers.update(headers)
     return overview
 

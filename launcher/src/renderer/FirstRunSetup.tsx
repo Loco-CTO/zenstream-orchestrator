@@ -246,43 +246,7 @@ function ServerSettings({
           </button>
         </div>
 
-        <details className="setup-network">
-          <summary>Connection settings</summary>
-          <p>
-            Choose whether Orchestrator listens on this PC only or on your
-            network as well.
-          </p>
-          <div className="setup-network-fields">
-            <div>
-              <label htmlFor="setup-host">Server access</label>
-              <div className="input-with-action">
-                <select
-                  id="setup-host"
-                  value={draft.ORCHESTRATOR_HOST}
-                  onChange={(event) =>
-                    onField("ORCHESTRATOR_HOST", event.target.value)
-                  }
-                >
-                  <option value="127.0.0.1">This PC only</option>
-                  <option value="0.0.0.0">This PC and the network</option>
-                </select>
-              </div>
-            </div>
-            <div>
-              <label htmlFor="setup-port">Port</label>
-              <div className="input-with-action">
-                <input
-                  id="setup-port"
-                  inputMode="numeric"
-                  value={draft.ORCHESTRATOR_PORT}
-                  onChange={(event) =>
-                    onField("ORCHESTRATOR_PORT", event.target.value)
-                  }
-                />
-              </div>
-            </div>
-          </div>
-        </details>
+        <ConnectionSettings draft={draft} onField={onField} />
       </fieldset>
 
       {(launching || serverError) && (
@@ -442,44 +406,10 @@ function LibrarySettings({
         clients.
       </p>
       <fieldset className="setup-library-fields" disabled={busy}>
-        <div className="setup-library-pair">
-          <div>
-            <label htmlFor="setup-library-name">Library name</label>
-            <div className="input-with-action">
-              <input
-                id="setup-library-name"
-                placeholder="My movies"
-                required
-                value={libraryDraft.name}
-                onChange={(event) =>
-                  setLibraryDraft({
-                    ...libraryDraft,
-                    name: event.target.value,
-                  })
-                }
-              />
-            </div>
-          </div>
-          <div>
-            <label htmlFor="setup-library-type">Media type</label>
-            <div className="input-with-action">
-              <select
-                id="setup-library-type"
-                value={libraryDraft.type}
-                onChange={(event) =>
-                  setLibraryDraft({
-                    ...libraryDraft,
-                    type: event.target.value as SetupLibraryInput["type"],
-                  })
-                }
-              >
-                <option value="movies">Movies</option>
-                <option value="tv_series">TV shows</option>
-                <option value="music">Music</option>
-              </select>
-            </div>
-          </div>
-        </div>
+        <LibraryNameAndType
+          libraryDraft={libraryDraft}
+          setLibraryDraft={setLibraryDraft}
+        />
         <div>
           <label htmlFor="setup-library-directory">Media folder</label>
           <div className="input-with-action">
@@ -530,5 +460,98 @@ function LibrarySettings({
         )}
       </div>
     </form>
+  );
+}
+
+/** Show network settings separately from the basic server fields. */
+function ConnectionSettings({
+  draft,
+  onField,
+}: Pick<FirstRunSetupProps, "draft" | "onField">) {
+  return (
+    <details className="setup-network">
+      <summary>Connection settings</summary>
+      <p>
+        Choose whether Orchestrator listens on this PC only or on your network
+        as well.
+      </p>
+      <div className="setup-network-fields">
+        <div>
+          <label htmlFor="setup-host">Server access</label>
+          <div className="input-with-action">
+            <select
+              id="setup-host"
+              value={draft.ORCHESTRATOR_HOST}
+              onChange={(event) =>
+                onField("ORCHESTRATOR_HOST", event.target.value)
+              }
+            >
+              <option value="127.0.0.1">This PC only</option>
+              <option value="0.0.0.0">This PC and the network</option>
+            </select>
+          </div>
+        </div>
+        <div>
+          <label htmlFor="setup-port">Port</label>
+          <div className="input-with-action">
+            <input
+              id="setup-port"
+              inputMode="numeric"
+              value={draft.ORCHESTRATOR_PORT}
+              onChange={(event) =>
+                onField("ORCHESTRATOR_PORT", event.target.value)
+              }
+            />
+          </div>
+        </div>
+      </div>
+    </details>
+  );
+}
+
+/** Collect the display name and supported media type for a library. */
+function LibraryNameAndType({
+  libraryDraft,
+  setLibraryDraft,
+}: Pick<LibrarySettingsProps, "libraryDraft" | "setLibraryDraft">) {
+  return (
+    <div className="setup-library-pair">
+      <div>
+        <label htmlFor="setup-library-name">Library name</label>
+        <div className="input-with-action">
+          <input
+            id="setup-library-name"
+            placeholder="My movies"
+            required
+            value={libraryDraft.name}
+            onChange={(event) =>
+              setLibraryDraft({
+                ...libraryDraft,
+                name: event.target.value,
+              })
+            }
+          />
+        </div>
+      </div>
+      <div>
+        <label htmlFor="setup-library-type">Media type</label>
+        <div className="input-with-action">
+          <select
+            id="setup-library-type"
+            value={libraryDraft.type}
+            onChange={(event) =>
+              setLibraryDraft({
+                ...libraryDraft,
+                type: event.target.value as SetupLibraryInput["type"],
+              })
+            }
+          >
+            <option value="movies">Movies</option>
+            <option value="tv_series">TV shows</option>
+            <option value="music">Music</option>
+          </select>
+        </div>
+      </div>
+    </div>
   );
 }

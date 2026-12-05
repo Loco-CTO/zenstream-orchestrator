@@ -12,8 +12,8 @@ This repository owns the FastAPI Orchestrator, SQLite persistence, catalog scann
 - `orchestrator/test/` and `tests/` — backend and repository-level tests.
 - `contracts/` — generated OpenAPI snapshot, client fixtures, and exact breaking-change exceptions.
 - `frontend/app/web/` — separately authenticated administrator dashboard routes.
-- `launcher/` — Windows Electron host and its tests.
-- `launcher/installer.nsh` — NSIS install summary, saved shortcut preferences, and Finish actions. Keep its first-run configuration action in sync with the launcher's `--first-run-config` mode, which opens Configuration without automatically starting the backend. Validate installer changes with a fresh Windows install, an upgrade, and an uninstall.
+- `launcher/` — Windows Electron host and its tests. New launcher profiles complete server settings, administrator sign-in, and the first media library in the setup guide. Existing profiles retain the normal launch behavior. Setup uses the existing administrator API through a temporary Electron session limited to loopback. Windows secure storage protects pending administrator credentials until copied.
+- `launcher/installer.nsh` — NSIS install summary, saved shortcut preferences, and Finish actions. Keep its first-run configuration action in sync with the launcher's `--first-run-config` mode, which opens guided setup for new profiles and Configuration for existing profiles without automatically starting the backend. Validate installer changes with a fresh Windows install, an upgrade, and an uninstall.
 - `docs/` — architecture and focused service behavior guides.
 
 ## Important boundaries

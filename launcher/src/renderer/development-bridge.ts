@@ -95,6 +95,7 @@ export function createDevelopmentBridge(): LauncherBridge {
       config: structuredClone(config),
       state: { ...state },
       credentials: null,
+      firstRunPending: false,
     }),
     saveConfig: async (request) => ({
       config: {
@@ -123,6 +124,10 @@ export function createDevelopmentBridge(): LauncherBridge {
     clearLogs: async () => undefined,
     exportLogs: async () => false,
     copyAndAcknowledgeCredentials: async () => undefined,
+    signInForSetup: async () => null,
+    chooseSetupLibraryFolder: async () => null,
+    addSetupLibrary: async ({ name, directory }) => ({ name, directory }),
+    completeFirstRun: async () => undefined,
     onOpenConfiguration: () => () => undefined,
     onState: (listener) => {
       stateListeners.add(listener);

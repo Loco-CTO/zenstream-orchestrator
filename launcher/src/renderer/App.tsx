@@ -37,6 +37,8 @@ import type {
   SecretChange,
 } from "../shared";
 
+import { FirstRunSetup } from "./FirstRunSetup";
+
 type Tab = "configuration" | "logs";
 type InputType = "text" | "number" | "select" | "checkbox";
 
@@ -260,6 +262,7 @@ const statusLabels: Record<LifecycleStatus, string> = {
 
 export default function App() {
   const [tab, setTab] = useState<Tab>("configuration");
+  const [firstRunPending, setFirstRunPending] = useState(false);
   const [config, setConfig] = useState<EditableConfig | null>(null);
   const [draft, setDraft] = useState<EnvironmentConfig | null>(null);
   const [state, setState] = useState<LauncherState>(emptyState);
@@ -289,6 +292,7 @@ export default function App() {
       .initialize()
       .then((initial) => {
         setConfig(initial.config);
+        setFirstRunPending(initial.firstRunPending);
         setDraft(initial.config.environment);
         setStartWithWindows(initial.config.startWithWindows);
         setState(initial.state);
@@ -316,26 +320,28 @@ export default function App() {
     }
   }
 
-  async function save(restart: boolean) {
+  async function saveChanges(restart: boolean) {
     if (!draft) return;
     const secret: SecretChange =
       secretMode === "replace"
         ? { mode: "replace", value: secretValue }
         : { mode: secretMode };
+    const result = await window.zenstreamLauncher.saveConfig({
+      environment: draft,
+      secret,
+      startWithWindows,
+      restart,
+    });
+    setConfig(result.config);
+    setDraft(result.config.environment);
+    setState(result.state);
+    setSecretMode("keep");
+    setSecretValue("");
+  }
+
+  async function save(restart: boolean) {
     await run(
-      async () => {
-        const result = await window.zenstreamLauncher.saveConfig({
-          environment: draft,
-          secret,
-          startWithWindows,
-          restart,
-        });
-        setConfig(result.config);
-        setDraft(result.config.environment);
-        setState(result.state);
-        setSecretMode("keep");
-        setSecretValue("");
-      },
+      () => saveChanges(restart),
       restart
         ? "Configuration saved and restart requested."
         : "Configuration saved.",
@@ -384,6 +390,45 @@ export default function App() {
         <p>Preparing ZenStream Orchestrator…</p>
         {error && <p className="inline-error">{error}</p>}
       </main>
+    );
+  }
+
+  if (firstRunPending) {
+    return (
+      <FirstRunSetup
+        key={state.status === "running" ? state.pid : "setup-server"}
+        draft={draft}
+        state={state}
+        credentials={credentials}
+        busy={busy}
+        error={error}
+        notice={notice}
+        onField={updateField}
+        onBrowse={() =>
+          void run(async () => {
+            const directory =
+              await window.zenstreamLauncher.chooseDirectory("METADATA_PATH");
+            if (directory) updateField("METADATA_PATH", directory);
+          })
+        }
+        onStart={() =>
+          void run(async () => {
+            await saveChanges(false);
+            await window.zenstreamLauncher.start();
+          })
+        }
+        run={run}
+        onOpenLogs={() =>
+          void run(() => window.zenstreamLauncher.openLogsFolder())
+        }
+        onFinish={() =>
+          void run(async () => {
+            await window.zenstreamLauncher.completeFirstRun();
+            setFirstRunPending(false);
+            await window.zenstreamLauncher.openDashboard();
+          })
+        }
+      />
     );
   }
 
@@ -1179,5 +1224,9 @@ function prependBounded(
 }
 
 function messageFor(reason: unknown): string {
-  return reason instanceof Error ? reason.message : String(reason);
+  const message = reason instanceof Error ? reason.message : String(reason);
+  return message.replace(
+    /^Error invoking remote method '[^']+': (?:Error: )?/,
+    "",
+  );
 }

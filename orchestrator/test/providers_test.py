@@ -285,6 +285,62 @@ class MusicBrainzLookupTest(unittest.TestCase):
         self.assertEqual(value["albumType"], "EP")
         self.assertEqual(value["albumSecondaryTypes"], ["Live", "Remix"])
 
+    def test_relationship_ids_use_the_provider_hostname(self):
+        resources = (
+            "https://www.imdb.com/title/tt1234567/",
+            "https://WWW.THEMOVIEDB.ORG/movie/42-title?source=imdb.com",
+            "http://themoviedb.org/tv/73",
+            "https://thetvdb.com/series/123/",
+            "https://www.thetvdb.com/movies/456#themoviedb.org",
+        )
+
+        value = MusicBrainzClient.normalize(
+            "work",
+            "work-id",
+            {"relations": [{"url": {"resource": resource}} for resource in resources]},
+        )
+
+        self.assertEqual(
+            [
+                (entry["provider"], entry["identifierType"], entry["id"])
+                for entry in value["ids"]
+            ],
+            [
+                ("musicbrainz", "work", "work-id"),
+                ("imdb", "work", "tt1234567"),
+                ("tmdb", "work", "42"),
+                ("tmdb", "work", "73"),
+                ("tvdb", "work", "123"),
+                ("tvdb", "work", "456"),
+            ],
+        )
+
+    def test_relationship_ids_ignore_unsupported_urls(self):
+        resources = (
+            "https://metadata.example/title/tt1234567",
+            "https://metadata.example/?related=www.imdb.com/title/tt1234567",
+            "https://themoviedb.org/title/tt1234567",
+            "https://www.imdb.com/title/tt1234567extra",
+            "https://www.thetvdb.com/movies/title#https://themoviedb.org/movie/42",
+            "ftp://www.imdb.com/title/tt1234567",
+            "https://[invalid",
+        )
+
+        value = MusicBrainzClient.normalize(
+            "work",
+            "work-id",
+            {
+                "relationships": [
+                    {"url": {"resource": resource}} for resource in resources
+                ]
+            },
+        )
+
+        self.assertEqual(
+            value["ids"],
+            [{"provider": "musicbrainz", "identifierType": "work", "id": "work-id"}],
+        )
+
     def test_recording_normalization_keeps_work_provider_ids(self):
         value = MusicBrainzClient.normalize(
             "track",

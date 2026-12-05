@@ -13,7 +13,7 @@ This repository owns the FastAPI Orchestrator, SQLite persistence, catalog scann
 - `contracts/` — generated OpenAPI snapshot, client fixtures, and exact breaking-change exceptions.
 - `frontend/app/web/` — separately authenticated administrator dashboard routes.
 - `launcher/` — Windows Electron host and its tests.
-- `launcher/installer.nsh` — NSIS shortcut options and saved install preferences. Validate changes with a fresh Windows install, an upgrade, and an uninstall.
+- `launcher/installer.nsh` — NSIS install summary, saved shortcut preferences, and Finish actions. Keep its first-run configuration action in sync with the launcher's `--first-run-config` mode, which opens Configuration without automatically starting the backend. Validate installer changes with a fresh Windows install, an upgrade, and an uninstall.
 - `docs/` — architecture and focused service behavior guides.
 
 ## Important boundaries

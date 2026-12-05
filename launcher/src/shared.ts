@@ -122,6 +122,7 @@ export interface LauncherBridge {
   clearLogs(): Promise<void>;
   exportLogs(): Promise<boolean>;
   copyAndAcknowledgeCredentials(): Promise<void>;
+  onOpenConfiguration(callback: () => void): () => void;
   onState(callback: (state: LauncherState) => void): () => void;
   onPersistedLog(callback: (entry: PagedLogEntry) => void): () => void;
   onLogsReset(callback: () => void): () => void;

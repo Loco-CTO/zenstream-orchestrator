@@ -123,6 +123,7 @@ export function createDevelopmentBridge(): LauncherBridge {
     clearLogs: async () => undefined,
     exportLogs: async () => false,
     copyAndAcknowledgeCredentials: async () => undefined,
+    onOpenConfiguration: () => () => undefined,
     onState: (listener) => {
       stateListeners.add(listener);
       return () => stateListeners.delete(listener);

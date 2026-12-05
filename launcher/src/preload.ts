@@ -45,6 +45,8 @@ const bridge: LauncherBridge = {
   exportLogs: () => ipcRenderer.invoke("launcher:export-logs"),
   copyAndAcknowledgeCredentials: () =>
     ipcRenderer.invoke("launcher:copy-and-acknowledge-credentials"),
+  onOpenConfiguration: (callback) =>
+    subscribe("launcher:open-configuration", callback),
   onState: (callback: (state: LauncherState) => void) =>
     subscribe("launcher:state", callback),
   onPersistedLog: (callback: (entry: PagedLogEntry) => void) =>

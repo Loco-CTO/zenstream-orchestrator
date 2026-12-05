@@ -279,6 +279,9 @@ export default function App() {
   }, [tab]);
 
   useEffect(() => {
+    const stopOpenConfiguration = window.zenstreamLauncher.onOpenConfiguration(
+      () => setTab("configuration"),
+    );
     const stopState = window.zenstreamLauncher.onState(setState);
     const stopCredentials =
       window.zenstreamLauncher.onCredentials(setCredentials);
@@ -293,6 +296,7 @@ export default function App() {
       })
       .catch((reason) => setError(messageFor(reason)));
     return () => {
+      stopOpenConfiguration();
       stopState();
       stopCredentials();
     };

@@ -41,6 +41,8 @@ let tray: Tray | null = null;
 let pendingCredentials: BootstrapCredentials | null = null;
 let quitRequested = false;
 let exitReady = false;
+const firstRunConfigOption = "--first-run-config";
+let openFirstRunConfig = process.argv.includes(firstRunConfigOption);
 let packagedBackendCommand: BackendCommand | null = null;
 
 const supervisor = new BackendSupervisor({
@@ -359,7 +361,9 @@ function createWindow(): void {
     void mainWindow.loadFile(path.join(__dirname, "../../dist/index.html"));
   }
   mainWindow.once("ready-to-show", () => {
-    if (!process.argv.includes("--hidden")) mainWindow?.show();
+    if (openFirstRunConfig || !process.argv.includes("--hidden")) {
+      mainWindow?.show();
+    }
   });
 }
 
@@ -442,7 +446,14 @@ async function requestQuit(): Promise<void> {
 if (!app.requestSingleInstanceLock()) {
   app.quit();
 } else {
-  app.on("second-instance", showWindow);
+  app.on("second-instance", (_event, commandLine) => {
+    if (commandLine.includes(firstRunConfigOption)) {
+      openFirstRunConfig = true;
+      if (!mainWindow) return;
+      send("launcher:open-configuration", undefined);
+    }
+    showWindow();
+  });
   app.on("before-quit", (event) => {
     if (!exitReady) {
       event.preventDefault();
@@ -472,7 +483,7 @@ if (!app.requestSingleInstanceLock()) {
       tray = new Tray(iconPath());
       tray.on("click", showWindow);
       rebuildTray();
-      await supervisor.start();
+      if (!openFirstRunConfig) await supervisor.start();
     })
     .catch((error) => {
       dialog.showErrorBox("Launcher startup failed", String(error));

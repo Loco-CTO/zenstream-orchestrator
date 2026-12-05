@@ -313,7 +313,9 @@ def account_from_access(
                 entity_id=entity_id,
                 source_id=source_id,
                 playback_session_id=playback_session_id,
+                include_viewer=playback_session_id is not None,
             )
+            request.state.playback_viewer_id = account.pop("playbackViewerId", None)
         except HTTPException as error:
             logger.warning(
                 "playback lease authorization failed status=%s entity_id=%s source_id=%s session_id=%s",
@@ -364,7 +366,7 @@ def account_from_access(
     return account_model.public(rows[0])
 
 
-def websocket_account(websocket: WebSocket) -> dict | None:
+def websocket_identity(websocket: WebSocket) -> tuple[dict, str] | None:
     ticket = websocket.query_params.get("ticket")
     if not ticket:
         return None
@@ -380,5 +382,13 @@ def websocket_account(websocket: WebSocket) -> dict | None:
     if not rows or rows[0][4]:
         return None
     session_id = payload.get("sessionId")
-    valid_session = account_model.session_is_valid(session_id, payload.get("uid"))
-    return account_model.public(rows[0]) if valid_session else None
+    if not isinstance(session_id, str) or not account_model.session_is_valid(
+        session_id, payload["uid"]
+    ):
+        return None
+    return account_model.public(rows[0]), session_id
+
+
+def websocket_account(websocket: WebSocket) -> dict | None:
+    identity = websocket_identity(websocket)
+    return identity[0] if identity else None

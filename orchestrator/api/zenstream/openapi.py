@@ -969,6 +969,10 @@ class MusicTracksResponse(DocsModel):
 
 
 class PlaybackCapabilityRequest(DocsModel):
+    viewerTracking: Literal["hls-v1"] | None = Field(
+        default=None,
+        description="Opt in to viewer-bound HLS delivery and WebSocket remote controls with lease-v1.",
+    )
     sourceId: str | None = Field(default=None, examples=["source-0001"])
     playbackAccessMode: str | None = Field(default=None, examples=["lease-v1"])
     audioStreamingProfile: Literal["data-saver-v1"] | None = Field(
@@ -1000,6 +1004,11 @@ class MediaSource(DocsModel):
 
 
 class PlaybackNegotiationResponse(DocsModel):
+    viewerTracking: Literal["hls-v1"] | None = Field(
+        default=None,
+        description="Acknowledged only for viewer-bound video HLS with lease-v1.",
+    )
+    viewerSessionId: str | None = Field(default=None, examples=["viewer-0001"])
     sessionId: str | None = Field(default=None, examples=["session-0001"])
     viewerId: str | None = Field(default=None, examples=["viewer-0001"])
     sourceId: str | None = Field(default=None, examples=["source-0001"])
@@ -2001,6 +2010,16 @@ described here and in `x-zenstream-websockets`.
 
 
 REALTIME_CHANNELS = {
+    "/api/ws/playback/viewers/{viewer_id}": {
+        "protocol": "websocket",
+        "connection": "wss://server.example.invalid/api/ws/playback/viewers/viewer-0001?ticket=socket-ticket-example",
+        "ticket": "Issue a socket ticket with /api/auth/socket-ticket for the same account session as negotiation.",
+        "description": "Available when video HLS negotiation acknowledges viewerTracking hls-v1.",
+        "serverMessages": ["ready", "commands"],
+        "clientMessages": [
+            "Player state: positionSeconds, durationSeconds, paused, optional commandAcks."
+        ],
+    },
     "/api/ws/catalog": {
         "protocol": "websocket",
         "connection": "wss://server.example.invalid/api/ws/catalog?ticket=socket-ticket-example",

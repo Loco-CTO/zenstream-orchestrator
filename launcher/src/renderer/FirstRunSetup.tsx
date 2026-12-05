@@ -26,6 +26,17 @@ import type {
   SetupLibraryInput,
 } from "../shared";
 
+const serverAccessOptions = [
+  { value: "127.0.0.1", label: "This PC only" },
+  { value: "0.0.0.0", label: "This PC and the network" },
+];
+
+const mediaTypeOptions = [
+  { value: "movies", label: "Movies" },
+  { value: "tv_series", label: "TV shows" },
+  { value: "music", label: "Music" },
+] satisfies { value: SetupLibraryInput["type"]; label: string }[];
+
 const steps = [
   { label: "Set up the server", icon: IconServer },
   { label: "Set up administrator access", icon: IconKey },
@@ -543,17 +554,6 @@ function LibraryFolder({
     </div>
   );
 }
-
-const serverAccessOptions = [
-  { value: "127.0.0.1", label: "This PC only" },
-  { value: "0.0.0.0", label: "This PC and the network" },
-];
-
-const mediaTypeOptions = [
-  { value: "movies", label: "Movies" },
-  { value: "tv_series", label: "TV shows" },
-  { value: "music", label: "Music" },
-] satisfies { value: SetupLibraryInput["type"]; label: string }[];
 
 interface SetupSelectProps<Value extends string> {
   label: string;

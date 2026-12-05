@@ -54,6 +54,19 @@ _LASTFM_ATTRIBUTION_PATTERN = re.compile(
 )
 
 
+_MUSICBRAINZ_RELATIONSHIP_ID_PATTERNS = {
+    "imdb.com": ("imdb", re.compile(r"/title/(tt[0-9]+)(?:/|$)", re.IGNORECASE)),
+    "themoviedb.org": (
+        "tmdb",
+        re.compile(r"/(?:movie|tv)/([0-9]+)(?:[-/]|$)", re.IGNORECASE),
+    ),
+    "thetvdb.com": (
+        "tvdb",
+        re.compile(r"/(?:series|movies)/(?:[^/]+/)?([0-9]+)(?:[-/]|$)", re.IGNORECASE),
+    ),
+}
+
+
 PRIMARY = "Primary"
 BACKDROP = "Backdrop"
 LOGO = "Logo"
@@ -1716,20 +1729,20 @@ class MusicBrainzClient(ProviderClient):
             resource = url.get("resource") if isinstance(url, dict) else None
             if not isinstance(resource, str):
                 continue
-            match = re.search(
-                r"(?:themoviedb\.org/(?:movie|tv)|thetvdb\.com/(?:series|movies)|imdb\.com/title)/(?:.*?/)?(\d+|tt\d+)",
-                resource,
-                re.IGNORECASE,
-            )
+            try:
+                parsed = urlsplit(resource)
+            except ValueError:
+                continue
+            if parsed.scheme not in {"http", "https"} or not parsed.hostname:
+                continue
+            hostname = parsed.hostname.removesuffix(".").removeprefix("www.")
+            provider_pattern = _MUSICBRAINZ_RELATIONSHIP_ID_PATTERNS.get(hostname)
+            if provider_pattern is None:
+                continue
+            provider, path_pattern = provider_pattern
+            match = path_pattern.match(parsed.path)
             if not match:
                 continue
-            provider = (
-                "imdb"
-                if "imdb.com" in resource.lower()
-                else "tmdb"
-                if "themoviedb.org" in resource.lower()
-                else "tvdb"
-            )
             external_ids.append(
                 {
                     "provider": provider,

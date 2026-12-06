@@ -1,11 +1,13 @@
-"""Opt-in, fixed video profiles for one HLS playback session."""
+"""Opt-in video profiles for one HLS playback session."""
 
 from typing import Literal, NamedTuple
 
 from app.media_probe import select_usable_video_stream
 from fastapi import HTTPException
 
+ADAPTIVE_VIDEO_PROFILE = "video-adaptive-v1"
 VideoStreamingProfile = Literal["video-480p-v1", "video-720p-v1"]
+MobileStreamingProfile = Literal["audio-96k-v1", "video-adaptive-v1"]
 
 
 class VideoProfile(NamedTuple):
@@ -27,10 +29,16 @@ class VideoProfile(NamedTuple):
         )
 
 
-VIDEO_STREAMING_PROFILES: dict[VideoStreamingProfile, VideoProfile] = {
+VIDEO_STREAMING_PROFILES: dict[str, VideoProfile] = {
     "video-480p-v1": VideoProfile(854, 480, 1_000_000, 1_250_000, 128_000),
     "video-720p-v1": VideoProfile(1280, 720, 2_000_000, 2_500_000, 128_000),
 }
+VIDEO_STREAMING_PROFILES[ADAPTIVE_VIDEO_PROFILE] = VIDEO_STREAMING_PROFILES[
+    "video-720p-v1"
+]
+LOW_ADAPTIVE_RENDITION = VideoProfile(640, 360, 500_000, 625_000, 128_000)
+ADAPTIVE_PLAYLIST = "adaptive.m3u8"
+LOW_RENDITION_PREFIX = "low-"
 
 
 def video_profile_error(code: str, message: str, status: int = 409) -> HTTPException:

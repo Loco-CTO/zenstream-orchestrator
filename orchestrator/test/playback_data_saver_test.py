@@ -216,11 +216,11 @@ class AudioDataSaverTest(unittest.TestCase):
             self.assertEqual(supported_audio_streaming_profiles("no-aac"), [])
             self.assertEqual(
                 supported_audio_streaming_profiles("with-aac"),
-                [AUDIO_DATA_SAVER_PROFILE],
+                [AUDIO_DATA_SAVER_PROFILE, "audio-96k-v1"],
             )
             self.assertEqual(
                 supported_audio_streaming_profiles("with-aac"),
-                [AUDIO_DATA_SAVER_PROFILE],
+                [AUDIO_DATA_SAVER_PROFILE, "audio-96k-v1"],
             )
             self.assertEqual(supported_audio_streaming_profiles("missing"), [])
             self.assertEqual(run.call_count, 3)

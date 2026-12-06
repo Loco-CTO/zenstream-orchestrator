@@ -10,7 +10,9 @@ depends_on = None
 def upgrade():
     op.add_column(
         "syncplay_members",
-        sa.Column("disconnected", sa.Boolean(), nullable=False, server_default=sa.false()),
+        sa.Column(
+            "disconnected", sa.Boolean(), nullable=False, server_default=sa.false()
+        ),
     )
 
 

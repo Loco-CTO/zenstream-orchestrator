@@ -97,6 +97,33 @@ class SyncplayWebSocketHubTest(unittest.TestCase):
         asyncio.run(scenario())
 
 
+class SyncplayMediaSourceTest(unittest.TestCase):
+    def test_only_an_unambiguous_video_source_is_bound_to_a_room(self):
+        with patch.object(app_module, "OfflineAssets") as factory:
+            assets = factory.return_value
+            assets.db.read_execute.return_value = [("source", "h264")]
+            assets.source.return_value = {"id": "source", "revision": "revision"}
+            self.assertEqual(
+                app_module._syncplay_media_source("user", "movie"),
+                ("source", "revision"),
+            )
+            assets.source.assert_called_once_with("user", "movie", "source")
+
+            for rows in ([], [("source", None)], [("source", "h264"), ("alt", "hevc")]):
+                assets.source.reset_mock()
+                assets.db.read_execute.return_value = rows
+                self.assertEqual(
+                    app_module._syncplay_media_source("user", "movie"), (None, None)
+                )
+                assets.source.assert_not_called()
+
+            assets.db.read_execute.return_value = [("source", "h264")]
+            assets.source.side_effect = FileNotFoundError
+            self.assertEqual(
+                app_module._syncplay_media_source("user", "movie"), (None, None)
+            )
+
+
 class SyncplayRouteAuthenticationTest(unittest.TestCase):
     def test_browser_cookie_can_list_groups(self):
         account_model = MagicMock()

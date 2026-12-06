@@ -101,10 +101,31 @@ class SyncplayModelTests(unittest.TestCase):
                 group.mark_member_disconnected("host", "host-tab", guard=guard)
             )
             self.assertIsNone(
+                group.clear_member_disconnected("host", "host-tab", guard=guard)
+            )
+            self.assertIsNone(
                 group.remove_disconnected_member("host", "host-tab", guard=guard)
             )
             self.assertIsNone(group.expire_host_disconnect(guard=guard))
         self.assertEqual(group.state(), before)
+
+    def test_socket_reconnect_skips_a_room_closed_after_lookup(self):
+        group = SyncplayGroup.create("host", "host-tab", "Host")
+        group.mutate(
+            "host",
+            None,
+            None,
+            lambda cursor, state: group.transition(cursor, state, ended=1),
+        )
+
+        with patch.object(
+            SyncplayGroup, "active_groups_for_user", return_value=[group]
+        ):
+            changed, states = routes._syncplay_socket_initial_sync("host", "host-tab")
+
+        self.assertEqual(changed, [])
+        self.assertEqual(states, [])
+        self.assertIsNone(group.clear_member_disconnected("viewer", "viewer-tab"))
 
     def _exercise_cancelled_cleanup(self, user, expire):
         group = SyncplayGroup.create("host", "host-tab", "Host")

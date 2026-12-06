@@ -599,8 +599,8 @@ class SyncplayGroup:
             if not state:
                 return None
             cursor.execute(
-                "SELECT watching_together,viewing,loading,ready_generation,disconnected "
-                "FROM syncplay_members WHERE group_id=? AND user_id=? "
+                "SELECT watching_together,viewing,loading,ready_generation,"
+                "disconnected FROM syncplay_members WHERE group_id=? AND user_id=? "
                 "AND participant_id=?",
                 (self.id, user_id, participant_id),
             )
@@ -635,7 +635,8 @@ class SyncplayGroup:
                 return None
             cursor.execute(
                 "UPDATE syncplay_members SET disconnected=0 "
-                "WHERE group_id=? AND user_id=? AND participant_id=? AND disconnected=1",
+                "WHERE group_id=? AND user_id=? AND participant_id=? "
+                "AND disconnected=1",
                 (self.id, user_id, participant_id),
             )
             if not cursor.rowcount:

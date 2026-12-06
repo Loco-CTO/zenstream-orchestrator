@@ -3,6 +3,20 @@ name: Version and Release
 on:
   workflow_dispatch:
     inputs:
+      release_action:
+        description: Prepare a stable or RC draft, or publish a reviewed draft
+        required: true
+        type: choice
+        default: prepare-stable
+        options:
+          - prepare-stable
+          - prepare-rc
+          - publish-draft
+      rc_number:
+        description: Positive RC number for a new prepare-rc run
+        required: false
+        type: string
+        default: '1'
       bump:
         description: Version component to bump
         required: true
@@ -13,7 +27,7 @@ on:
           - minor
           - major
       retry_version:
-        description: Candidate or published release version to retry without bumping
+        description: Existing tag to retry, or the tag to publish with publish-draft
         required: false
         type: string
 
@@ -64,9 +78,17 @@ jobs:
           python -m pip install --disable-pip-version-check
           -r requirements.txt -r requirements-contracts.txt
 
+      - name: Test release candidate and workflow guards
+        run: |
+          bash scripts/release-candidate.test.sh
+          bash scripts/release-draft.test.sh
+          python3 scripts/release-workflow.test.py
+
       - name: Prepare or reuse release candidate
         id: prepare
         env:
+          RELEASE_ACTION: ${{ inputs.release_action }}
+          RC_NUMBER: ${{ inputs.rc_number }}
           BUMP: ${{ inputs.bump }}
           RETRY_VERSION: ${{ inputs.retry_version }}
           GH_TOKEN: ${{ github.token }}
@@ -74,15 +96,25 @@ jobs:
         run: |
           set -euo pipefail
           source scripts/release-candidate.sh
+          source scripts/release-draft.sh
+          if [[ "$RELEASE_ACTION" == publish-draft && -z "$RETRY_VERSION" ]]; then
+            echo "Enter the draft tag in retry_version to publish it." >&2
+            exit 1
+          fi
+          if [[ "$RELEASE_ACTION" == prepare-rc && -z "$RETRY_VERSION" && ! "$RC_NUMBER" =~ ^[1-9][0-9]*$ ]]; then
+            echo "rc_number must be a positive integer." >&2
+            exit 1
+          fi
           git fetch origin main stable
 
           if [[ -n "$RETRY_VERSION" ]]; then
-            version="${RETRY_VERSION#v}"
-            [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || {
-              echo "retry_version must be a semantic version such as 1.6.5 or v1.6.5." >&2
+            tag="v${RETRY_VERSION#v}"
+            version="$(release_version_from_tag "$tag")"
+            if { [[ "$RELEASE_ACTION" == prepare-stable ]] && is_release_candidate_tag "$tag"; } ||
+               { [[ "$RELEASE_ACTION" == prepare-rc ]] && ! is_release_candidate_tag "$tag"; }; then
+              echo "The retry tag must match the selected release action." >&2
               exit 1
-            }
-            tag="v$version"
+            fi
             candidate_ref="refs/heads/release-candidate/$tag"
             tag_ref="refs/tags/$tag"
             candidate_ref_sha="$(remote_ref_sha "$candidate_ref")"
@@ -91,14 +123,19 @@ jobs:
               candidate_ref_present=true
             fi
             published=false
-            if gh release view "$tag" --json isDraft --jq '.isDraft' >"$RUNNER_TEMP/release-is-draft" 2>/dev/null; then
-              if [[ "$(cat "$RUNNER_TEMP/release-is-draft")" == "false" ]]; then
-                published=true
-              fi
+            if draft="$(gh release view "$tag" --json isDraft --jq .isDraft 2>/dev/null)"; then
+              [[ "$draft" == true ]] || published=true
+            elif [[ "$RELEASE_ACTION" == publish-draft ]]; then
+              echo "No GitHub draft found for $tag. Prepare it before publishing." >&2
+              exit 1
+            fi
+            if [[ "$published" == true && "$RELEASE_ACTION" != publish-draft ]]; then
+              echo "Release $tag is already public. Use publish-draft to retry finalization." >&2
+              exit 1
             fi
             sha="$(resolve_retry_candidate "$candidate_ref" "$tag_ref" "$published")"
             if [[ -n "$candidate_ref_sha" ]]; then
-              git fetch origin "$candidate_ref:refs/remotes/origin/release-candidate/$version"
+              git fetch origin "$candidate_ref:refs/remotes/origin/release-candidate/$tag"
             else
               git fetch origin "$tag_ref:refs/tags/$tag"
             fi
@@ -149,14 +186,17 @@ jobs:
             esac
             version="$major.$minor.$fix"
             tag="v$version"
+            if [[ "$RELEASE_ACTION" == prepare-rc ]]; then
+              tag="$tag-rc.$RC_NUMBER"
+            fi
             candidate_ref="refs/heads/release-candidate/$tag"
             tag_ref="refs/tags/$tag"
             [[ -z "$(remote_ref_sha "$candidate_ref")" ]] || {
-              echo "Candidate $candidate_ref already exists; retry it with retry_version=$version." >&2
+              echo "Candidate $candidate_ref already exists; retry it with retry_version=$tag." >&2
               exit 1
             }
             [[ -z "$(remote_tag_commit_sha "$tag_ref")" ]] || {
-              echo "Release tag $tag already exists; retry it with retry_version=$version." >&2
+              echo "Release tag $tag already exists; retry it with retry_version=$tag." >&2
               exit 1
             }
             sed -i "s/^__version__ = \"$current_version\"$/__version__ = \"$version\"/" orchestrator/version.py
@@ -194,19 +234,16 @@ jobs:
           echo "base_main=$base_main" >> "$GITHUB_OUTPUT"
           echo "base_stable=$base_stable" >> "$GITHUB_OUTPUT"
 
-      - name: Test release candidate and workflow guards
-        run: |
-          bash scripts/release-candidate.test.sh
-          python3 scripts/release-workflow.test.py
-
   validate:
     needs: candidate
+    if: inputs.release_action != 'publish-draft'
     uses: ./.github/workflows/coverage.yml
     with:
       candidate_sha: ${{ needs.candidate.outputs.sha }}
       skip_coverage_upload: true
 
-  publish:
+  prepare-draft:
+    name: Prepare editable release draft
     needs: [candidate, validate]
     runs-on: windows-latest
     steps:
@@ -235,14 +272,17 @@ jobs:
         env:
           CANDIDATE_SHA: ${{ needs.candidate.outputs.sha }}
           CANDIDATE_REF: ${{ needs.candidate.outputs.candidate_ref }}
+          TAG: ${{ needs.candidate.outputs.tag }}
           CANDIDATE_REF_PRESENT: ${{ needs.candidate.outputs.candidate_ref_present }}
           BASE_MAIN: ${{ needs.candidate.outputs.base_main }}
           BASE_STABLE: ${{ needs.candidate.outputs.base_stable }}
         run: |
           source scripts/release-candidate.sh
           assert_candidate_ref_state "$CANDIDATE_REF" "$CANDIDATE_SHA" "$CANDIDATE_REF_PRESENT"
-          assert_ref_state refs/heads/main "$BASE_MAIN" "$CANDIDATE_SHA"
-          assert_ref_state refs/heads/stable "$BASE_STABLE" "$CANDIDATE_SHA"
+          if [[ "$TAG" != *-rc.* ]]; then
+            assert_ref_state refs/heads/main "$BASE_MAIN" "$CANDIDATE_SHA"
+            assert_ref_state refs/heads/stable "$BASE_STABLE" "$CANDIDATE_SHA"
+          fi
 
       - name: Verify native Windows runtime regressions
         shell: pwsh
@@ -263,68 +303,44 @@ jobs:
         env:
           CANDIDATE_SHA: ${{ needs.candidate.outputs.sha }}
           CANDIDATE_REF: ${{ needs.candidate.outputs.candidate_ref }}
+          TAG: ${{ needs.candidate.outputs.tag }}
           CANDIDATE_REF_PRESENT: ${{ needs.candidate.outputs.candidate_ref_present }}
           BASE_MAIN: ${{ needs.candidate.outputs.base_main }}
           BASE_STABLE: ${{ needs.candidate.outputs.base_stable }}
         run: |
           source scripts/release-candidate.sh
           assert_candidate_ref_state "$CANDIDATE_REF" "$CANDIDATE_SHA" "$CANDIDATE_REF_PRESENT"
-          assert_ref_state refs/heads/main "$BASE_MAIN" "$CANDIDATE_SHA"
-          assert_ref_state refs/heads/stable "$BASE_STABLE" "$CANDIDATE_SHA"
+          if [[ "$TAG" != *-rc.* ]]; then
+            assert_ref_state refs/heads/main "$BASE_MAIN" "$CANDIDATE_SHA"
+            assert_ref_state refs/heads/stable "$BASE_STABLE" "$CANDIDATE_SHA"
+          fi
+
+      - name: Check out release workflow helpers
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ github.sha }}
+          path: .release-workflow
+          sparse-checkout: scripts/release-draft.sh
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
 
       - name: Create or reuse draft GitHub release
-        shell: pwsh
+        shell: bash
         env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_TOKEN: ${{ github.token }}
           TAG: ${{ needs.candidate.outputs.tag }}
           CANDIDATE_SHA: ${{ needs.candidate.outputs.sha }}
         run: |
-          $releaseJson = & gh release view $env:TAG --json tagName,targetCommitish,isDraft 2>$null
-          $viewExitCode = $LASTEXITCODE
-          if ($viewExitCode -eq 0) {
-            $release = $releaseJson | ConvertFrom-Json
-            if ($release.tagName -ne $env:TAG) {
-              throw "GitHub release lookup returned an unexpected tag for $env:TAG."
-            }
-            if ($release.targetCommitish -ne $env:CANDIDATE_SHA) {
-              if (-not $release.isDraft) {
-                throw "Published release $env:TAG targets $($release.targetCommitish); refusing to retarget it."
-              }
-              & gh release edit $env:TAG --target $env:CANDIDATE_SHA
-              if ($LASTEXITCODE -ne 0) {
-                throw "Could not retarget draft release $env:TAG to candidate $env:CANDIDATE_SHA."
-              }
-            }
-          } else {
-            & gh release create $env:TAG --target $env:CANDIDATE_SHA --draft --title $env:TAG --generate-notes
-            if ($LASTEXITCODE -ne 0) {
-              throw "Could not create draft release $env:TAG."
-            }
-          }
-
-      - name: Verify release targets the candidate
-        shell: pwsh
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          TAG: ${{ needs.candidate.outputs.tag }}
-          CANDIDATE_SHA: ${{ needs.candidate.outputs.sha }}
-        run: |
-          $releaseJson = & gh release view $env:TAG --json tagName,targetCommitish
-          if ($LASTEXITCODE -ne 0) {
-            throw "Could not inspect GitHub release $env:TAG."
-          }
-          $release = $releaseJson | ConvertFrom-Json
-          if ($release.tagName -ne $env:TAG -or $release.targetCommitish -ne $env:CANDIDATE_SHA) {
-            throw "GitHub release $env:TAG does not target candidate $env:CANDIDATE_SHA."
-          }
+          set -euo pipefail
+          source scripts/release-candidate.sh
+          source .release-workflow/scripts/release-draft.sh
+          create_release_draft "$TAG" "$CANDIDATE_SHA"
 
       - name: Upload and verify Windows release assets
         shell: pwsh
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           TAG: ${{ needs.candidate.outputs.tag }}
-          CANDIDATE_SHA: ${{ needs.candidate.outputs.sha }}
-          VERSION: ${{ needs.candidate.outputs.version }}
         run: |
           $releaseDirectory = Resolve-Path -LiteralPath launcher/release
           $executables = @(Get-ChildItem -LiteralPath $releaseDirectory -File -Filter '*.exe' | Sort-Object Name)
@@ -333,7 +349,6 @@ jobs:
             throw 'Expected two Windows executables and SHA256SUMS.txt in launcher/release.'
           }
           $releaseFiles = @($executables | ForEach-Object { $_.FullName }) + @($checksumFile)
-          $assetNames = @($releaseFiles | ForEach-Object { [System.IO.Path]::GetFileName($_) })
           foreach ($releaseFile in $releaseFiles) {
             if ((Get-Item -LiteralPath $releaseFile).Length -le 0) {
               throw "Release artifact is empty: $releaseFile"
@@ -380,26 +395,22 @@ jobs:
               throw "Checksum verification failed for $($Matches[2])."
             }
           }
-          & gh release edit $env:TAG --draft=false
-          if ($LASTEXITCODE -ne 0) {
-            throw "Could not publish verified release $env:TAG."
-          }
-          $isDraft = & gh release view $env:TAG --json isDraft --jq '.isDraft'
-          if ($LASTEXITCODE -ne 0 -or $isDraft -ne 'false') {
-            throw "Release $env:TAG did not become public after asset verification."
-          }
 
-      - name: Verify published release tag matches the candidate
+      - name: Record verified Windows release assets
         shell: bash
         env:
+          GH_TOKEN: ${{ github.token }}
           TAG: ${{ needs.candidate.outputs.tag }}
           CANDIDATE_SHA: ${{ needs.candidate.outputs.sha }}
         run: |
-          source scripts/release-candidate.sh
-          [[ "$(remote_tag_commit_sha "refs/tags/$TAG")" == "$CANDIDATE_SHA" ]]
+          set -euo pipefail
+          source .release-workflow/scripts/release-draft.sh
+          seal_release_draft "$TAG" "$CANDIDATE_SHA" launcher/release/*.exe launcher/release/SHA256SUMS.txt
 
   promote:
-    needs: [candidate, publish]
+    needs: candidate
+    if: inputs.release_action == 'publish-draft'
+    name: Publish reviewed draft
     runs-on: ubuntu-latest
     steps:
       - name: Check out exact release candidate
@@ -408,7 +419,50 @@ jobs:
           ref: ${{ needs.candidate.outputs.sha }}
           fetch-depth: 0
 
+      - name: Check out release workflow helpers
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ github.sha }}
+          path: .release-workflow
+          sparse-checkout: scripts/release-draft.sh
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
+
+      - name: Verify staged release artifacts
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.candidate.outputs.tag }}
+          CANDIDATE_SHA: ${{ needs.candidate.outputs.sha }}
+        run: |
+          set -euo pipefail
+          source scripts/release-candidate.sh
+          source .release-workflow/scripts/release-draft.sh
+          release_draft_state "$TAG" "$CANDIDATE_SHA"
+          directory="$(mktemp -d)"
+          verify_release_draft_assets "$TAG" "$CANDIDATE_SHA" "$directory" 3 '*.exe' SHA256SUMS.txt
+
+      - name: Publish reviewed GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.candidate.outputs.tag }}
+          CANDIDATE_SHA: ${{ needs.candidate.outputs.sha }}
+          CANDIDATE_REF: ${{ needs.candidate.outputs.candidate_ref }}
+          CANDIDATE_REF_PRESENT: ${{ needs.candidate.outputs.candidate_ref_present }}
+          BASE_MAIN: ${{ needs.candidate.outputs.base_main }}
+          BASE_STABLE: ${{ needs.candidate.outputs.base_stable }}
+        run: |
+          set -euo pipefail
+          source scripts/release-candidate.sh
+          source .release-workflow/scripts/release-draft.sh
+          assert_candidate_ref_state "$CANDIDATE_REF" "$CANDIDATE_SHA" "$CANDIDATE_REF_PRESENT"
+          if ! is_release_candidate_tag "$TAG"; then
+            assert_ref_state refs/heads/main "$BASE_MAIN" "$CANDIDATE_SHA"
+            assert_ref_state refs/heads/stable "$BASE_STABLE" "$CANDIDATE_SHA"
+          fi
+          publish_release_draft "$TAG" "$CANDIDATE_SHA"
+
       - name: Promote main and stable with compare-and-swap
+        if: ${{ !contains(needs.candidate.outputs.tag, '-rc.') }}
         env:
           CANDIDATE_SHA: ${{ needs.candidate.outputs.sha }}
           CANDIDATE_REF: ${{ needs.candidate.outputs.candidate_ref }}
@@ -421,4 +475,11 @@ jobs:
           assert_ref_state refs/heads/main "$BASE_MAIN" "$CANDIDATE_SHA"
           assert_ref_state refs/heads/stable "$BASE_STABLE" "$CANDIDATE_SHA"
           promote_refs "$CANDIDATE_SHA" refs/heads/main "$BASE_MAIN" refs/heads/stable "$BASE_STABLE"
+
+      - name: Clean up the verified candidate ref
+        env:
+          CANDIDATE_REF: ${{ needs.candidate.outputs.candidate_ref }}
+          CANDIDATE_SHA: ${{ needs.candidate.outputs.sha }}
+        run: |
+          source scripts/release-candidate.sh
           delete_candidate_ref "$CANDIDATE_REF" "$CANDIDATE_SHA"

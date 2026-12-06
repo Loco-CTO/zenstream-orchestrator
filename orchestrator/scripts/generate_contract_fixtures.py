@@ -149,11 +149,12 @@ def _sample(
                 "PlaybackNegotiationResponse",
             } and name in {
                 "videoStreamingProfile",
+                "mobileStreamingProfile",
                 "videoTargetBitrate",
                 "videoEncoderMaxBitrate",
             }:
                 # Keep the shared negotiate fixture as the single audio-profile
-                # example. Video and audio profiles are mutually exclusive.
+                # example. Only one streaming profile is allowed per negotiation.
                 continue
             if request and property_schema.get("readOnly"):
                 continue

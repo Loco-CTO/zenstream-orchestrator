@@ -57,7 +57,7 @@ profile to use a conflicting manual override.
 with libx264/AAC are available. A client can explicitly choose one initial
 profile via `videoStreamingProfile` on the video negotiation request. An old
 client, a user choosing Original, or a conflicting manual override should omit
-the field. This is one fixed HLS encode, not live adaptive bitrate selection.
+the field. The fixed profiles each produce one HLS rendition.
 
 | Profile | Landscape box (portrait transposes) | H.264 target / VBV maxrate | AAC target |
 | --- | --- | --- | --- |
@@ -85,6 +85,23 @@ conflicting, or the server returns an unavailable/at-capacity error, do not
 silently request Original. Require a positive profile acknowledgment before
 opening the returned media. Existing playback authorization, lease, worker
 admission, and seek/cleanup behavior are unchanged.
+
+## Adaptive video and mobile music quality
+
+Servers advertise mobile quality options in `mobileStreamingProfiles`.
+Clients send and verify the selected value in `mobileStreamingProfile`.
+A server that supports video transcoding advertises `video-adaptive-v1`.
+This opt-in profile serves a multivariant HLS playlist with up to 360p and
+720p SDR H.264 renditions. A single FFmpeg worker encodes both with aligned
+segment boundaries. The same session authorization covers the multivariant
+playlist, each rendition playlist, and its segments. Seek and cleanup apply
+to both renditions. The client selects the rendition as its measured
+bandwidth changes. The negotiation echoes the profile without a single
+video bitrate target.
+
+`audio-96k-v1` offers a 96 kb/s AAC target using the same negotiated music
+contract as the 128 kb/s Data Saver profile. These are encoder targets.
+Transport overhead contributes to the actual data rate.
 
 ## Playback startup diagnostics
 

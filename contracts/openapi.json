@@ -9152,6 +9152,23 @@
             ],
             "title": "Directstream"
           },
+          "mobileStreamingProfile": {
+            "anyOf": [
+              {
+                "enum": [
+                  "audio-96k-v1",
+                  "video-adaptive-v1"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Select one advertised mobile streaming profile. Omit other quality profile fields.",
+            "title": "Mobilestreamingprofile"
+          },
           "playbackAccessMode": {
             "anyOf": [
               {
@@ -9337,6 +9354,23 @@
               "application/vnd.apple.mpegurl"
             ],
             "title": "Mimetype"
+          },
+          "mobileStreamingProfile": {
+            "anyOf": [
+              {
+                "enum": [
+                  "audio-96k-v1",
+                  "video-adaptive-v1"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "The mobile streaming profile explicitly requested and honored.",
+            "title": "Mobilestreamingprofile"
           },
           "mode": {
             "anyOf": [
@@ -10453,6 +10487,26 @@
               "1.5.1"
             ],
             "title": "Main"
+          },
+          "mobileStreamingProfiles": {
+            "anyOf": [
+              {
+                "items": {
+                  "enum": [
+                    "audio-96k-v1",
+                    "video-adaptive-v1"
+                  ],
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Opt-in mobile quality profiles supported by this server.",
+            "title": "Mobilestreamingprofiles"
           },
           "playback": {
             "anyOf": [
@@ -29071,6 +29125,10 @@
                   ],
                   "catalog": true,
                   "main": "1.5.1",
+                  "mobileStreamingProfiles": [
+                    "audio-96k-v1",
+                    "video-adaptive-v1"
+                  ],
                   "playback": true,
                   "version": "1.5.1",
                   "videoStreamingProfiles": [

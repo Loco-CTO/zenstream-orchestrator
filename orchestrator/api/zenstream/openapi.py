@@ -20,7 +20,7 @@ from app.offline_reconcile import OfflineReconcileRequest, OfflineReconcileRespo
 from app.offline_selections import OfflineSelectionRequest, OfflineSelectionResponse
 from app.offline_sync import AccountSyncRequest, AccountSyncResponse
 from app.storage_overview import StorageOverview
-from app.video_streaming import VideoStreamingProfile
+from app.video_streaming import MobileStreamingProfile, VideoStreamingProfile
 from fastapi import FastAPI
 from fastapi.openapi.utils import get_openapi
 from fastapi.routing import APIRoute
@@ -313,6 +313,10 @@ class VersionResponse(DocsModel):
 
 
 class PublicConfigResponse(DocsModel):
+    mobileStreamingProfiles: list[MobileStreamingProfile] | None = Field(
+        default=None,
+        description="Opt-in mobile quality profiles supported by this server.",
+    )
     apiVersion: int | None = Field(default=None, examples=[2])
     catalog: bool | None = Field(default=None, examples=[True])
     playback: bool | None = Field(default=None, examples=[True])
@@ -975,6 +979,10 @@ class PlaybackCapabilityRequest(DocsModel):
     )
     sourceId: str | None = Field(default=None, examples=["source-0001"])
     playbackAccessMode: str | None = Field(default=None, examples=["lease-v1"])
+    mobileStreamingProfile: MobileStreamingProfile | None = Field(
+        default=None,
+        description="Select one advertised mobile streaming profile. Omit other quality profile fields.",
+    )
     audioStreamingProfile: Literal["data-saver-v1"] | None = Field(
         default=None,
         description="Explicitly opt in to bounded audio streaming for an audio-only music source. Omit to keep existing playback behavior.",
@@ -1004,6 +1012,10 @@ class MediaSource(DocsModel):
 
 
 class PlaybackNegotiationResponse(DocsModel):
+    mobileStreamingProfile: MobileStreamingProfile | None = Field(
+        default=None,
+        description="The mobile streaming profile explicitly requested and honored.",
+    )
     viewerTracking: Literal["hls-v1"] | None = Field(
         default=None,
         description="Acknowledged only for viewer-bound video HLS with lease-v1.",
@@ -3346,6 +3358,7 @@ _RESPONSE_EXAMPLES: dict[type[BaseModel], Any] = {
         "playback": True,
         "audioStreamingProfiles": ["data-saver-v1"],
         "videoStreamingProfiles": ["video-480p-v1", "video-720p-v1"],
+        "mobileStreamingProfiles": ["audio-96k-v1", "video-adaptive-v1"],
         "version": "1.5.1",
         "main": "1.5.1",
     },

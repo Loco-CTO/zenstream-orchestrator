@@ -37,6 +37,7 @@ This repository owns the FastAPI Orchestrator, SQLite persistence, catalog scann
 - `python orchestrator/scripts/generate_contract_fixtures.py --check` — check fixture freshness.
 - From `launcher/`: `npm ci` and `npm test` — launcher tests.
 - Windows CI and release both run `scripts/test-windows-runtime.ps1`. The release workflow builds the Windows package once with signing configured, smoke-tests its backend, and then publishes the verified artifacts.
+- Release workflows prepare editable GitHub drafts with verified artifacts. Keep PR history at the bottom of the notes and require a separate `publish-draft` dispatch. RC publication skips stable promotion. See the Releases section of `README.md`.
 - The `coverage` check requires both the test coverage and production Docker Compose jobs to pass.
 
 ## Documentation conventions

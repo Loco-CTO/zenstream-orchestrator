@@ -4,7 +4,7 @@ from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
 from app.database import DatabaseHandler
-from app.library import LibraryRuntime, LibraryStore
+from app.library import EmptyMediaScanHeld, LibraryRuntime, LibraryStore
 from sqlalchemy.exc import TimeoutError as SQLAlchemyTimeoutError
 
 
@@ -71,6 +71,30 @@ class LibraryRuntimeDispatcherTest(unittest.TestCase):
         self.assertEqual(runtime.diagnostics()["consecutive_failures"], 0)
         self.assertEqual(runtime.diagnostics()["last_backoff_seconds"], 0.0)
         self.assertIsNotNone(runtime.diagnostics()["last_loop_success"])
+
+    def test_held_empty_scan_consumes_only_the_claimed_watcher_revision(self):
+        runtime = self._runtime()
+        runtime.store.get = Mock(return_value={"type": "movies"})
+        runtime.store.job = Mock(return_value={"state": "failed"})
+        runtime._job_targets = {"job-1": {"Alpha"}}
+        runtime._job_target_revisions = {"job-1": {"Alpha": 4}}
+        runtime._active_jobs.add("job-1")
+        runtime._cancel_events["job-1"] = threading.Event()
+        runtime._inventory_lock = Mock(return_value=threading.Lock())
+        runtime._acquire_roots = Mock(return_value=[])
+        runtime._acknowledge_reconcile_targets = Mock()
+        runtime._aggregate_scan_state = Mock()
+        runtime._notify_job_status = Mock()
+
+        with patch("app.library.LibraryScanner") as scanner:
+            scanner.return_value.scan.side_effect = EmptyMediaScanHeld("mount empty")
+            runtime._execute_job("job-1", "library-1", "reconcile")
+
+        runtime._acknowledge_reconcile_targets.assert_called_once_with(
+            "library-1", {"Alpha": 4}
+        )
+        runtime._notify_job_status.assert_called_once_with({"state": "failed"})
+        self.assertNotIn("job-1", runtime._active_jobs)
 
     def test_dispatch_setup_failure_requeues_claimed_job_and_clears_ownership(self):
         database = DatabaseHandler("sqlite", {}, ":memory:")

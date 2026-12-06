@@ -25,7 +25,12 @@ services:
     volumes:
       # Media is mounted read-only. Set LIBRARY_PATH to an existing host
       # directory; the administrator dashboard should use /media (or a child).
-      - "${LIBRARY_PATH:?Set LIBRARY_PATH}:/media:ro"
+      - type: bind
+        source: "${LIBRARY_PATH:?Set LIBRARY_PATH}"
+        target: /media
+        read_only: true
+        bind:
+          create_host_path: false
       # This holds SQLite, rotating logs, and all generated metadata, artwork,
       # and trickplay caches. Keep it separate from the media library and writable.
       - "${METADATA_PATH:-./metadata}:/app/sqlite"

@@ -11638,6 +11638,8 @@
               "id": "fixture-id",
               "itemId": "fixture-id",
               "mediaGeneration": 1,
+              "mediaSourceId": "fixture-id",
+              "mediaSourceRevision": "x",
               "members": [
                 {
                   "loading": true,
@@ -11689,6 +11691,8 @@
           "id": "fixture-id",
           "itemId": "fixture-id",
           "mediaGeneration": 1,
+          "mediaSourceId": "fixture-id",
+          "mediaSourceRevision": "x",
           "members": [
             {
               "loading": true,
@@ -11765,6 +11769,8 @@
           "id": "fixture-id",
           "itemId": "fixture-id",
           "mediaGeneration": 1,
+          "mediaSourceId": "fixture-id",
+          "mediaSourceRevision": "x",
           "members": [
             {
               "loading": true,
@@ -11826,6 +11832,8 @@
           "id": "fixture-id",
           "itemId": "fixture-id",
           "mediaGeneration": 1,
+          "mediaSourceId": "fixture-id",
+          "mediaSourceRevision": "x",
           "members": [
             {
               "loading": true,
@@ -11890,6 +11898,8 @@
           "id": "fixture-id",
           "itemId": "fixture-id",
           "mediaGeneration": 1,
+          "mediaSourceId": "fixture-id",
+          "mediaSourceRevision": "x",
           "members": [
             {
               "loading": true,
@@ -11950,6 +11960,8 @@
           "id": "fixture-id",
           "itemId": "fixture-id",
           "mediaGeneration": 1,
+          "mediaSourceId": "fixture-id",
+          "mediaSourceRevision": "x",
           "members": [
             {
               "loading": true,
@@ -12011,6 +12023,8 @@
           "id": "fixture-id",
           "itemId": "fixture-id",
           "mediaGeneration": 1,
+          "mediaSourceId": "fixture-id",
+          "mediaSourceRevision": "x",
           "members": [
             {
               "loading": true,
@@ -12071,6 +12085,8 @@
           "id": "fixture-id",
           "itemId": "fixture-id",
           "mediaGeneration": 1,
+          "mediaSourceId": "fixture-id",
+          "mediaSourceRevision": "x",
           "members": [
             {
               "loading": true,
@@ -12137,6 +12153,8 @@
           "id": "fixture-id",
           "itemId": "fixture-id",
           "mediaGeneration": 1,
+          "mediaSourceId": "fixture-id",
+          "mediaSourceRevision": "x",
           "members": [
             {
               "loading": true,

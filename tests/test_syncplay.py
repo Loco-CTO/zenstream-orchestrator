@@ -19,7 +19,7 @@ class MemoryDatabase:
                 allow_controls INTEGER, item_id TEXT, position REAL, playing INTEGER,
                 resume INTEGER, revision INTEGER, timeline_revision INTEGER, media_generation INTEGER,
                 anchor_position REAL, anchor_time REAL, effective_at REAL, playback_state TEXT, pause_reason TEXT,
-                host_disconnected_at REAL, ended INTEGER, updated REAL
+                host_disconnected_at REAL, ended INTEGER, updated REAL, media_source_id TEXT, media_source_revision TEXT
             );
             CREATE TABLE syncplay_members (
                 group_id TEXT, user_id TEXT, participant_id TEXT, username TEXT,
@@ -61,7 +61,7 @@ class SyncplayReadinessTests(unittest.TestCase):
     def setUp(self):
         self.database = MemoryDatabase()
         self.database.execute(
-            "INSERT INTO syncplay_groups VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+            "INSERT INTO syncplay_groups (id,host_user_id,host_name,allow_controls,item_id,position,playing,resume,revision,timeline_revision,media_generation,anchor_position,anchor_time,effective_at,playback_state,pause_reason,host_disconnected_at,ended,updated) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
             (
                 "group",
                 "host",

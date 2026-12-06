@@ -624,7 +624,7 @@ def _mark_disconnected_sync(user, participant, *, guard=lambda: True):
         if state and state["hostUserId"] == user:
             state = group.mark_host_disconnected(guard=guard)
         elif state:
-            state = group.mark_member_backgrounded(user, participant, guard=guard)
+            state = group.mark_member_disconnected(user, participant, guard=guard)
         if state:
             states.append(state)
             get_logger("syncplay").debug(
@@ -1372,13 +1372,14 @@ def _syncplay_socket_initial_sync(user: str, participant: str, *, guard=lambda: 
     changed = []
     for group in SyncplayGroup.active_groups_for_user(user, participant):
         state = group.state()
-        if (
-            not state
-            or state["hostUserId"] != user
-            or state["hostDisconnectedAt"] is None
-        ):
+        if not state:
             continue
-        state = group.clear_host_disconnected(guard=guard)
+        if state["hostUserId"] == user:
+            if state["hostDisconnectedAt"] is None:
+                continue
+            state = group.clear_host_disconnected(guard=guard)
+        else:
+            state = group.clear_member_disconnected(user, participant, guard=guard)
         if state:
             changed.append(state)
     states = SyncplayGroup.states()

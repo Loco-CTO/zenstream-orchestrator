@@ -11640,6 +11640,7 @@
               "mediaGeneration": 1,
               "members": [
                 {
+                  "disconnected": true,
                   "loading": true,
                   "participantId": "fixture-id",
                   "readyGeneration": 1,
@@ -11691,6 +11692,7 @@
           "mediaGeneration": 1,
           "members": [
             {
+              "disconnected": true,
               "loading": true,
               "participantId": "fixture-id",
               "readyGeneration": 1,
@@ -11767,6 +11769,7 @@
           "mediaGeneration": 1,
           "members": [
             {
+              "disconnected": true,
               "loading": true,
               "participantId": "fixture-id",
               "readyGeneration": 1,
@@ -11828,6 +11831,7 @@
           "mediaGeneration": 1,
           "members": [
             {
+              "disconnected": true,
               "loading": true,
               "participantId": "fixture-id",
               "readyGeneration": 1,
@@ -11892,6 +11896,7 @@
           "mediaGeneration": 1,
           "members": [
             {
+              "disconnected": true,
               "loading": true,
               "participantId": "fixture-id",
               "readyGeneration": 1,
@@ -11952,6 +11957,7 @@
           "mediaGeneration": 1,
           "members": [
             {
+              "disconnected": true,
               "loading": true,
               "participantId": "fixture-id",
               "readyGeneration": 1,
@@ -12013,6 +12019,7 @@
           "mediaGeneration": 1,
           "members": [
             {
+              "disconnected": true,
               "loading": true,
               "participantId": "fixture-id",
               "readyGeneration": 1,
@@ -12073,6 +12080,7 @@
           "mediaGeneration": 1,
           "members": [
             {
+              "disconnected": true,
               "loading": true,
               "participantId": "fixture-id",
               "readyGeneration": 1,
@@ -12139,6 +12147,7 @@
           "mediaGeneration": 1,
           "members": [
             {
+              "disconnected": true,
               "loading": true,
               "participantId": "fixture-id",
               "readyGeneration": 1,

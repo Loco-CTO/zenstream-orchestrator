@@ -27,10 +27,18 @@ class CandidateFirstWorkflowTest(unittest.TestCase):
         self.assertRegex(job_block(workflow, "validate"), r"candidate_sha:")
         self.assertRegex(job_block(workflow, "prepare-draft"), r"needs:.*validate")
         self.assertIn("needs: candidate", job_block(workflow, "promote"))
-        self.assertIn("if: inputs.release_action == 'publish-draft'", job_block(workflow, "promote"))
-        self.assertIn("if: inputs.release_action != 'publish-draft'", job_block(workflow, "validate"))
+        self.assertIn(
+            "if: inputs.release_action == 'publish-draft'",
+            job_block(workflow, "promote"),
+        )
+        self.assertIn(
+            "if: inputs.release_action != 'publish-draft'",
+            job_block(workflow, "validate"),
+        )
         self.assertRegex(job_block(workflow, "candidate"), r"candidate_ref_present=")
-        self.assertRegex(job_block(workflow, "prepare-draft"), r"assert_candidate_ref_state")
+        self.assertRegex(
+            job_block(workflow, "prepare-draft"), r"assert_candidate_ref_state"
+        )
         self.assertRegex(job_block(workflow, "promote"), r"assert_candidate_ref_state")
         self.assertRegex(job_block(workflow, "promote"), r"promote_refs?")
         self.assertNotRegex(job_block(workflow, "prepare-draft"), r"promote_refs?")
@@ -98,7 +106,9 @@ class CandidateFirstWorkflowTest(unittest.TestCase):
             self.assertRegex(workflow, r"ref:.*inputs\.candidate_sha")
             self.assertNotRegex(workflow, r"format --write|spotlessApply")
 
-    def test_reviewed_draft_publishes_verified_artifacts_without_rebuilding(self) -> None:
+    def test_reviewed_draft_publishes_verified_artifacts_without_rebuilding(
+        self,
+    ) -> None:
         workflow = RELEASE.read_text(encoding="utf-8")
         prepare = job_block(workflow, "prepare-draft")
         publish = job_block(workflow, "promote")
@@ -109,11 +119,14 @@ class CandidateFirstWorkflowTest(unittest.TestCase):
             publish.index("verify_release_draft_assets"),
             publish.index('publish_release_draft "$TAG"'),
         )
-        self.assertIn("if: ${{ !contains(needs.candidate.outputs.tag, '-rc.') }}", publish)
+        self.assertIn(
+            "if: ${{ !contains(needs.candidate.outputs.tag, '-rc.') }}", publish
+        )
         self.assertLess(
             publish.index('publish_release_draft "$TAG"'),
             publish.index("      - name: Promote"),
         )
+
 
 if __name__ == "__main__":
     unittest.main()

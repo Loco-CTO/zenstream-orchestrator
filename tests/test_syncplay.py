@@ -19,12 +19,14 @@ class MemoryDatabase:
                 allow_controls INTEGER, item_id TEXT, position REAL, playing INTEGER,
                 resume INTEGER, revision INTEGER, timeline_revision INTEGER, media_generation INTEGER,
                 anchor_position REAL, anchor_time REAL, effective_at REAL, playback_state TEXT, pause_reason TEXT,
-                host_disconnected_at REAL, ended INTEGER, updated REAL
+                host_disconnected_at REAL, ended INTEGER, updated REAL, media_source_id TEXT, media_source_revision TEXT
             );
             CREATE TABLE syncplay_members (
                 group_id TEXT, user_id TEXT, participant_id TEXT, username TEXT,
                 watching_together INTEGER DEFAULT 1, viewing INTEGER,
-                loading INTEGER, ready_generation INTEGER DEFAULT -1, presence_sequence INTEGER DEFAULT 0, PRIMARY KEY (group_id, participant_id)
+                loading INTEGER, ready_generation INTEGER DEFAULT -1,
+                presence_sequence INTEGER DEFAULT 0,
+                disconnected INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (group_id, participant_id)
             );
             CREATE TABLE syncplay_operations (
                 operation_id TEXT PRIMARY KEY, group_id TEXT, user_id TEXT, state TEXT
@@ -61,7 +63,7 @@ class SyncplayReadinessTests(unittest.TestCase):
     def setUp(self):
         self.database = MemoryDatabase()
         self.database.execute(
-            "INSERT INTO syncplay_groups VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+            "INSERT INTO syncplay_groups (id,host_user_id,host_name,allow_controls,item_id,position,playing,resume,revision,timeline_revision,media_generation,anchor_position,anchor_time,effective_at,playback_state,pause_reason,host_disconnected_at,ended,updated) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
             (
                 "group",
                 "host",
@@ -86,7 +88,9 @@ class SyncplayReadinessTests(unittest.TestCase):
         )
         for user in ("host", "viewer"):
             self.database.execute(
-                "INSERT INTO syncplay_members VALUES (?,?,?,?,?,?,?,?,?)",
+                "INSERT INTO syncplay_members (group_id,user_id,participant_id,username,"
+                "watching_together,viewing,loading,ready_generation,presence_sequence) "
+                "VALUES (?,?,?,?,?,?,?,?,?)",
                 ("group", user, user + "-tab", user, 1, 1, 0, 0, 0),
             )
         self.group = SyncplayGroup("group")

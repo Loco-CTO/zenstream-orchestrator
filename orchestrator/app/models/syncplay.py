@@ -109,6 +109,8 @@ class SyncplayGroup:
             "hostDisconnectedAt": r[15],
             "updatedAt": r[16],
             "ended": bool(r[17]),
+            "mediaSourceId": r[18],
+            "mediaSourceRevision": r[19],
             "members": [
                 {
                     "userId": m[0],
@@ -128,7 +130,7 @@ class SyncplayGroup:
     def _state(self, cursor, include_ended=False):
         ended = "" if include_ended else " AND ended=0"
         cursor.execute(
-            "SELECT host_user_id,host_name,allow_controls,item_id,position,playing,resume,revision,timeline_revision,media_generation,anchor_position,anchor_time,effective_at,playback_state,pause_reason,host_disconnected_at,updated,ended FROM syncplay_groups WHERE id=?"
+            "SELECT host_user_id,host_name,allow_controls,item_id,position,playing,resume,revision,timeline_revision,media_generation,anchor_position,anchor_time,effective_at,playback_state,pause_reason,host_disconnected_at,updated,ended,media_source_id,media_source_revision FROM syncplay_groups WHERE id=?"
             + ended,
             (self.id,),
         )
@@ -136,7 +138,9 @@ class SyncplayGroup:
         if not r:
             return None
         cursor.execute(
-            "SELECT user_id,participant_id,username,watching_together,viewing,loading,ready_generation,disconnected FROM syncplay_members WHERE group_id=?",
+            "SELECT user_id,participant_id,username,watching_together,viewing,"
+            "loading,ready_generation,disconnected FROM syncplay_members "
+            "WHERE group_id=?",
             (self.id,),
         )
         members = cursor.fetchall()
@@ -147,14 +151,16 @@ class SyncplayGroup:
         ended = "" if include_ended else " AND ended=0"
         with self.db.read_session():
             rows = self.db.read_execute(
-                "SELECT host_user_id,host_name,allow_controls,item_id,position,playing,resume,revision,timeline_revision,media_generation,anchor_position,anchor_time,effective_at,playback_state,pause_reason,host_disconnected_at,updated,ended FROM syncplay_groups WHERE id=?"
+                "SELECT host_user_id,host_name,allow_controls,item_id,position,playing,resume,revision,timeline_revision,media_generation,anchor_position,anchor_time,effective_at,playback_state,pause_reason,host_disconnected_at,updated,ended,media_source_id,media_source_revision FROM syncplay_groups WHERE id=?"
                 + ended,
                 (self.id,),
             )
             if not rows:
                 return None
             members = self.db.read_execute(
-                "SELECT user_id,participant_id,username,watching_together,viewing,loading,ready_generation,disconnected FROM syncplay_members WHERE group_id=?",
+                "SELECT user_id,participant_id,username,watching_together,viewing,"
+                "loading,ready_generation,disconnected FROM syncplay_members "
+                "WHERE group_id=?",
                 (self.id,),
             )
         return self._state_from_values(self.id, rows[0], members)
@@ -175,8 +181,9 @@ class SyncplayGroup:
         """Load ordered active group snapshots with one reader query."""
         group = cls("_")
         query = (
-            "SELECT g.id,g.host_user_id,g.host_name,g.allow_controls,g.item_id,g.position,g.playing,g.resume,g.revision,g.timeline_revision,g.media_generation,g.anchor_position,g.anchor_time,g.effective_at,g.playback_state,g.pause_reason,g.host_disconnected_at,g.updated,g.ended,"
-            "m.user_id,m.participant_id,m.username,m.watching_together,m.viewing,m.loading,m.ready_generation,m.disconnected "
+            "SELECT g.id,g.host_user_id,g.host_name,g.allow_controls,g.item_id,g.position,g.playing,g.resume,g.revision,g.timeline_revision,g.media_generation,g.anchor_position,g.anchor_time,g.effective_at,g.playback_state,g.pause_reason,g.host_disconnected_at,g.updated,g.ended,g.media_source_id,g.media_source_revision,"
+            "m.user_id,m.participant_id,m.username,m.watching_together,m.viewing,"
+            "m.loading,m.ready_generation,m.disconnected "
             "FROM syncplay_groups g LEFT JOIN syncplay_members m ON m.group_id=g.id "
             "WHERE g.ended=0"
         )
@@ -195,8 +202,8 @@ class SyncplayGroup:
         members = {}
         for row in rows:
             group_id = row[0]
-            snapshots.setdefault(group_id, row[1:19])
-            member = row[19:]
+            snapshots.setdefault(group_id, row[1:21])
+            member = row[21:]
             if member[0] is not None:
                 members.setdefault(group_id, []).append(member)
         return [
@@ -592,7 +599,9 @@ class SyncplayGroup:
             if not state:
                 return None
             cursor.execute(
-                "SELECT watching_together,viewing,loading,ready_generation,disconnected FROM syncplay_members WHERE group_id=? AND user_id=? AND participant_id=?",
+                "SELECT watching_together,viewing,loading,ready_generation,disconnected "
+                "FROM syncplay_members WHERE group_id=? AND user_id=? "
+                "AND participant_id=?",
                 (self.id, user_id, participant_id),
             )
             row = cursor.fetchone()
@@ -600,7 +609,8 @@ class SyncplayGroup:
                 return None
             loading = int(bool(row[0] and state["itemId"] is not None))
             cursor.execute(
-                "UPDATE syncplay_members SET viewing=0,loading=?,ready_generation=-1,disconnected=1 WHERE group_id=? AND user_id=? AND participant_id=?",
+                "UPDATE syncplay_members SET viewing=0,loading=?,ready_generation=-1,"
+                "disconnected=1 WHERE group_id=? AND user_id=? AND participant_id=?",
                 (loading, self.id, user_id, participant_id),
             )
             if loading:
@@ -624,7 +634,8 @@ class SyncplayGroup:
             if not state:
                 return None
             cursor.execute(
-                "UPDATE syncplay_members SET disconnected=0 WHERE group_id=? AND user_id=? AND participant_id=? AND disconnected=1",
+                "UPDATE syncplay_members SET disconnected=0 "
+                "WHERE group_id=? AND user_id=? AND participant_id=? AND disconnected=1",
                 (self.id, user_id, participant_id),
             )
             if not cursor.rowcount:

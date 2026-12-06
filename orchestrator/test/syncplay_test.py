@@ -28,7 +28,7 @@ class SyncplayModelTests(unittest.TestCase):
             {
                 "sqlite": {
                     "syncplay_groups": {
-                        "create": "CREATE TABLE syncplay_groups (id TEXT PRIMARY KEY, host_user_id TEXT NOT NULL, host_name TEXT NOT NULL, allow_controls INTEGER NOT NULL DEFAULT 0, item_id TEXT, position REAL NOT NULL DEFAULT 0, playing INTEGER NOT NULL DEFAULT 0, resume INTEGER NOT NULL DEFAULT 0, revision INTEGER NOT NULL DEFAULT 0, timeline_revision INTEGER NOT NULL DEFAULT 0, media_generation INTEGER NOT NULL DEFAULT 0, anchor_position REAL NOT NULL DEFAULT 0, anchor_time REAL NOT NULL DEFAULT 0, effective_at REAL NOT NULL DEFAULT 0, playback_state TEXT NOT NULL DEFAULT 'paused', pause_reason TEXT, host_disconnected_at REAL, ended INTEGER NOT NULL DEFAULT 0, updated REAL NOT NULL)",
+                        "create": "CREATE TABLE syncplay_groups (id TEXT PRIMARY KEY, host_user_id TEXT NOT NULL, host_name TEXT NOT NULL, allow_controls INTEGER NOT NULL DEFAULT 0, item_id TEXT, position REAL NOT NULL DEFAULT 0, playing INTEGER NOT NULL DEFAULT 0, resume INTEGER NOT NULL DEFAULT 0, revision INTEGER NOT NULL DEFAULT 0, timeline_revision INTEGER NOT NULL DEFAULT 0, media_generation INTEGER NOT NULL DEFAULT 0, media_source_id TEXT, media_source_revision TEXT, anchor_position REAL NOT NULL DEFAULT 0, anchor_time REAL NOT NULL DEFAULT 0, effective_at REAL NOT NULL DEFAULT 0, playback_state TEXT NOT NULL DEFAULT 'paused', pause_reason TEXT, host_disconnected_at REAL, ended INTEGER NOT NULL DEFAULT 0, updated REAL NOT NULL)",
                         "columns": {},
                     },
                     "syncplay_members": {
@@ -50,6 +50,29 @@ class SyncplayModelTests(unittest.TestCase):
         self.config._database.close()
         self.config._database = self.previous_database
         self.temp_directory.cleanup()
+
+    def test_media_source_binding_is_available_in_room_and_hidden_from_lobby(self):
+        group = SyncplayGroup.create("host", "host-tab", "Host")
+
+        def select_media(cursor, state):
+            group.transition(
+                cursor,
+                state,
+                item_id="movie",
+                media_generation=1,
+                media_source_id="source",
+                media_source_revision="revision",
+            )
+
+        selected = group.mutate("host", None, None, select_media)
+        self.assertEqual(selected["mediaSourceId"], "source")
+        self.assertEqual(group.state()["mediaSourceRevision"], "revision")
+        self.assertEqual(SyncplayGroup.states()[0]["mediaSourceId"], "source")
+        member = routes._redact_syncplay_state(selected, "host", "host-tab")
+        self.assertEqual(member["mediaSourceRevision"], "revision")
+        lobby = routes._redact_syncplay_state(selected, "other", "other-tab")
+        self.assertIsNone(lobby["mediaSourceId"])
+        self.assertIsNone(lobby["mediaSourceRevision"])
 
     def test_lifecycle_guards_run_after_transaction_admission(self):
         group = SyncplayGroup.create("host", "host-tab", "Host")
@@ -491,11 +514,12 @@ class SyncplayModelTests(unittest.TestCase):
 
         changed, _ = routes._syncplay_socket_initial_sync("viewer", "viewer-tab")
         self.assertEqual(len(changed), 1)
-        restored = next(
-            member for member in changed[0]["members"] if member["userId"] == "viewer"
-        )
-        self.assertFalse(restored["disconnected"])
-        self.assertTrue(restored["loading"])
+        restored = [
+            (member["disconnected"], member["loading"])
+            for member in changed[0]["members"]
+            if member["userId"] == "viewer"
+        ]
+        self.assertEqual(restored, [(False, True)])
         self.assertFalse(changed[0]["playing"])
 
     def test_backgrounding_non_watching_member_does_not_pause_room(self):

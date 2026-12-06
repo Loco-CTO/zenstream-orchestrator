@@ -16,7 +16,7 @@ from app.client_auth import (
     websocket_account,
 )
 from app.config import Config
-from app.foreground import WorkerLaneOverloaded, run_auth, run_control
+from app.foreground import WorkerLaneOverloaded, run_auth, run_control, run_foreground
 from app.intro_outro import IntroOutroStore
 from app.jobs import AnalysisMaintenanceTimeout, scheduler
 from app.logging_config import get_logger
@@ -31,6 +31,7 @@ from app.models.syncplay import (
     pause,
     schedule,
 )
+from app.offline_assets import OfflineAssets
 from app.paths import PROJECT_ROOT
 from app.playback import (
     ffmpeg_path,
@@ -55,6 +56,7 @@ from version import __version__
 from api.zenstream.client_routes import (
     _bounded_json_object,
     _enforce_rate_limit,
+    catalog,
     notify_hls_viewer_command,
 )
 from api.zenstream.client_routes import (
@@ -95,6 +97,8 @@ def _redact_syncplay_state(state: dict, user_id: str, participant: str) -> dict:
         **state,
         "hostUserId": None,
         "itemId": None,
+        "mediaSourceId": None,
+        "mediaSourceRevision": None,
         "position": 0,
         "playing": False,
         "members": [
@@ -1613,6 +1617,23 @@ async def syncplay_remove_member(group_id: str, member_id: str, request: Request
     return state
 
 
+def _syncplay_media_source(user: str, item: str) -> tuple[str | None, str | None]:
+    """Bind a room to a known timeline only when the catalog has one video source."""
+    assets = OfflineAssets(catalog)
+    try:
+        assets.catalog.require_entity(user, item)
+        rows = assets.db.read_execute(
+            "SELECT id,video_codec FROM media_sources WHERE entity_id=? LIMIT 2",
+            (item,),
+        )
+        if len(rows) == 1 and rows[0][1]:
+            source = assets.source(user, item, rows[0][0])
+            return source["id"], source["revision"]
+    except (HTTPException, OSError):
+        return None, None
+    return None, None
+
+
 @router.post("/api/syncplay/groups/{group_id}/command")
 async def syncplay_command(group_id: str, request: Request):
     user, participant, group, data = await _sync_group_context(group_id, request)
@@ -1625,6 +1646,13 @@ async def syncplay_command(group_id: str, request: Request):
         raise HTTPException(400, "Invalid playback position.")
     if action not in {"media", "play", "pause", "seek"}:
         raise HTTPException(400, "Invalid playback command.")
+    source_id = source_revision = None
+    if action == "media" and isinstance(data.get("itemId"), str):
+        # Keep the room usable if this optional timeline check cannot run.
+        with contextlib.suppress(WorkerLaneOverloaded):
+            source_id, source_revision = await run_foreground(
+                _syncplay_media_source, user, data["itemId"]
+            )
 
     def apply(cursor, state):
         if user != state["hostUserId"] and not state["allowViewerControls"]:
@@ -1647,6 +1675,8 @@ async def syncplay_command(group_id: str, request: Request):
                 state,
                 timeline=True,
                 item_id=item,
+                media_source_id=source_id,
+                media_source_revision=source_revision,
                 position=float(position),
                 playing=0,
                 resume=1,

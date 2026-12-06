@@ -151,6 +151,12 @@ npm test
 
 The [latest Orchestrator release](https://github.com/Loco-CTO/zenstream-orchestrator/releases/latest) includes the Windows x64 installer, portable executable, and `SHA256SUMS.txt`.
 
+Run **Version and Release** with **prepare-stable** or **prepare-rc**. Choose the version bump and, for a new RC, its sequence number. The Actions summary links to the draft after the artifacts pass verification.
+
+Edit and save the draft's highlights, upgrade notes, features, fixes, and known issues in GitHub. The generated PR history starts at the previous stable release and appears at the bottom. To publish the reviewed notes and verified artifacts, run **publish-draft** with the draft's tag in `retry_version`. To retry preparation while keeping edits, use the matching prepare action with the same tag.
+
+RCs are GitHub prereleases with signed Windows artifacts when signing is configured. Stable publication checks that `main` and `stable` still match their recorded bases before promotion.
+
 ## License
 
 AGPL-3.0-or-later. See [LICENSE](LICENSE).

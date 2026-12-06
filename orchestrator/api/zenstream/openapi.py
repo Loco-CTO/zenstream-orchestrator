@@ -1604,6 +1604,8 @@ class SyncplayMember(DocsModel):
 
 
 class SyncplayGroup(DocsModel):
+    mediaSourceId: str | None = Field(default=None)
+    mediaSourceRevision: str | None = Field(default=None)
     id: str | None = Field(default=None, examples=["group-0001"])
     name: str | None = Field(default=None, examples=["Example Host's group"])
     hostUserId: str | None = Field(default=None, examples=["user-0001"])

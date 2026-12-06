@@ -11815,6 +11815,30 @@
             ],
             "title": "Mediageneration"
           },
+          "mediaSourceId": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Mediasourceid"
+          },
+          "mediaSourceRevision": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Mediasourcerevision"
+          },
           "members": {
             "items": {
               "$ref": "#/components/schemas/SyncplayMember"

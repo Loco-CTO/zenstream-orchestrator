@@ -109,6 +109,8 @@ class SyncplayGroup:
             "hostDisconnectedAt": r[15],
             "updatedAt": r[16],
             "ended": bool(r[17]),
+            "mediaSourceId": r[18],
+            "mediaSourceRevision": r[19],
             "members": [
                 {
                     "userId": m[0],
@@ -127,7 +129,7 @@ class SyncplayGroup:
     def _state(self, cursor, include_ended=False):
         ended = "" if include_ended else " AND ended=0"
         cursor.execute(
-            "SELECT host_user_id,host_name,allow_controls,item_id,position,playing,resume,revision,timeline_revision,media_generation,anchor_position,anchor_time,effective_at,playback_state,pause_reason,host_disconnected_at,updated,ended FROM syncplay_groups WHERE id=?"
+            "SELECT host_user_id,host_name,allow_controls,item_id,position,playing,resume,revision,timeline_revision,media_generation,anchor_position,anchor_time,effective_at,playback_state,pause_reason,host_disconnected_at,updated,ended,media_source_id,media_source_revision FROM syncplay_groups WHERE id=?"
             + ended,
             (self.id,),
         )
@@ -146,7 +148,7 @@ class SyncplayGroup:
         ended = "" if include_ended else " AND ended=0"
         with self.db.read_session():
             rows = self.db.read_execute(
-                "SELECT host_user_id,host_name,allow_controls,item_id,position,playing,resume,revision,timeline_revision,media_generation,anchor_position,anchor_time,effective_at,playback_state,pause_reason,host_disconnected_at,updated,ended FROM syncplay_groups WHERE id=?"
+                "SELECT host_user_id,host_name,allow_controls,item_id,position,playing,resume,revision,timeline_revision,media_generation,anchor_position,anchor_time,effective_at,playback_state,pause_reason,host_disconnected_at,updated,ended,media_source_id,media_source_revision FROM syncplay_groups WHERE id=?"
                 + ended,
                 (self.id,),
             )
@@ -174,7 +176,7 @@ class SyncplayGroup:
         """Load ordered active group snapshots with one reader query."""
         group = cls("_")
         query = (
-            "SELECT g.id,g.host_user_id,g.host_name,g.allow_controls,g.item_id,g.position,g.playing,g.resume,g.revision,g.timeline_revision,g.media_generation,g.anchor_position,g.anchor_time,g.effective_at,g.playback_state,g.pause_reason,g.host_disconnected_at,g.updated,g.ended,"
+            "SELECT g.id,g.host_user_id,g.host_name,g.allow_controls,g.item_id,g.position,g.playing,g.resume,g.revision,g.timeline_revision,g.media_generation,g.anchor_position,g.anchor_time,g.effective_at,g.playback_state,g.pause_reason,g.host_disconnected_at,g.updated,g.ended,g.media_source_id,g.media_source_revision,"
             "m.user_id,m.participant_id,m.username,m.watching_together,m.viewing,m.loading,m.ready_generation "
             "FROM syncplay_groups g LEFT JOIN syncplay_members m ON m.group_id=g.id "
             "WHERE g.ended=0"
@@ -194,8 +196,8 @@ class SyncplayGroup:
         members = {}
         for row in rows:
             group_id = row[0]
-            snapshots.setdefault(group_id, row[1:19])
-            member = row[19:]
+            snapshots.setdefault(group_id, row[1:21])
+            member = row[21:]
             if member[0] is not None:
                 members.setdefault(group_id, []).append(member)
         return [

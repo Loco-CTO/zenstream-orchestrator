@@ -118,6 +118,7 @@ class SyncplayGroup:
                     "viewing": bool(m[4]),
                     "loading": bool(m[5]),
                     "readyGeneration": m[6],
+                    "disconnected": bool(m[7]),
                     "role": "host" if m[0] == r[0] else "viewer",
                 }
                 for m in member_rows
@@ -135,7 +136,7 @@ class SyncplayGroup:
         if not r:
             return None
         cursor.execute(
-            "SELECT user_id,participant_id,username,watching_together,viewing,loading,ready_generation FROM syncplay_members WHERE group_id=?",
+            "SELECT user_id,participant_id,username,watching_together,viewing,loading,ready_generation,disconnected FROM syncplay_members WHERE group_id=?",
             (self.id,),
         )
         members = cursor.fetchall()
@@ -153,7 +154,7 @@ class SyncplayGroup:
             if not rows:
                 return None
             members = self.db.read_execute(
-                "SELECT user_id,participant_id,username,watching_together,viewing,loading,ready_generation FROM syncplay_members WHERE group_id=?",
+                "SELECT user_id,participant_id,username,watching_together,viewing,loading,ready_generation,disconnected FROM syncplay_members WHERE group_id=?",
                 (self.id,),
             )
         return self._state_from_values(self.id, rows[0], members)
@@ -175,7 +176,7 @@ class SyncplayGroup:
         group = cls("_")
         query = (
             "SELECT g.id,g.host_user_id,g.host_name,g.allow_controls,g.item_id,g.position,g.playing,g.resume,g.revision,g.timeline_revision,g.media_generation,g.anchor_position,g.anchor_time,g.effective_at,g.playback_state,g.pause_reason,g.host_disconnected_at,g.updated,g.ended,"
-            "m.user_id,m.participant_id,m.username,m.watching_together,m.viewing,m.loading,m.ready_generation "
+            "m.user_id,m.participant_id,m.username,m.watching_together,m.viewing,m.loading,m.ready_generation,m.disconnected "
             "FROM syncplay_groups g LEFT JOIN syncplay_members m ON m.group_id=g.id "
             "WHERE g.ended=0"
         )
@@ -580,7 +581,7 @@ class SyncplayGroup:
             )
             return self._state(cursor, include_ended=True)
 
-    def mark_member_backgrounded(
+    def mark_member_disconnected(
         self, user_id, participant_id="legacy", *, guard=lambda: True
     ):
         """Pause for a disconnected watching member until they return."""
@@ -591,7 +592,7 @@ class SyncplayGroup:
             if not state:
                 return None
             cursor.execute(
-                "SELECT watching_together,viewing,loading,ready_generation FROM syncplay_members WHERE group_id=? AND user_id=? AND participant_id=?",
+                "SELECT watching_together,viewing,loading,ready_generation,disconnected FROM syncplay_members WHERE group_id=? AND user_id=? AND participant_id=?",
                 (self.id, user_id, participant_id),
             )
             row = cursor.fetchone()
@@ -599,17 +600,34 @@ class SyncplayGroup:
                 return None
             loading = int(bool(row[0] and state["itemId"] is not None))
             cursor.execute(
-                "UPDATE syncplay_members SET viewing=0,loading=?,ready_generation=-1 WHERE group_id=? AND user_id=? AND participant_id=?",
+                "UPDATE syncplay_members SET viewing=0,loading=?,ready_generation=-1,disconnected=1 WHERE group_id=? AND user_id=? AND participant_id=?",
                 (loading, self.id, user_id, participant_id),
             )
             if loading:
                 playback_changed = self.pause_for_background(cursor, state)
-                if not playback_changed and row[1:] != (0, loading, -1):
+                if not playback_changed and row[1:] != (0, loading, -1, 1):
                     self.transition(cursor, state)
             else:
                 self.reconcile_readiness(
                     cursor,
                     state,
-                    member_changed=row[1:] != (0, 0, -1),
+                    member_changed=row[1:] != (0, 0, -1, 1),
                 )
             return self._state(cursor, include_ended=True)
+
+    def clear_member_disconnected(self, user_id, participant_id, *, guard=lambda: True):
+        """Clear the connection status while leaving playback readiness unchanged."""
+        with self.db.transaction() as cursor:
+            if not guard():
+                return None
+            state = self._state(cursor)
+            if not state:
+                return None
+            cursor.execute(
+                "UPDATE syncplay_members SET disconnected=0 WHERE group_id=? AND user_id=? AND participant_id=? AND disconnected=1",
+                (self.id, user_id, participant_id),
+            )
+            if not cursor.rowcount:
+                return None
+            self.transition(cursor, state)
+            return self._state(cursor)

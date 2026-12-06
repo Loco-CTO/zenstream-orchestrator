@@ -110,6 +110,7 @@ class SyncplayModelTests(unittest.TestCase):
         self.assertEqual(group.state(), before)
 
     def test_socket_reconnect_skips_a_room_closed_after_lookup(self):
+        """Verify reconnect skips a room that ended after it was listed."""
         group = SyncplayGroup.create("host", "host-tab", "Host")
         group.mutate(
             "host",

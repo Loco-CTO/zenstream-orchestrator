@@ -277,6 +277,10 @@ class _MusicMetadataWorkerStore:
         return getattr(self._store, name)
 
 
+class EmptyMediaScanHeld(Exception):
+    """A scan could not safely distinguish missing media from a lost mount."""
+
+
 class JobTerminated(Exception):
     """Raised when a background worker acknowledges a termination request."""
 
@@ -2081,6 +2085,11 @@ class LibraryScanner:
                 count = self._scan_music(
                     library_id, root, job_id, should_terminate, targets
                 )
+            self._check_termination(should_terminate)
+            if not count:
+                self._protect_empty_media_scan(
+                    library_id, root, targets, should_terminate
+                )
             self._scan_complete = True
             if library["type"] == "music":
                 self.store.update_job(job_id, scan_stats=self._music_scan_stats_json())
@@ -2215,6 +2224,23 @@ class LibraryScanner:
                         library_id,
                         exc_info=True,
                     )
+        except EmptyMediaScanHeld as error:
+            self._scan_complete = False
+            self._remove_created_entities()
+            finished = now()
+            message = str(error)
+            logger.warning("library scan held library_id=%s: %s", library_id, message)
+            self.store.update_job(
+                job_id,
+                state="failed",
+                message=message,
+                error=message,
+                finished_at=finished,
+            )
+            self.store.set_scan_state(
+                library_id, "error", error=message, finished=finished
+            )
+            raise
         except JobTerminated:
             self._scan_complete = False
             # A terminated traversal is not authoritative. Remove only rows
@@ -2362,6 +2388,43 @@ class LibraryScanner:
             | set(self._scan_delta["content_changed"])
             | set(self._scan_delta.get("metadata_changed", set()))
             | set(self._scan_provider_identity_changed)
+        )
+
+    def _protect_empty_media_scan(
+        self,
+        library_id: str,
+        root: Path,
+        targets: set[str] | None,
+        should_terminate: Callable[[], bool],
+    ) -> None:
+        # Run before either rejected-root or missing-path cleanup. A complete
+        # traversal of an empty replacement mount is not proof of deletion.
+        if not self.db.execute(
+            "SELECT 1 FROM library_entities "
+            "WHERE library_id=? AND entity_type IN ('movie','episode','track') LIMIT 1",
+            (library_id,),
+        ):
+            return
+        if targets is not None:
+            target_keys = {_top_level_key(target) for target in targets}
+            if not target_keys:
+                return
+            # A zero-count targeted traversal is normal after removing one
+            # item. Require evidence of playable media outside its scope, not
+            # merely that the other catalog rows (or empty folders) still exist.
+            paths = self.db.execute(
+                "SELECT file.relative_path FROM library_entities entity "
+                "JOIN media_files file ON file.entity_id=entity.id AND file.role='media' "
+                "WHERE entity.library_id=?",
+                (library_id,),
+            )
+            for (path,) in paths:
+                self._check_termination(should_terminate)
+                if _top_level_key(path) not in target_keys and (root / path).is_file():
+                    return
+        raise EmptyMediaScanHeld(
+            "Scan stopped: no playable media found in this previously populated library. "
+            "The catalog and saved state were kept. Check the media mount and scan again."
         )
 
     def _prune_missing_entities(
@@ -13526,6 +13589,7 @@ class LibraryRuntime:
         catalog_work_acquired = False
         full_music_reconcile = False
         force_metadata = getattr(self, "_job_force_metadata", {}).pop(job_id, False)
+        empty_scan_held = False
         try:
             if kind in {"scan", "reconcile", "collection_rebuild"}:
                 inventory_lock = self._inventory_lock(library_id)
@@ -13617,6 +13681,10 @@ class LibraryRuntime:
                     error=f"Unsupported job kind: {kind}",
                     finished_at=now(),
                 )
+        except EmptyMediaScanHeld:
+            # The warning is already persisted. Consume this watcher event
+            # once; a new event, scheduled scan, or manual scan can retry.
+            empty_scan_held = True
         except Exception:
             # The scanner records the durable error; keep the worker alive for later jobs.
             logger.exception(
@@ -13636,11 +13704,16 @@ class LibraryRuntime:
                 inventory_lock.release()
             revisions = getattr(self, "_job_target_revisions", {}).pop(job_id, {})
             completed_job = self.store.job(job_id)
-            can_acknowledge = not completed_job or completed_job.get("state") not in {
-                "failed",
-                "terminated",
-                "terminating",
-            }
+            can_acknowledge = (
+                empty_scan_held
+                or not completed_job
+                or completed_job.get("state")
+                not in {
+                    "failed",
+                    "terminated",
+                    "terminating",
+                }
+            )
             if revisions and can_acknowledge:
                 self._acknowledge_reconcile_targets(library_id, revisions)
             with self._active_lock:

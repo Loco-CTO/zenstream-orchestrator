@@ -1499,17 +1499,6 @@ class PlaybackManager:
             )
             if profile.get("audioStreamId") is not None:
                 result["audioTargetBitrate"] = preset.audio_bitrate
-        if lease_mode:
-            self.access_leases.create(
-                access,
-                user_id,
-                auth_session_id,
-                entity_id,
-                source["id"],
-                result.get("sessionId"),
-            )
-            result["playbackAccessMode"] = "lease-v1"
-            result["playbackLeaseToken"] = access
         viewer_id = self._register_viewer(
             user_id,
             entity_id,
@@ -1524,6 +1513,27 @@ class PlaybackManager:
         )
         if viewer_id:
             result["viewerSessionId"] = viewer_id
+        if lease_mode:
+            viewer_tracking = (
+                viewer_id
+                and result.get("sessionId")
+                and profile.get("viewerTracking") == "hls-v1"
+                and self._source_has_video(source)
+            )
+            self.access_leases.create(
+                access,
+                user_id,
+                auth_session_id,
+                entity_id,
+                source["id"],
+                result.get("sessionId"),
+                **({"viewer_id": viewer_id} if viewer_tracking else {}),
+            )
+            result["playbackAccessMode"] = "lease-v1"
+            result["playbackLeaseToken"] = access
+            if viewer_tracking:
+                PlaybackViewerStore(self.db).enable_hls_tracking(viewer_id)
+                result["viewerTracking"] = "hls-v1"
         return result
 
     @staticmethod

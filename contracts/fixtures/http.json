@@ -10482,7 +10482,8 @@
             "playbackAccessMode": "x",
             "playerEngine": "x",
             "sourceId": "fixture-id",
-            "subtitleTrack": 1
+            "subtitleTrack": 1,
+            "viewerTracking": "hls-v1"
           }
         },
         "method": "POST",
@@ -10522,7 +10523,9 @@
           ],
           "transport": "hls",
           "url": "https://example.invalid/fixture",
-          "viewerId": "fixture-id"
+          "viewerId": "fixture-id",
+          "viewerSessionId": "fixture-id",
+          "viewerTracking": "hls-v1"
         },
         "contentType": "application/json",
         "schemaRef": "#/components/schemas/PlaybackNegotiationResponse",

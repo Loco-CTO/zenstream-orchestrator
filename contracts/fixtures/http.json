@@ -9402,6 +9402,9 @@
           ],
           "catalog": true,
           "main": "x",
+          "mobileStreamingProfiles": [
+            "audio-96k-v1"
+          ],
           "playback": true,
           "version": "x",
           "videoStreamingProfiles": [

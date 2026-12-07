@@ -13,6 +13,11 @@ from app.playback import (
     supported_audio_streaming_profiles,
     supported_video_streaming_profiles,
 )
+from app.video_streaming import (
+    ADAPTIVE_PLAYLIST,
+    ADAPTIVE_VIDEO_PROFILE,
+    LOW_RENDITION_PREFIX,
+)
 from fastapi import HTTPException
 
 P480 = "video-480p-v1"
@@ -55,7 +60,9 @@ class InitialVideoProfileTest(unittest.TestCase):
             "user",
             "movie",
             {
-                "videoStreamingProfile": P480,
+                "videoStreamingProfile": None
+                if options.get("mobileStreamingProfile")
+                else P480,
                 "sourceId": self.main["id"],
                 "playbackAccessMode": "lease-v1",
                 **options,
@@ -92,6 +99,19 @@ class InitialVideoProfileTest(unittest.TestCase):
         self.manager.access_leases.create.assert_called_once_with(
             "proof-token", "user", "auth-session", "movie", self.main["id"], "hls"
         )
+
+    def test_adaptive_profile_keeps_the_selected_source_and_audio_without_a_fixed_video_target(
+        self,
+    ):
+        result = self.request(
+            mobileStreamingProfile=ADAPTIVE_VIDEO_PROFILE, audioStreamId=9
+        )
+        self.assertEqual(result["mobileStreamingProfile"], ADAPTIVE_VIDEO_PROFILE)
+        self.assertNotIn("videoStreamingProfile", result)
+        self.assertEqual(result["transport"], "hls")
+        self.assertEqual(result["audioStreamId"], 9)
+        self.assertNotIn("videoTargetBitrate", result)
+        self.assertNotIn("videoEncoderMaxBitrate", result)
 
     def test_omission_preserves_legacy_direct_and_silent_video_has_no_audio_ack(self):
         result = self.request(videoStreamingProfile=None)
@@ -190,11 +210,16 @@ class InitialVideoProfileTest(unittest.TestCase):
         ) as run:
             self.assertEqual(supported_video_streaming_profiles("aac-only"), [])
             self.assertEqual(
-                supported_audio_streaming_profiles("aac-only"), ["data-saver-v1"]
+                supported_audio_streaming_profiles("aac-only"),
+                ["data-saver-v1", "audio-96k-v1"],
             )
-            self.assertEqual(supported_video_streaming_profiles("video"), [P480, P720])
             self.assertEqual(
-                supported_audio_streaming_profiles("video"), ["data-saver-v1"]
+                supported_video_streaming_profiles("video"),
+                [P480, P720, ADAPTIVE_VIDEO_PROFILE],
+            )
+            self.assertEqual(
+                supported_audio_streaming_profiles("video"),
+                ["data-saver-v1", "audio-96k-v1"],
             )
             self.assertEqual(supported_video_streaming_profiles(None), [])
             self.assertEqual(run.call_count, 2)
@@ -207,6 +232,119 @@ class InitialVideoProfileTest(unittest.TestCase):
     "FFmpeg with libx264/AAC and FFprobe are required",
 )
 class RealVideoProfileTest(unittest.TestCase):
+    def test_adaptive_worker_publishes_aligned_renditions_after_a_seek(self):
+        ffmpeg, ffprobe = ffmpeg_path(), ffprobe_path()
+        manager = object.__new__(PlaybackManager)
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            original = root / "video.mp4"
+            subprocess.run(
+                [
+                    ffmpeg,
+                    "-hide_banner",
+                    "-loglevel",
+                    "error",
+                    "-f",
+                    "lavfi",
+                    "-i",
+                    "testsrc2=size=1280x720:rate=24",
+                    "-f",
+                    "lavfi",
+                    "-i",
+                    "sine=frequency=440:sample_rate=48000",
+                    "-t",
+                    "10",
+                    "-c:v",
+                    "libx264",
+                    "-preset",
+                    "ultrafast",
+                    "-c:a",
+                    "aac",
+                    str(original),
+                ],
+                check=True,
+                capture_output=True,
+                timeout=40,
+            )
+            source = {
+                "id": "adaptive-source",
+                "durationSeconds": 10,
+                "streams": [
+                    {"codec_type": "video", "index": 0, "width": 1280, "height": 720},
+                    {"codec_type": "audio", "index": 1, "codec_name": "aac"},
+                ],
+            }
+            profile = manager._video_streaming_request(
+                source,
+                {"videoStreamingProfile": ADAPTIVE_VIDEO_PROFILE, "audioStreamId": 1},
+            )
+            out = root / "output"
+            out.mkdir()
+            worker = out / "worker"
+            worker.mkdir()
+            spec = {
+                "mode": "video-transcode",
+                "profile": profile,
+                "source": source,
+                "executable": ffmpeg,
+                "path": original,
+                "output": out,
+            }
+            manager._write_public_playlist(out, 10)
+            manager._write_public_playlist(out, 10, prefix=LOW_RENDITION_PREFIX)
+            manager._write_adaptive_playlist(out, has_audio=True)
+            master = (out / ADAPTIVE_PLAYLIST).read_text()
+            self.assertEqual(master.count("#EXT-X-STREAM-INF:"), 2)
+            self.assertIn("\nlow-master.m3u8\n", master)
+            self.assertIn("\nmaster.m3u8\n", master)
+            self.assertIn(
+                "low-segment-000001.ts", (out / "low-master.m3u8").read_text()
+            )
+            run = subprocess.run(
+                manager._build_ffmpeg_command(spec, worker, 1),
+                capture_output=True,
+                timeout=40,
+                check=False,
+            )
+            self.assertEqual(run.returncode, 0, run.stderr.decode())
+            manager._session_workers = {
+                "adaptive-test": {"worker_dir": worker, "generation": 2}
+            }
+            manager._session_specs = {"adaptive-test": spec}
+            manager._publish_worker_segments("adaptive-test")
+
+            def probe(prefix, segment):
+                result = subprocess.run(
+                    [
+                        ffprobe,
+                        "-v",
+                        "error",
+                        "-show_streams",
+                        "-of",
+                        "json",
+                        str(out / f"{prefix}segment-{segment:06d}.ts"),
+                    ],
+                    check=True,
+                    capture_output=True,
+                    timeout=10,
+                )
+                return json.loads(result.stdout)["streams"]
+
+            for segment in (1, 2):
+                with self.subTest(segment=segment):
+                    high_video, high_audio = probe("", segment)
+                    low_video, low_audio = probe(LOW_RENDITION_PREFIX, segment)
+                    self.assertEqual(
+                        (high_video["width"], high_video["height"]), (1280, 720)
+                    )
+                    self.assertEqual(
+                        (low_video["width"], low_video["height"]), (640, 360)
+                    )
+                    self.assertEqual(high_video["start_time"], low_video["start_time"])
+                    self.assertEqual(high_audio["start_time"], low_audio["start_time"])
+                    self.assertEqual(high_audio["codec_name"], "aac")
+                    self.assertEqual(low_audio["codec_name"], "aac")
+
     def test_output_is_even_bound_and_never_upscaled_landscape_portrait_and_anamorphic(
         self,
     ):

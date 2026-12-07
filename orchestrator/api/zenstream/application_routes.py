@@ -34,6 +34,7 @@ from app.models.syncplay import (
 from app.offline_assets import OfflineAssets
 from app.paths import PROJECT_ROOT
 from app.playback import (
+    LOW_AUDIO_PROFILE,
     ffmpeg_path,
     ffprobe_path,
     supported_audio_streaming_profiles,
@@ -41,6 +42,7 @@ from app.playback import (
 )
 from app.storage_overview import StorageOverview, storage_overview
 from app.trickplay import TrickplayExtractor
+from app.video_streaming import ADAPTIVE_VIDEO_PROFILE
 from fastapi import (
     APIRouter,
     Header,
@@ -1304,8 +1306,17 @@ async def mobile_config():
         "apiVersion": 2,
         "catalog": True,
         "playback": bool(ffmpeg and ffprobe),
-        "audioStreamingProfiles": audio_profiles,
-        "videoStreamingProfiles": video_profiles,
+        "audioStreamingProfiles": [
+            profile for profile in audio_profiles if profile != LOW_AUDIO_PROFILE
+        ],
+        "videoStreamingProfiles": [
+            profile for profile in video_profiles if profile != ADAPTIVE_VIDEO_PROFILE
+        ],
+        "mobileStreamingProfiles": [
+            profile
+            for profile in (LOW_AUDIO_PROFILE, ADAPTIVE_VIDEO_PROFILE)
+            if profile in audio_profiles or profile in video_profiles
+        ],
         "version": __version__,
         "main": main_version,
     }

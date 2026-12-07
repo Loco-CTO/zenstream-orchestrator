@@ -125,20 +125,6 @@ class CandidateFirstWorkflowTest(unittest.TestCase):
         self.assertIn("create_release_draft", prepare)
         self.assertIn("seal_release_draft", prepare)
         self.assertNotIn("publish_release_draft", prepare)
-        self.assertNotIn("sync_preview_branch", prepare)
-        preview = publish.split("      - name: Update the preview branch", 1)[1].split(
-            "      - name:", 1
-        )[0]
-        self.assertIn("source .release-workflow/scripts/release-candidate.sh", preview)
-        self.assertNotIn("if:", preview)
-        self.assertLess(
-            publish.index('publish_release_draft "$TAG"'),
-            publish.index("sync_preview_branch"),
-        )
-        self.assertLess(
-            publish.index("      - name: Promote"),
-            publish.index("sync_preview_branch"),
-        )
         self.assertLess(
             publish.index("verify_release_draft_assets"),
             publish.index('publish_release_draft "$TAG"'),
@@ -150,6 +136,22 @@ class CandidateFirstWorkflowTest(unittest.TestCase):
             publish.index('publish_release_draft "$TAG"'),
             publish.index("      - name: Promote"),
         )
+
+    def test_updates_preview_after_publication_and_stable_promotion(self) -> None:
+        workflow = RELEASE.read_text(encoding="utf-8")
+        sync_command = "sync_preview_branch"
+        step_name = "      - name: Update the preview branch"
+        prepare = job_block(workflow, "prepare-draft")
+        publish = job_block(workflow, "promote")
+        self.assertNotIn(sync_command, prepare)
+        before_sync, _, sync_step = publish.partition(step_name)
+        self.assertIn('publish_release_draft "$TAG"', before_sync)
+        self.assertIn("      - name: Promote", before_sync)
+        self.assertIn(sync_command, sync_step)
+        self.assertIn(
+            "source .release-workflow/scripts/release-candidate.sh", sync_step
+        )
+        self.assertNotIn("if:", sync_step)
 
 
 if __name__ == "__main__":

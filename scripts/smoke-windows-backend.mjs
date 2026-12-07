@@ -2,11 +2,14 @@ import { spawn } from "node:child_process";
 import { cp, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { setTimeout as delay } from "node:timers/promises";
 
 const root = path.resolve(import.meta.dirname, "..");
 const { version: expectedVersion } = JSON.parse(
   await readFile(path.join(root, "launcher", "package.json"), "utf8"),
 );
+const port = "19088";
+const origin = `http://127.0.0.1:${port}`;
 const backend = path.join(root, "dist", "backend");
 const source = path.join(backend, "source");
 const pythonBase = path.join(backend, "python-base");
@@ -32,7 +35,7 @@ const child = spawn(
       SECRET_KEY: "launcher-smoke-secret-key-with-more-than-32-characters",
       METADATA_PATH: metadata,
       ORCHESTRATOR_HOST: "127.0.0.1",
-      ORCHESTRATOR_PORT: "19088",
+      ORCHESTRATOR_PORT: port,
       PYTHONUNBUFFERED: "1",
     },
     stdio: ["pipe", "pipe", "pipe"],
@@ -42,37 +45,36 @@ const child = spawn(
 child.stdout.on("data", (chunk) => output.push(chunk.toString()));
 child.stderr.on("data", (chunk) => output.push(chunk.toString()));
 
-try {
+async function probeBackend() {
+  const checks = await Promise.all(
+    ["/", "/api/version", "/web/login/"].map((route) => fetch(new URL(route, origin))),
+  );
+  if (checks.some((response) => !response.ok)) return null;
+  const [, versionResponse] = checks;
+  return versionResponse.json();
+}
+
+async function waitForBackend() {
   const deadline = Date.now() + 120_000;
-  let ready = false;
-  let backendVersion;
-  while (Date.now() < deadline) {
-    if (child.exitCode !== null) break;
-    try {
-      const [rootResponse, versionResponse, dashboardResponse] = await Promise.all([
-        fetch("http://127.0.0.1:19088/"),
-        fetch("http://127.0.0.1:19088/api/version"),
-        fetch("http://127.0.0.1:19088/web/login/"),
-      ]);
-      if (rootResponse.ok && versionResponse.ok && dashboardResponse.ok) {
-        backendVersion = (await versionResponse.json()).version;
-        ready = true;
-        break;
-      }
-    } catch {
-      await new Promise((resolve) => setTimeout(resolve, 500));
-    }
+  while (Date.now() < deadline && child.exitCode === null) {
+    const response = await probeBackend().catch(() => null);
+    if (response !== null) return response;
+    await delay(500);
   }
-  if (!ready) throw new Error(`Backend did not become ready.\n${output.join("")}`);
+  throw new Error(`Backend did not become ready.\n${output.join("")}`);
+}
+
+try {
+  const { version: backendVersion } = await waitForBackend();
   if (backendVersion !== expectedVersion) {
     throw new Error(`Packaged backend reports ${backendVersion}; expected ${expectedVersion}.`);
   }
   child.stdin.end("shutdown\n");
   const exitCode = await Promise.race([
     new Promise((resolve) => child.once("exit", resolve)),
-    new Promise((_, reject) =>
-      setTimeout(() => reject(new Error("Graceful shutdown timed out.")), 30_000),
-    ),
+    delay(30_000, undefined, { ref: false }).then(() => {
+      throw new Error("Graceful shutdown timed out.");
+    }),
   ]);
   if (exitCode !== 0) throw new Error(`Backend exited with ${exitCode}.\n${output.join("")}`);
   console.log("Windows source/venv backend smoke test passed.");

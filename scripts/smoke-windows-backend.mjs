@@ -4,6 +4,9 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 
 const root = path.resolve(import.meta.dirname, "..");
+const { version: expectedVersion } = JSON.parse(
+  await readFile(path.join(root, "launcher", "package.json"), "utf8"),
+);
 const backend = path.join(root, "dist", "backend");
 const source = path.join(backend, "source");
 const pythonBase = path.join(backend, "python-base");
@@ -42,6 +45,7 @@ child.stderr.on("data", (chunk) => output.push(chunk.toString()));
 try {
   const deadline = Date.now() + 120_000;
   let ready = false;
+  let backendVersion;
   while (Date.now() < deadline) {
     if (child.exitCode !== null) break;
     try {
@@ -50,13 +54,19 @@ try {
         fetch("http://127.0.0.1:19088/api/version"),
         fetch("http://127.0.0.1:19088/web/login/"),
       ]);
-      ready = rootResponse.ok && versionResponse.ok && dashboardResponse.ok;
-      if (ready) break;
+      if (rootResponse.ok && versionResponse.ok && dashboardResponse.ok) {
+        backendVersion = (await versionResponse.json()).version;
+        ready = true;
+        break;
+      }
     } catch {
       await new Promise((resolve) => setTimeout(resolve, 500));
     }
   }
   if (!ready) throw new Error(`Backend did not become ready.\n${output.join("")}`);
+  if (backendVersion !== expectedVersion) {
+    throw new Error(`Packaged backend reports ${backendVersion}; expected ${expectedVersion}.`);
+  }
   child.stdin.end("shutdown\n");
   const exitCode = await Promise.race([
     new Promise((resolve) => child.once("exit", resolve)),

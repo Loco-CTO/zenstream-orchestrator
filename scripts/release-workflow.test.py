@@ -19,6 +19,14 @@ def job_block(workflow: str, name: str) -> str:
 
 
 class CandidateFirstWorkflowTest(unittest.TestCase):
+    def test_new_candidate_persists_the_version_with_its_rc_suffix(self) -> None:
+        workflow = RELEASE.read_text(encoding="utf-8")
+        candidate = job_block(workflow, "candidate")
+        tag = candidate.index('tag="$tag-rc.$RC_NUMBER"')
+        version = candidate.index('version="$(release_version_from_tag "$tag")"', tag)
+        self.assertGreater(candidate.index('npm version "$version"', version), version)
+        self.assertIn("VersionInfo.ProductVersion", job_block(workflow, "prepare-draft"))
+
     def test_release_pipeline_orders_validation_publish_and_promotion(self) -> None:
         workflow = RELEASE.read_text(encoding="utf-8")
         names = ["candidate", "validate", "prepare-draft", "promote"]

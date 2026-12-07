@@ -90,13 +90,25 @@ if release_draft_state "$tag" 0000000000000000000000000000000000000000; then
 	exit 1
 fi
 
-printf 'test release asset\n' > "$test_root/release.apk"
-cp -- "$test_root/release.apk" "$test_root/uploaded/"
-seal_release_draft "$tag" "$sha" "$test_root/release.apk"
-mkdir "$test_root/verified" "$test_root/replaced"
-verify_release_draft_assets "$tag" "$sha" "$test_root/verified" 1 release.apk
-printf 'unverified build\n' > "$test_root/uploaded/release.apk"
-if verify_release_draft_assets "$tag" "$sha" "$test_root/replaced" 1 release.apk; then
+printf 'Zen\r\n\000\032\377\n' > "$test_root/release fixture.exe"
+printf 'checksums\r\n' > "$test_root/SHA256SUMS.txt"
+cp -- "$test_root/release fixture.exe" "$test_root/SHA256SUMS.txt" "$test_root/uploaded/"
+seal_release_draft "$tag" "$sha" "$test_root/release fixture.exe" "$test_root/SHA256SUMS.txt"
+cat > "$test_root/expected-verification.txt" <<EOF
+$sha
+2f5836e0eb3728420cc217234b20d8f2ce544bd135b93dcd5deb82cf6f416401  release fixture.exe
+c418d1d9ef560057111d37f1ec4df42c0897a6839930a8fdb9c40ee5e09b75de  SHA256SUMS.txt
+EOF
+cmp "$test_root/expected-verification.txt" "$test_root/uploaded/release-verification.txt"
+mkdir "$test_root/verified" "$test_root/legacy-verified" "$test_root/replaced"
+verify_release_draft_assets "$tag" "$sha" "$test_root/verified" 2 '*.exe' SHA256SUMS.txt
+
+LC_ALL=C sed -E 's/^([0-9a-f]{64})  /\1 */' "$test_root/expected-verification.txt" \
+	> "$test_root/uploaded/release-verification.txt"
+verify_release_draft_assets "$tag" "$sha" "$test_root/legacy-verified" 2 '*.exe' SHA256SUMS.txt
+
+printf 'unverified build\n' > "$test_root/uploaded/release fixture.exe"
+if verify_release_draft_assets "$tag" "$sha" "$test_root/replaced" 2 '*.exe' SHA256SUMS.txt; then
 	echo "A changed release asset was accepted." >&2
 	exit 1
 fi

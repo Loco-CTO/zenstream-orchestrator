@@ -119,13 +119,15 @@ create_release_draft() {
 }
 
 write_release_verification() {
-	local sha="$1" asset
+	local sha="$1" asset checksum
 	shift
 	printf '%s\n' "$sha"
 	(
 		set -o pipefail
 		for asset in "$@"; do
-			(cd -- "$(dirname -- "$asset")" && sha256sum -- "$(basename -- "$asset")") || exit 1
+			# Hash the original bytes and write the same marker on both runners.
+			checksum="$(sha256sum --binary < "$asset")" || exit 1
+			printf '%s  %s\n' "${checksum%% *}" "${asset##*/}"
 		done | LC_ALL=C sort
 	)
 }
@@ -160,7 +162,12 @@ verify_release_draft_assets() {
 		return 1
 	fi
 	write_release_verification "$sha" "${assets[@]}" > "$directory/expected-verification.txt" || return
-	if ! cmp "$manifest" "$directory/expected-verification.txt"; then
+	# Older Windows drafts used the binary marker for the same raw bytes.
+	if ! (
+		set -o pipefail
+		LC_ALL=C sed -E 's/^([0-9a-f]{64}) \*/\1  /' "$manifest" |
+			cmp - "$directory/expected-verification.txt"
+	); then
 		echo "Draft $tag no longer matches the verified candidate and assets. Prepare the draft again." >&2
 		return 1
 	fi

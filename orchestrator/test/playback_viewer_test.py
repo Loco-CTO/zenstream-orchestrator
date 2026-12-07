@@ -149,6 +149,7 @@ class PlaybackViewerStoreTest(unittest.TestCase):
         self.assertEqual(rows[second][1:], (47, "active"))
 
     def test_hls_control_preserves_paused_viewer_and_pushes_commands(self):
+        """Legacy and current HLS clients receive controls while paused."""
         for mode in ("hls-v1", "socket-v1"):
             with self.subTest(mode=mode):
                 self._assert_paused_viewer_receives_commands(
@@ -158,6 +159,7 @@ class PlaybackViewerStoreTest(unittest.TestCase):
                 )
 
     def test_direct_control_preserves_paused_viewer_and_pushes_commands(self):
+        """Direct Play viewers receive controls without a worker."""
         viewer_id = self.store.create_viewer(
             "user-1", "auth-1", "entity-1", "source-1", "direct", {}
         )
@@ -167,6 +169,7 @@ class PlaybackViewerStoreTest(unittest.TestCase):
     def _assert_paused_viewer_receives_commands(
         self, viewer_id, worker_id, *, legacy=False
     ):
+        """Verify authorization, pause/resume commands, and playhead updates."""
         before = _iso(_now() - timedelta(seconds=30))
         if worker_id is not None:
             self.db.execute(
@@ -279,6 +282,7 @@ class PlaybackViewerStoreTest(unittest.TestCase):
         )
 
     def test_active_playback_recovers_after_expiry_on_either_transport(self):
+        """Recovery requires fresh state, a matching session, and recent activity."""
         playing_sample = {"positionSeconds": 81, "paused": False}
         for socket_control, age in ((True, 90), (False, 90), (False, 330)):
             with self.subTest(socket=socket_control, age=age):
@@ -299,6 +303,10 @@ class PlaybackViewerStoreTest(unittest.TestCase):
                         "user-1", "other-auth", viewer_id, playing_sample
                     )
                 if age > self.store.SOCKET_VIEWER_RECOVERY_SECONDS:
+                    with self.assertRaises(LookupError):
+                        self.store.keep_viewer_control_open(
+                            "user-1", "auth-1", viewer_id
+                        )
                     with self.assertRaises(LookupError):
                         self.store.heartbeat(
                             "user-1", "auth-1", viewer_id, playing_sample
@@ -337,6 +345,31 @@ class PlaybackViewerStoreTest(unittest.TestCase):
                 self.store.end_viewer("user-1", "auth-1", viewer_id)
                 with self.assertRaises(LookupError):
                     self.store.heartbeat("user-1", "auth-1", viewer_id, playing_sample)
+
+    def test_viewer_socket_sends_keepalive_without_media_requests(self):
+        """A connected Direct Play client gets a state prompt while idle."""
+        viewer_id = self.store.create_viewer(
+            "user-1", "auth-1", "entity-1", "source-1", "direct", {}
+        )
+        self.store.enable_viewer_tracking(viewer_id, "socket-v1")
+        app = FastAPI()
+        app.include_router(client_routes.router)
+        with (
+            patch.object(
+                client_routes,
+                "websocket_identity",
+                return_value=({"id": "user-1"}, "auth-1"),
+            ),
+            patch.object(client_routes, "Account"),
+            patch.object(client_routes, "PlaybackViewerStore", return_value=self.store),
+            patch.object(client_routes, "VIEWER_SOCKET_KEEPALIVE_SECONDS", 1),
+            TestClient(app) as client,
+            client.websocket_connect(f"/api/ws/playback/viewers/{viewer_id}") as socket,
+        ):
+            self.assertEqual(
+                socket.receive_json(), {"type": "ready", "keepaliveIntervalMs": 1000}
+            )
+            self.assertEqual(socket.receive_json(), {"type": "ping"})
 
     def test_shared_worker_survives_until_last_viewer_ends(self):
         profiles = [{"device": {"deviceId": f"browser-{index}"}} for index in (1, 2)]

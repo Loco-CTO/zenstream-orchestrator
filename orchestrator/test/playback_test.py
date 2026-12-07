@@ -1098,6 +1098,7 @@ class PlaybackTest(unittest.TestCase):
 
     @patch("app.playback.PlaybackViewerStore")
     def test_video_viewer_control_is_negotiated_for_direct_play_and_hls(self, store):
+        """Both video modes acknowledge the shared viewer capability."""
         manager = object.__new__(PlaybackManager)
         manager.db = MagicMock()
         manager.sources = MagicMock(

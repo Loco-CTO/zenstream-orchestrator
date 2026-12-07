@@ -2005,6 +2005,7 @@ async def refresh_playback_access(entity_id: str, request: Request):
 
 
 def notify_playback_viewer_command(viewer_id: str) -> None:
+    """Wake a connected viewer to check for a queued admin command."""
     if signal := _viewer_control_connections.get(viewer_id):
         signal.set()
 
@@ -2012,6 +2013,7 @@ def notify_playback_viewer_command(viewer_id: str) -> None:
 def _keep_viewer_control_open(
     user_id: str, auth_session_id: str, viewer_id: str
 ) -> None:
+    """Check the authenticated session and viewer before sending controls."""
     if not Account().session_is_valid(auth_session_id, user_id):
         raise LookupError("Playback viewer credentials are no longer valid.")
     PlaybackViewerStore().keep_viewer_control_open(user_id, auth_session_id, viewer_id)
@@ -2026,6 +2028,7 @@ def _record_hls_segment(user_id: str, viewer_id: str, worker_id: str) -> None:
 
 @router.websocket("/api/ws/playback/viewers/{viewer_id}")
 async def playback_viewer_socket(websocket: WebSocket, viewer_id: str):
+    """Exchange player state, keepalives, and commands with a video viewer."""
     try:
         identity = await run_auth(websocket_identity, websocket)
     except WorkerLaneOverloaded:

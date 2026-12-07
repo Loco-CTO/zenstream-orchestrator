@@ -9557,7 +9557,7 @@
               }
             ],
             "default": null,
-            "description": "WebSocket viewer controls are available for this negotiated video.",
+            "description": "WebSocket viewer controls are available for this video.",
             "title": "Viewercontrol"
           },
           "viewerId": {
@@ -36226,7 +36226,8 @@
       "protocol": "websocket",
       "serverMessages": [
         "ready",
-        "commands"
+        "commands",
+        "ping"
       ],
       "ticket": "Issue a socket ticket with /api/auth/socket-ticket for the same account session as negotiation."
     },

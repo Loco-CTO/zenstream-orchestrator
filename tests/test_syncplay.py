@@ -24,7 +24,9 @@ class MemoryDatabase:
             CREATE TABLE syncplay_members (
                 group_id TEXT, user_id TEXT, participant_id TEXT, username TEXT,
                 watching_together INTEGER DEFAULT 1, viewing INTEGER,
-                loading INTEGER, ready_generation INTEGER DEFAULT -1, presence_sequence INTEGER DEFAULT 0, PRIMARY KEY (group_id, participant_id)
+                loading INTEGER, ready_generation INTEGER DEFAULT -1,
+                presence_sequence INTEGER DEFAULT 0,
+                disconnected INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (group_id, participant_id)
             );
             CREATE TABLE syncplay_operations (
                 operation_id TEXT PRIMARY KEY, group_id TEXT, user_id TEXT, state TEXT
@@ -86,7 +88,9 @@ class SyncplayReadinessTests(unittest.TestCase):
         )
         for user in ("host", "viewer"):
             self.database.execute(
-                "INSERT INTO syncplay_members VALUES (?,?,?,?,?,?,?,?,?)",
+                "INSERT INTO syncplay_members (group_id,user_id,participant_id,username,"
+                "watching_together,viewing,loading,ready_generation,presence_sequence) "
+                "VALUES (?,?,?,?,?,?,?,?,?)",
                 ("group", user, user + "-tab", user, 1, 1, 0, 0, 0),
             )
         self.group = SyncplayGroup("group")

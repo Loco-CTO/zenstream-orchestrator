@@ -1611,6 +1611,7 @@ class SyncplayMember(DocsModel):
     viewing: bool | None = Field(default=None, examples=[True])
     loading: bool | None = Field(default=None, examples=[False])
     readyGeneration: int | None = Field(default=None, examples=[1])
+    disconnected: bool | None = Field(default=None, examples=[False])
     role: Literal["host", "viewer"] | None = Field(default=None, examples=["host"])
 
 

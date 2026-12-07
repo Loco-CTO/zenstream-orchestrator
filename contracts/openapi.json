@@ -12056,6 +12056,21 @@
       "SyncplayMember": {
         "additionalProperties": true,
         "properties": {
+          "disconnected": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "examples": [
+              false
+            ],
+            "title": "Disconnected"
+          },
           "loading": {
             "anyOf": [
               {

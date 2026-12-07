@@ -32,7 +32,7 @@ class SyncplayModelTests(unittest.TestCase):
                         "columns": {},
                     },
                     "syncplay_members": {
-                        "create": "CREATE TABLE syncplay_members (group_id TEXT NOT NULL, user_id TEXT NOT NULL, participant_id TEXT NOT NULL DEFAULT 'legacy', username TEXT NOT NULL, watching_together INTEGER NOT NULL DEFAULT 1, viewing INTEGER NOT NULL DEFAULT 0, loading INTEGER NOT NULL DEFAULT 0, ready_generation INTEGER NOT NULL DEFAULT -1, presence_sequence INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (group_id, participant_id))",
+                        "create": "CREATE TABLE syncplay_members (group_id TEXT NOT NULL, user_id TEXT NOT NULL, participant_id TEXT NOT NULL DEFAULT 'legacy', username TEXT NOT NULL, watching_together INTEGER NOT NULL DEFAULT 1, viewing INTEGER NOT NULL DEFAULT 0, loading INTEGER NOT NULL DEFAULT 0, ready_generation INTEGER NOT NULL DEFAULT -1, presence_sequence INTEGER NOT NULL DEFAULT 0, disconnected INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (group_id, participant_id))",
                         "columns": {},
                     },
                     "syncplay_operations": {
@@ -98,13 +98,35 @@ class SyncplayModelTests(unittest.TestCase):
             self.assertIsNone(group.mark_host_disconnected(guard=guard))
             self.assertIsNone(group.clear_host_disconnected(guard=guard))
             self.assertIsNone(
-                group.mark_member_backgrounded("host", "host-tab", guard=guard)
+                group.mark_member_disconnected("host", "host-tab", guard=guard)
+            )
+            self.assertIsNone(
+                group.clear_member_disconnected("host", "host-tab", guard=guard)
             )
             self.assertIsNone(
                 group.remove_disconnected_member("host", "host-tab", guard=guard)
             )
             self.assertIsNone(group.expire_host_disconnect(guard=guard))
         self.assertEqual(group.state(), before)
+
+    def test_socket_reconnect_skips_a_room_closed_after_lookup(self):
+        """Verify reconnect skips a room that ended after it was listed."""
+        group = SyncplayGroup.create("host", "host-tab", "Host")
+        group.mutate(
+            "host",
+            None,
+            None,
+            lambda cursor, state: group.transition(cursor, state, ended=1),
+        )
+
+        with patch.object(
+            SyncplayGroup, "active_groups_for_user", return_value=[group]
+        ):
+            changed, states = routes._syncplay_socket_initial_sync("host", "host-tab")
+
+        self.assertEqual(changed, [])
+        self.assertEqual(states, [])
+        self.assertIsNone(group.clear_member_disconnected("viewer", "viewer-tab"))
 
     def _exercise_cancelled_cleanup(self, user, expire):
         group = SyncplayGroup.create("host", "host-tab", "Host")
@@ -503,13 +525,24 @@ class SyncplayModelTests(unittest.TestCase):
             )
 
         group.mutate("host", None, None, prepare)
-        state = group.mark_member_backgrounded("viewer", "viewer-tab")
+        state = group.mark_member_disconnected("viewer", "viewer-tab")
         viewer = next(
             member for member in state["members"] if member["userId"] == "viewer"
         )
         self.assertFalse(state["playing"])
         self.assertEqual(state["pauseReason"], "background")
         self.assertTrue(viewer["loading"])
+        self.assertTrue(viewer["disconnected"])
+
+        changed, _ = routes._syncplay_socket_initial_sync("viewer", "viewer-tab")
+        self.assertEqual(len(changed), 1)
+        restored = [
+            (member["disconnected"], member["loading"])
+            for member in changed[0]["members"]
+            if member["userId"] == "viewer"
+        ]
+        self.assertEqual(restored, [(False, True)])
+        self.assertFalse(changed[0]["playing"])
 
     def test_backgrounding_non_watching_member_does_not_pause_room(self):
         group = SyncplayGroup.create("host", "host-tab", "Host")
@@ -540,7 +573,7 @@ class SyncplayModelTests(unittest.TestCase):
             )
 
         group.mutate("host", None, None, prepare)
-        state = group.mark_member_backgrounded("viewer", "viewer-tab")
+        state = group.mark_member_disconnected("viewer", "viewer-tab")
         self.assertTrue(state["playing"])
         self.assertNotEqual(state["pauseReason"], "background")
 

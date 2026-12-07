@@ -11645,6 +11645,7 @@
               "mediaSourceRevision": "x",
               "members": [
                 {
+                  "disconnected": true,
                   "loading": true,
                   "participantId": "fixture-id",
                   "readyGeneration": 1,
@@ -11698,6 +11699,7 @@
           "mediaSourceRevision": "x",
           "members": [
             {
+              "disconnected": true,
               "loading": true,
               "participantId": "fixture-id",
               "readyGeneration": 1,
@@ -11776,6 +11778,7 @@
           "mediaSourceRevision": "x",
           "members": [
             {
+              "disconnected": true,
               "loading": true,
               "participantId": "fixture-id",
               "readyGeneration": 1,
@@ -11839,6 +11842,7 @@
           "mediaSourceRevision": "x",
           "members": [
             {
+              "disconnected": true,
               "loading": true,
               "participantId": "fixture-id",
               "readyGeneration": 1,
@@ -11905,6 +11909,7 @@
           "mediaSourceRevision": "x",
           "members": [
             {
+              "disconnected": true,
               "loading": true,
               "participantId": "fixture-id",
               "readyGeneration": 1,
@@ -11967,6 +11972,7 @@
           "mediaSourceRevision": "x",
           "members": [
             {
+              "disconnected": true,
               "loading": true,
               "participantId": "fixture-id",
               "readyGeneration": 1,
@@ -12030,6 +12036,7 @@
           "mediaSourceRevision": "x",
           "members": [
             {
+              "disconnected": true,
               "loading": true,
               "participantId": "fixture-id",
               "readyGeneration": 1,
@@ -12092,6 +12099,7 @@
           "mediaSourceRevision": "x",
           "members": [
             {
+              "disconnected": true,
               "loading": true,
               "participantId": "fixture-id",
               "readyGeneration": 1,
@@ -12160,6 +12168,7 @@
           "mediaSourceRevision": "x",
           "members": [
             {
+              "disconnected": true,
               "loading": true,
               "participantId": "fixture-id",
               "readyGeneration": 1,

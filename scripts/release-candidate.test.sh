@@ -104,9 +104,9 @@ gh() {
 	printf '%s\n' "${published_rc_tags[@]}"
 }
 
-prerelease_ref=refs/heads/prerelease
-sync_prerelease_branch
-test "$(remote_ref_sha "$prerelease_ref")" = "$candidate_sha"
+preview_ref=refs/heads/preview
+sync_preview_branch
+test "$(remote_ref_sha "$preview_ref")" = "$candidate_sha"
 
 release_tree="$(git rev-parse "$candidate_sha^{tree}")"
 rc2_sha="$(printf 'rc2\n' | git commit-tree "$release_tree" -p "$candidate_sha")"
@@ -116,9 +116,9 @@ git tag v1.3.0-rc.10 "$rc10_sha"
 git tag v1.3.0-rc.11 "$rc10_sha"
 git push origin refs/tags/v1.3.0-rc.2 refs/tags/v1.3.0-rc.10 refs/tags/v1.3.0-rc.11 >/dev/null
 published_rc_tags=(v1.3.0-rc.2 v1.3.0-rc.10)
-test "$(sync_prerelease_branch)" = "prerelease points to v1.3.0-rc.10 ($rc10_sha)."
-test "$(remote_ref_sha "$prerelease_ref")" = "$rc10_sha"
-sync_prerelease_branch
+test "$(sync_preview_branch)" = "preview points to v1.3.0-rc.10 ($rc10_sha)."
+test "$(remote_ref_sha "$preview_ref")" = "$rc10_sha"
+sync_preview_branch
 
 new_stable="$(printf 'new stable\n' | git commit-tree "$release_tree" -p "$candidate_sha")"
 equal_version_rc="$(printf 'same version rc\n' | git commit-tree "$release_tree" -p "$new_stable")"
@@ -131,13 +131,13 @@ git push origin "$new_stable:refs/heads/stable" refs/tags/v1.3.0 refs/tags/v1.3.
 	refs/tags/v1.4.0-rc.1 refs/tags/v1.5.0-rc.1 >/dev/null
 
 published_rc_tags+=(v1.3.0-rc.12 v1.5.0-rc.1)
-sync_prerelease_branch
-test "$(remote_ref_sha "$prerelease_ref")" = "$new_stable"
+sync_preview_branch
+test "$(remote_ref_sha "$preview_ref")" = "$new_stable"
 
 published_rc_tags+=(v1.4.0-rc.1)
-sync_prerelease_branch
-test "$(remote_ref_sha "$prerelease_ref")" = "$next_rc"
+sync_preview_branch
+test "$(remote_ref_sha "$preview_ref")" = "$next_rc"
 test "$(remote_ref_sha refs/heads/stable)" = "$new_stable"
 test "$(remote_ref_sha refs/heads/main)" = "$candidate_sha"
 
-echo "Prerelease selects a published RC that includes stable, or falls back to stable."
+echo "Preview selects a published RC that includes stable, or falls back to stable."

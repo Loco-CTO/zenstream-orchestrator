@@ -157,7 +157,7 @@ Edit and save the draft's highlights, upgrade notes, features, fixes, and known 
 
 RCs are GitHub prereleases with Windows artifacts signed when signing is configured. To test a published RC on Windows, use its versioned installer or portable executable. Stable publication checks the recorded `main` and `stable` branch bases before promotion.
 
-After publication, the workflow updates the `prerelease` branch to the highest published RC that includes the current `stable` commit and has a higher version. When no RC qualifies, `prerelease` points to `stable`. Use this workflow-managed branch for source deployments and keep independent changes on a separate branch.
+After publication, the workflow updates the `preview` branch to the highest published RC that includes the current `stable` commit and has a higher version. When no RC qualifies, `preview` points to `stable`. Use this workflow-managed branch for source deployments and keep independent changes on a separate branch.
 
 ## License
 

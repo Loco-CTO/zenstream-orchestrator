@@ -179,14 +179,14 @@ delete_candidate_ref() {
 	git push --force-with-lease="$ref:$candidate_sha" origin ":$ref"
 }
 
-sync_prerelease_branch() {
-	local stable_ref=refs/heads/stable prerelease_ref=refs/heads/prerelease
+sync_preview_branch() {
+	local stable_ref=refs/heads/stable preview_ref=refs/heads/preview
 	local stable_sha previous_sha stable_tag published_tags tag version candidate_sha target_sha target_tag status
 
 	stable_sha="$(remote_ref_sha "$stable_ref")" || return
-	previous_sha="$(remote_ref_sha "$prerelease_ref")" || return
+	previous_sha="$(remote_ref_sha "$preview_ref")" || return
 	if [[ -z "$stable_sha" ]]; then
-		echo "The stable branch must exist before updating prerelease." >&2
+		echo "The stable branch must exist before updating preview." >&2
 		return 1
 	fi
 	git fetch --tags origin "$stable_ref" || return
@@ -220,16 +220,16 @@ sync_prerelease_branch() {
 	done <<<"$published_tags"
 
 	if [[ "$(remote_ref_sha "$stable_ref")" != "$stable_sha" ]]; then
-		echo "Stable moved while selecting the prerelease commit. Retry publication." >&2
+		echo "Stable moved while selecting the preview commit. Retry publication." >&2
 		return 1
 	fi
 	# Each verified release has its own version commit, so successive RCs can diverge.
 	if [[ "$previous_sha" != "$target_sha" ]]; then
-		git push --force-with-lease="$prerelease_ref:$previous_sha" origin "$target_sha:$prerelease_ref" || return
+		git push --force-with-lease="$preview_ref:$previous_sha" origin "$target_sha:$preview_ref" || return
 	fi
-	if [[ "$(remote_ref_sha "$stable_ref")" != "$stable_sha" || "$(remote_ref_sha "$prerelease_ref")" != "$target_sha" ]]; then
-		echo "The release branches changed during the prerelease update. Retry publication." >&2
+	if [[ "$(remote_ref_sha "$stable_ref")" != "$stable_sha" || "$(remote_ref_sha "$preview_ref")" != "$target_sha" ]]; then
+		echo "The release branches changed during the preview update. Retry publication." >&2
 		return 1
 	fi
-	printf 'prerelease points to %s (%s).\n' "$target_tag" "$target_sha"
+	printf 'preview points to %s (%s).\n' "$target_tag" "$target_sha"
 }

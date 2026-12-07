@@ -496,12 +496,12 @@ jobs:
           assert_ref_state refs/heads/stable "$BASE_STABLE" "$CANDIDATE_SHA"
           promote_refs "$CANDIDATE_SHA" refs/heads/main "$BASE_MAIN" refs/heads/stable "$BASE_STABLE"
 
-      - name: Update the prerelease branch
+      - name: Update the preview branch
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           source .release-workflow/scripts/release-candidate.sh
-          sync_prerelease_branch
+          sync_preview_branch
 
       - name: Clean up the verified candidate ref
         env:

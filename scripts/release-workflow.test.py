@@ -123,21 +123,21 @@ class CandidateFirstWorkflowTest(unittest.TestCase):
         self.assertIn("create_release_draft", prepare)
         self.assertIn("seal_release_draft", prepare)
         self.assertNotIn("publish_release_draft", prepare)
-        self.assertNotIn("sync_prerelease_branch", prepare)
-        prerelease = publish.split("      - name: Update the prerelease branch", 1)[
+        self.assertNotIn("sync_preview_branch", prepare)
+        preview = publish.split("      - name: Update the preview branch", 1)[
             1
         ].split("      - name:", 1)[0]
         self.assertIn(
-            "source .release-workflow/scripts/release-candidate.sh", prerelease
+            "source .release-workflow/scripts/release-candidate.sh", preview
         )
-        self.assertNotIn("if:", prerelease)
+        self.assertNotIn("if:", preview)
         self.assertLess(
             publish.index('publish_release_draft "$TAG"'),
-            publish.index("sync_prerelease_branch"),
+            publish.index("sync_preview_branch"),
         )
         self.assertLess(
             publish.index("      - name: Promote"),
-            publish.index("sync_prerelease_branch"),
+            publish.index("sync_preview_branch"),
         )
         self.assertLess(
             publish.index("verify_release_draft_assets"),

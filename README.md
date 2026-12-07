@@ -155,7 +155,9 @@ Run **Version and Release** with **prepare-stable** or **prepare-rc**. Choose th
 
 Edit and save the draft's highlights, upgrade notes, features, fixes, and known issues in GitHub. The generated PR history starts at the previous stable release and appears at the bottom. To publish the reviewed notes and verified artifacts, run **publish-draft** with the draft's tag in `retry_version`. To retry preparation while keeping edits, use the matching prepare action with the same tag.
 
-RCs are GitHub prereleases with signed Windows artifacts when signing is configured. Stable publication checks that `main` and `stable` still match their recorded bases before promotion.
+RCs are GitHub prereleases with Windows artifacts signed when signing is configured. To test a published RC on Windows, use its versioned installer or portable executable. Stable publication checks the recorded `main` and `stable` branch bases before promotion.
+
+After publication, the workflow updates the `prerelease` branch to the highest published RC that includes the current `stable` commit and has a higher version. When no RC qualifies, `prerelease` points to `stable`. Use this workflow-managed branch for source deployments and keep independent changes on a separate branch.
 
 ## License
 

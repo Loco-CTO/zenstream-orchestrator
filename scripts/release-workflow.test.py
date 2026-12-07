@@ -20,6 +20,7 @@ def job_block(workflow: str, name: str) -> str:
 
 class CandidateFirstWorkflowTest(unittest.TestCase):
     def test_new_candidate_persists_the_version_with_its_rc_suffix(self) -> None:
+        """Keep the RC suffix in package metadata and verify the packaged version."""
         workflow = RELEASE.read_text(encoding="utf-8")
         candidate = job_block(workflow, "candidate")
         tag = candidate.index('tag="$tag-rc.$RC_NUMBER"')
@@ -138,6 +139,7 @@ class CandidateFirstWorkflowTest(unittest.TestCase):
         )
 
     def test_updates_preview_after_publication_and_stable_promotion(self) -> None:
+        """Refresh Preview only after publication and any stable promotion."""
         workflow = RELEASE.read_text(encoding="utf-8")
         sync_command = "sync_preview_branch"
         step_name = "      - name: Update the preview branch"

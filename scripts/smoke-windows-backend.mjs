@@ -45,6 +45,7 @@ const child = spawn(
 child.stdout.on("data", (chunk) => output.push(chunk.toString()));
 child.stderr.on("data", (chunk) => output.push(chunk.toString()));
 
+/** Read the embedded version once the API and dashboard both respond successfully. */
 async function probeBackend() {
   const checks = await Promise.all(
     ["/", "/api/version", "/web/login/"].map((route) => fetch(new URL(route, origin))),
@@ -54,6 +55,7 @@ async function probeBackend() {
   return versionResponse.json();
 }
 
+/** Retry startup probes while the packaged backend process is running. */
 async function waitForBackend() {
   const deadline = Date.now() + 120_000;
   while (Date.now() < deadline && child.exitCode === null) {

@@ -133,12 +133,13 @@ Start with `orchestrator/app/client_auth.py`, `orchestrator/app/playback.py`, th
 
 The configured global and per-account transcode limits count live playback workers, not viewers or retained HLS segments. A seek can replace its own live worker once the old process has stopped. A session with only retained output must obtain capacity again to generate a missing segment. At capacity, already-published segments remain available and missing segments return a retryable 503; new negotiations still report 429. A zero limit remains unlimited.
 
-## HLS viewer tracking
+## Playback viewer connection
 
-Video players can negotiate `viewerTracking: "hls-v1"` with `lease-v1`. The
-Orchestrator acknowledges the option when it binds the media lease to a
-viewer. Segment responses refresh activity for the viewer who holds the
-lease, including when several viewers share a worker.
+Video players can negotiate `viewerControl: "socket-v1"` with `lease-v1` for
+Direct Play and HLS. Direct Play viewers have no media worker. Orchestrator
+also acknowledges `viewerTracking: "hls-v1"` when it binds an HLS media lease
+to a viewer. Segment responses refresh that viewer's activity, including when
+several viewers share a worker.
 
 Web and Android open `/api/ws/playback/viewers/{viewer_id}` with the usual
 socket ticket for the auth session that negotiated playback. With the socket
@@ -147,5 +148,9 @@ stop. The socket sends `ready`, followed by `commands` messages with pending
 commands. Clients send the current playhead and pause state on player events
 and during normal progress checkpoints, and acknowledge remote commands over
 the socket. Continue Watching still uses the authenticated progress endpoint
-and the player's actual position. Clients use the existing heartbeat when
-the server does not acknowledge HLS viewer tracking.
+and the player's actual position. The server advertises the socket keepalive
+interval on readiness, then sends periodic pings. Clients reply with live
+player state and use the existing HTTP viewer heartbeat if the socket is
+unavailable or unresponsive. A fresh, authenticated state update can restore a
+viewer that expired within five minutes of its last activity. Explicitly ended
+viewers stay closed. SyncPlay room presence uses its own connection.

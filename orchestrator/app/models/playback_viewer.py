@@ -98,7 +98,8 @@ class PlaybackViewerStore:
     """
 
     HEARTBEAT_TIMEOUT_SECONDS = 15
-    HLS_VIEWER_TIMEOUT_SECONDS = 60
+    SOCKET_VIEWER_TIMEOUT_SECONDS = 60
+    SOCKET_VIEWER_RECOVERY_SECONDS = 300
     COMMAND_TTL_SECONDS = 30
     HEARTBEAT_WRITE_INTERVAL_SECONDS = 3
     _stream_touch_lock = Lock()
@@ -213,7 +214,7 @@ class PlaybackViewerStore:
             if "tracking_mode" in columns:
                 expire_sql += " AND (tracking_mode IS NULL OR last_heartbeat_at<?)"
                 values += (
-                    _iso(now - timedelta(seconds=self.HLS_VIEWER_TIMEOUT_SECONDS)),
+                    _iso(now - timedelta(seconds=self.SOCKET_VIEWER_TIMEOUT_SECONDS)),
                 )
             event_columns = {
                 "user_id",
@@ -532,10 +533,10 @@ class PlaybackViewerStore:
         rows = self.db.read_execute(self._select_sql() + " WHERE v.id=?", (viewer_id,))
         return self._payload(rows[0], detail=True) if rows else None
 
-    def enable_hls_tracking(self, viewer_id: str) -> None:
+    def enable_viewer_tracking(self, viewer_id: str, mode: str) -> None:
         self.db.execute(
-            "UPDATE playback_viewer_sessions SET tracking_mode='hls-v1' WHERE id=?",
-            (viewer_id,),
+            "UPDATE playback_viewer_sessions SET tracking_mode=? WHERE id=?",
+            (mode, viewer_id),
         )
 
     @classmethod
@@ -558,34 +559,46 @@ class PlaybackViewerStore:
         self.db.execute(
             "UPDATE playback_viewer_sessions SET last_heartbeat_at=? "
             "WHERE id=? AND user_id=? AND worker_session_id=? AND state='active' "
-            "AND tracking_mode='hls-v1' AND last_heartbeat_at<?",
+            "AND tracking_mode IN ('hls-v1','socket-v1') AND last_heartbeat_at<?",
             (timestamp, viewer_id, user_id, worker_id, timestamp),
         )
 
-    def keep_hls_control_open(
+    @classmethod
+    def _can_recover_viewer(
+        cls, mode: str | None, last_activity: str, now: datetime
+    ) -> bool:
+        return mode == "socket-v1" and last_activity >= _iso(
+            now - timedelta(seconds=cls.SOCKET_VIEWER_RECOVERY_SECONDS)
+        )
+
+    def keep_viewer_control_open(
         self, user_id: str, auth_session_id: str, viewer_id: str
     ) -> None:
         rows = self.db.read_execute(
-            "SELECT v.worker_session_id,v.last_heartbeat_at,s.last_accessed_at "
+            "SELECT v.worker_session_id,v.last_heartbeat_at,s.last_accessed_at,v.tracking_mode,v.state "
             "FROM playback_viewer_sessions v "
             "LEFT JOIN playback_sessions s ON s.id=v.worker_session_id "
             "AND s.user_id=v.user_id AND s.state IN ('starting','ready') "
             "WHERE v.id=? AND v.user_id=? AND v.auth_session_id=? "
-            "AND v.state='active' AND v.tracking_mode='hls-v1'",
+            "AND v.state IN ('active','expired') AND (v.tracking_mode='socket-v1' "
+            "OR (v.tracking_mode='hls-v1' AND v.worker_session_id IS NOT NULL))",
             (viewer_id, user_id, auth_session_id),
         )
-        if not rows or not rows[0][0]:
+        if not rows:
             raise LookupError("Playback viewer is no longer active.")
-        worker_id, last_activity, worker_activity = rows[0]
+        worker_id, last_activity, worker_activity, tracking_mode, state = rows[0]
         now = _now()
         timestamp = _iso(now)
         cutoff = _iso(now - timedelta(seconds=12))
-        if last_activity < _iso(
-            now - timedelta(seconds=self.HLS_VIEWER_TIMEOUT_SECONDS)
+        if state != "active" or last_activity < _iso(
+            now - timedelta(seconds=self.SOCKET_VIEWER_TIMEOUT_SECONDS)
         ):
             self._expire_stale_if_due()
-            raise LookupError("Playback viewer is no longer active.")
-        if last_activity < cutoff:
+            if not self._can_recover_viewer(tracking_mode, last_activity, now):
+                raise LookupError("Playback viewer is no longer active.")
+            return
+        # Legacy HLS clients do not answer application pings.
+        if tracking_mode == "hls-v1" and last_activity < cutoff:
             self.db.execute(
                 "UPDATE playback_viewer_sessions SET last_heartbeat_at=? "
                 "WHERE id=? AND state='active' AND last_heartbeat_at<?",
@@ -608,12 +621,13 @@ class PlaybackViewerStore:
         payload: dict,
         ip_address: str | None = None,
         *,
-        hls_control: bool = False,
+        socket_control: bool = False,
     ) -> dict:
         if not self.available():
             raise LookupError("Playback viewer support is unavailable.")
         self._expire_stale_if_due()
-        now = _iso()
+        now_at = _now()
+        now = _iso(now_at)
         position = payload.get("positionSeconds")
         duration = payload.get("durationSeconds")
         try:
@@ -644,14 +658,29 @@ class PlaybackViewerStore:
             acks = []
         with self.db.transaction() as cursor:
             row = cursor.execute(
-                "SELECT device_id,worker_session_id,state,entity_id,duration_seconds,mode FROM playback_viewer_sessions WHERE id=? AND user_id=? AND auth_session_id=?",
+                "SELECT device_id,worker_session_id,state,entity_id,duration_seconds,mode,"
+                "tracking_mode,last_heartbeat_at FROM playback_viewer_sessions WHERE id=? AND user_id=? AND auth_session_id=?"
+                + (
+                    " AND (tracking_mode='socket-v1' "
+                    "OR (tracking_mode='hls-v1' AND worker_session_id IS NOT NULL))"
+                    if socket_control
+                    else ""
+                ),
                 (viewer_id, user_id, auth_session_id),
             ).fetchone()
-            if not row or row[2] != "active" or (hls_control and not row[1]):
+            if not row:
+                raise LookupError("Playback viewer is no longer active.")
+            recovering = row[2] == "expired" and self._can_recover_viewer(
+                row[6], row[7], now_at
+            )
+            if recovering and socket_control and not has_state:
+                # The socket checks for pending commands before the player's first sample.
+                return {"viewerSessionId": viewer_id, "commands": []}
+            if row[2] != "active" and not (recovering and has_state):
                 raise LookupError("Playback viewer is no longer active.")
             persist_heartbeat = (
                 has_state
-                if hls_control
+                if socket_control or recovering
                 else self._should_persist_heartbeat(viewer_id, bool(acks))
             )
             for ack in acks[:32]:
@@ -688,14 +717,17 @@ class PlaybackViewerStore:
                         row[5],
                     )
                 cursor.execute(
-                    "UPDATE playback_viewer_sessions SET position_seconds=?,duration_seconds=COALESCE(?,duration_seconds),paused=?,last_heartbeat_at=MAX(last_heartbeat_at,?),worker_session_id=COALESCE(?,worker_session_id) WHERE id=?",
+                    "UPDATE playback_viewer_sessions SET state='active',ended_at=NULL,"
+                    "position_seconds=?,duration_seconds=COALESCE(?,duration_seconds),"
+                    "paused=?,last_heartbeat_at=MAX(last_heartbeat_at,?),"
+                    "worker_session_id=COALESCE(?,worker_session_id) WHERE id=?",
                     (
                         position,
                         duration,
                         int(bool(payload.get("paused"))),
                         now,
                         None
-                        if hls_control
+                        if socket_control
                         else _clean(payload.get("workerSessionId"), 80),
                         viewer_id,
                     ),
@@ -744,7 +776,8 @@ class PlaybackViewerStore:
                     duration=row[4],
                 )
             cursor.execute(
-                "UPDATE playback_viewer_sessions SET state='ended',ended_at=?,last_heartbeat_at=? WHERE id=? AND state='active'",
+                "UPDATE playback_viewer_sessions SET state='ended',ended_at=?,last_heartbeat_at=? "
+                "WHERE id=? AND (state='active' OR (state='expired' AND tracking_mode='socket-v1'))",
                 (now, now, viewer_id),
             )
             cursor.execute(

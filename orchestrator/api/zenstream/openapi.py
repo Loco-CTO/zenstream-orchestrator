@@ -973,6 +973,10 @@ class MusicTracksResponse(DocsModel):
 
 
 class PlaybackCapabilityRequest(DocsModel):
+    viewerControl: Literal["socket-v1"] | None = Field(
+        default=None,
+        description="Opt in to WebSocket viewer controls for remote video with lease-v1.",
+    )
     viewerTracking: Literal["hls-v1"] | None = Field(
         default=None,
         description="Opt in to viewer-bound HLS delivery and WebSocket remote controls with lease-v1.",
@@ -1012,6 +1016,10 @@ class MediaSource(DocsModel):
 
 
 class PlaybackNegotiationResponse(DocsModel):
+    viewerControl: Literal["socket-v1"] | None = Field(
+        default=None,
+        description="WebSocket viewer controls are available for this negotiated video.",
+    )
     mobileStreamingProfile: MobileStreamingProfile | None = Field(
         default=None,
         description="The mobile streaming profile explicitly requested and honored.",
@@ -2029,7 +2037,7 @@ REALTIME_CHANNELS = {
         "protocol": "websocket",
         "connection": "wss://server.example.invalid/api/ws/playback/viewers/viewer-0001?ticket=socket-ticket-example",
         "ticket": "Issue a socket ticket with /api/auth/socket-ticket for the same account session as negotiation.",
-        "description": "Available when video HLS negotiation acknowledges viewerTracking hls-v1.",
+        "description": "Available when video negotiation acknowledges viewerControl socket-v1 or viewerTracking hls-v1.",
         "serverMessages": ["ready", "commands"],
         "clientMessages": [
             "Player state: positionSeconds, durationSeconds, paused, optional commandAcks."

@@ -99,7 +99,8 @@ trickplay = TrickplayExtractor()
 intro_outro = IntroOutroStore()
 logger = get_logger("playback_routes")
 AUTH_BODY_LIMIT_BYTES = 16 * 1024
-_hls_control_connections: dict[str, asyncio.Event] = {}
+VIEWER_SOCKET_KEEPALIVE_SECONDS = 15
+_viewer_control_connections: dict[str, asyncio.Event] = {}
 RESOURCE_TICKET_TTL_SECONDS = 15 * 60
 CATALOG_SCAN_EVENT_INTERVAL_SECONDS = 5.0
 _RATE_LIMIT_EVENTS: dict[tuple[str, str], deque[float]] = defaultdict(deque)
@@ -330,7 +331,7 @@ def _heartbeat_playback_viewer(
     payload: dict,
     ip_address: str | None = None,
     *,
-    hls_control: bool = False,
+    socket_control: bool = False,
 ):
     return PlaybackViewerStore().heartbeat(
         user_id,
@@ -338,7 +339,7 @@ def _heartbeat_playback_viewer(
         viewer_id,
         payload,
         ip_address,
-        hls_control=hls_control,
+        socket_control=socket_control,
     )
 
 
@@ -2003,15 +2004,17 @@ async def refresh_playback_access(entity_id: str, request: Request):
     )
 
 
-def notify_hls_viewer_command(viewer_id: str) -> None:
-    if signal := _hls_control_connections.get(viewer_id):
+def notify_playback_viewer_command(viewer_id: str) -> None:
+    if signal := _viewer_control_connections.get(viewer_id):
         signal.set()
 
 
-def _keep_hls_control_open(user_id: str, auth_session_id: str, viewer_id: str) -> None:
+def _keep_viewer_control_open(
+    user_id: str, auth_session_id: str, viewer_id: str
+) -> None:
     if not Account().session_is_valid(auth_session_id, user_id):
         raise LookupError("Playback viewer credentials are no longer valid.")
-    PlaybackViewerStore().keep_hls_control_open(user_id, auth_session_id, viewer_id)
+    PlaybackViewerStore().keep_viewer_control_open(user_id, auth_session_id, viewer_id)
 
 
 def _record_hls_segment(user_id: str, viewer_id: str, worker_id: str) -> None:
@@ -2022,7 +2025,7 @@ def _record_hls_segment(user_id: str, viewer_id: str, worker_id: str) -> None:
 
 
 @router.websocket("/api/ws/playback/viewers/{viewer_id}")
-async def hls_viewer_socket(websocket: WebSocket, viewer_id: str):
+async def playback_viewer_socket(websocket: WebSocket, viewer_id: str):
     try:
         identity = await run_auth(websocket_identity, websocket)
     except WorkerLaneOverloaded:
@@ -2039,29 +2042,35 @@ async def hls_viewer_socket(websocket: WebSocket, viewer_id: str):
     wake = None
     await websocket.accept()
     try:
-        await run_control(_keep_hls_control_open, *ids)
-        existing = _hls_control_connections.get(viewer_id)
-        _hls_control_connections[viewer_id] = signal
+        await run_control(_keep_viewer_control_open, *ids)
+        existing = _viewer_control_connections.get(viewer_id)
+        _viewer_control_connections[viewer_id] = signal
         if existing is not None:
             existing.set()
-        await websocket.send_json({"type": "ready"})
+        await websocket.send_json(
+            {
+                "type": "ready",
+                "keepaliveIntervalMs": VIEWER_SOCKET_KEEPALIVE_SECONDS * 1_000,
+            }
+        )
         sent_commands: set[str] = set()
         receive = asyncio.create_task(websocket.receive())
         wake = asyncio.create_task(signal.wait())
         signal.set()
-        next_check = time.monotonic() + 15
-        while _hls_control_connections.get(viewer_id) is signal:
+        next_check = time.monotonic() + VIEWER_SOCKET_KEEPALIVE_SECONDS
+        while _viewer_control_connections.get(viewer_id) is signal:
             done, _ = await asyncio.wait(
                 (receive, wake),
                 timeout=max(0, next_check - time.monotonic()),
                 return_when=asyncio.FIRST_COMPLETED,
             )
-            if _hls_control_connections.get(viewer_id) is not signal:
+            if _viewer_control_connections.get(viewer_id) is not signal:
                 await websocket.close(code=1000, reason="Replaced")
                 return
             if time.monotonic() >= next_check:
-                await run_control(_keep_hls_control_open, *ids)
-                next_check = time.monotonic() + 15
+                await run_control(_keep_viewer_control_open, *ids)
+                await websocket.send_json({"type": "ping"})
+                next_check = time.monotonic() + VIEWER_SOCKET_KEEPALIVE_SECONDS
             payload = {}
             if receive in done:
                 frame = receive.result()
@@ -2084,7 +2093,7 @@ async def hls_viewer_socket(websocket: WebSocket, viewer_id: str):
                 wake = asyncio.create_task(signal.wait())
             if done:
                 result = await run_foreground(
-                    _heartbeat_playback_viewer, *ids, payload, hls_control=True
+                    _heartbeat_playback_viewer, *ids, payload, socket_control=True
                 )
                 pending = result["commands"]
                 new_commands = [
@@ -2104,8 +2113,8 @@ async def hls_viewer_socket(websocket: WebSocket, viewer_id: str):
     except HTTPException:
         await websocket.close(code=1013)
     finally:
-        if _hls_control_connections.get(viewer_id) is signal:
-            del _hls_control_connections[viewer_id]
+        if _viewer_control_connections.get(viewer_id) is signal:
+            del _viewer_control_connections[viewer_id]
         for task in (receive, wake):
             if task is not None:
                 task.cancel()

@@ -9246,6 +9246,20 @@
             "description": "Explicitly opt in to one fixed initial H.264 HLS video quality. Do not combine with an audio streaming profile; omit to keep existing playback behavior.",
             "title": "Videostreamingprofile"
           },
+          "viewerControl": {
+            "anyOf": [
+              {
+                "const": "socket-v1",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Opt in to WebSocket viewer controls for remote video with lease-v1.",
+            "title": "Viewercontrol"
+          },
           "viewerTracking": {
             "anyOf": [
               {
@@ -9531,6 +9545,20 @@
             "default": null,
             "description": "H.264 video encoder target in bits per second. Not a total transport bitrate ceiling.",
             "title": "Videotargetbitrate"
+          },
+          "viewerControl": {
+            "anyOf": [
+              {
+                "const": "socket-v1",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "WebSocket viewer controls are available for this video.",
+            "title": "Viewercontrol"
           },
           "viewerId": {
             "anyOf": [
@@ -36194,11 +36222,12 @@
         "Player state: positionSeconds, durationSeconds, paused, optional commandAcks."
       ],
       "connection": "wss://server.example.invalid/api/ws/playback/viewers/viewer-0001?ticket=socket-ticket-example",
-      "description": "Available when video HLS negotiation acknowledges viewerTracking hls-v1.",
+      "description": "Available when video negotiation acknowledges viewerControl socket-v1 or viewerTracking hls-v1.",
       "protocol": "websocket",
       "serverMessages": [
         "ready",
-        "commands"
+        "commands",
+        "ping"
       ],
       "ticket": "Issue a socket ticket with /api/auth/socket-ticket for the same account session as negotiation."
     },

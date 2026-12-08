@@ -1442,6 +1442,11 @@ class PlaybackManager:
             selected_mode = self._playback_mode(source, profile)
         direct_only = profile.get("directPlayOnly") is True
         lease_mode = profile.get("playbackAccessMode") == "lease-v1"
+        socket_control = (
+            lease_mode
+            and profile.get("viewerControl") == "socket-v1"
+            and self._source_has_video(source)
+        )
         if lease_mode and not auth_session_id:
             raise HTTPException(401, "Authentication required.")
         if lease_mode:
@@ -1507,6 +1512,11 @@ class PlaybackManager:
                 result["playbackLeaseToken"] = access
             if viewer_id:
                 result["viewerSessionId"] = viewer_id
+                if socket_control:
+                    PlaybackViewerStore(self.db).enable_viewer_tracking(
+                        viewer_id, "socket-v1"
+                    )
+                    result["viewerControl"] = "socket-v1"
             return result
         if direct_only:
             raise HTTPException(
@@ -1565,8 +1575,13 @@ class PlaybackManager:
             viewer_tracking = (
                 viewer_id
                 and result.get("sessionId")
-                and profile.get("viewerTracking") == "hls-v1"
-                and self._source_has_video(source)
+                and (
+                    socket_control
+                    or (
+                        profile.get("viewerTracking") == "hls-v1"
+                        and self._source_has_video(source)
+                    )
+                )
             )
             self.access_leases.create(
                 access,
@@ -1580,8 +1595,12 @@ class PlaybackManager:
             result["playbackAccessMode"] = "lease-v1"
             result["playbackLeaseToken"] = access
             if viewer_tracking:
-                PlaybackViewerStore(self.db).enable_hls_tracking(viewer_id)
+                PlaybackViewerStore(self.db).enable_viewer_tracking(
+                    viewer_id, "socket-v1" if socket_control else "hls-v1"
+                )
                 result["viewerTracking"] = "hls-v1"
+                if socket_control:
+                    result["viewerControl"] = "socket-v1"
         return result
 
     @staticmethod

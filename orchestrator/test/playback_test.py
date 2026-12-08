@@ -1096,6 +1096,58 @@ class PlaybackTest(unittest.TestCase):
         )
         ticket.assert_not_called()
 
+    @patch("app.playback.PlaybackViewerStore")
+    def test_video_viewer_control_is_negotiated_for_direct_play_and_hls(self, store):
+        """Both video modes acknowledge the shared viewer capability."""
+        manager = object.__new__(PlaybackManager)
+        manager.db = MagicMock()
+        manager.sources = MagicMock(
+            return_value=[
+                {
+                    "id": "source-1",
+                    "mediaFileId": "file-1",
+                    "container": "mp4",
+                    "videoCodec": "h264",
+                    "audioCodec": "aac",
+                    "durationSeconds": 300.0,
+                }
+            ]
+        )
+        manager._stream_for_profile = MagicMock(return_value={})
+        manager._register_viewer = MagicMock(return_value="viewer-1")
+        manager.access_leases = MagicMock()
+        manager.access_leases.new_token.return_value = "pl1_opaque"
+        manager._transcode = MagicMock(
+            return_value={
+                "mode": "video-transcode",
+                "sessionState": "ready",
+                "sessionId": "worker-1",
+            }
+        )
+        for mode in ("direct", "video-transcode"):
+            with self.subTest(mode=mode):
+                manager._playback_mode = MagicMock(return_value=mode)
+                result = manager.negotiate(
+                    "user-1",
+                    "entity-1",
+                    {"playbackAccessMode": "lease-v1", "viewerControl": "socket-v1"},
+                    "auth-session-1",
+                )
+                self.assertEqual(result["mode"], mode)
+                self.assertEqual(result["viewerSessionId"], "viewer-1")
+                self.assertEqual(result["viewerControl"], "socket-v1")
+                self.assertEqual(
+                    result.get("viewerTracking"), "hls-v1" if mode != "direct" else None
+                )
+                self.assertEqual(
+                    manager.access_leases.create.call_args.kwargs.get("viewer_id"),
+                    "viewer-1" if mode != "direct" else None,
+                )
+                store.return_value.enable_viewer_tracking.assert_called_with(
+                    "viewer-1", "socket-v1"
+                )
+        manager._transcode.assert_called_once()
+
     @patch("app.playback.issue_ticket", return_value="ticket")
     def test_direct_only_does_not_start_transcoding(self, _ticket):
         manager = object.__new__(PlaybackManager)

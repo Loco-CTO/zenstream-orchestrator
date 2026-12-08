@@ -59,7 +59,7 @@ from api.zenstream.client_routes import (
     _bounded_json_object,
     _enforce_rate_limit,
     catalog,
-    notify_hls_viewer_command,
+    notify_playback_viewer_command,
 )
 from api.zenstream.client_routes import (
     media as client_playback_media,
@@ -994,7 +994,7 @@ async def admin_playback_session_command(
         raise HTTPException(400, str(error)) from error
     if not value:
         raise HTTPException(404, "Playback session is no longer active.")
-    notify_hls_viewer_command(viewer_id)
+    notify_playback_viewer_command(viewer_id)
     return value
 
 

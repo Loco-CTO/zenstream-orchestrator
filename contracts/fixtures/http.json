@@ -10486,6 +10486,7 @@
             "playerEngine": "x",
             "sourceId": "fixture-id",
             "subtitleTrack": 1,
+            "viewerControl": "socket-v1",
             "viewerTracking": "hls-v1"
           }
         },
@@ -10526,6 +10527,7 @@
           ],
           "transport": "hls",
           "url": "https://example.invalid/fixture",
+          "viewerControl": "socket-v1",
           "viewerId": "fixture-id",
           "viewerSessionId": "fixture-id",
           "viewerTracking": "hls-v1"

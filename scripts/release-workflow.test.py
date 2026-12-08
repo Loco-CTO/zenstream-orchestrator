@@ -19,6 +19,17 @@ def job_block(workflow: str, name: str) -> str:
 
 
 class CandidateFirstWorkflowTest(unittest.TestCase):
+    def test_new_candidate_persists_the_version_with_its_rc_suffix(self) -> None:
+        """Keep the RC suffix in package metadata and verify the packaged version."""
+        workflow = RELEASE.read_text(encoding="utf-8")
+        candidate = job_block(workflow, "candidate")
+        tag = candidate.index('tag="$tag-rc.$RC_NUMBER"')
+        version = candidate.index('version="$(release_version_from_tag "$tag")"', tag)
+        self.assertGreater(candidate.index('npm version "$version"', version), version)
+        self.assertIn(
+            "VersionInfo.ProductVersion", job_block(workflow, "prepare-draft")
+        )
+
     def test_release_pipeline_orders_validation_publish_and_promotion(self) -> None:
         workflow = RELEASE.read_text(encoding="utf-8")
         names = ["candidate", "validate", "prepare-draft", "promote"]
@@ -126,6 +137,23 @@ class CandidateFirstWorkflowTest(unittest.TestCase):
             publish.index('publish_release_draft "$TAG"'),
             publish.index("      - name: Promote"),
         )
+
+    def test_updates_preview_after_publication_and_stable_promotion(self) -> None:
+        """Refresh Preview only after publication and any stable promotion."""
+        workflow = RELEASE.read_text(encoding="utf-8")
+        sync_command = "sync_preview_branch"
+        step_name = "      - name: Update the preview branch"
+        prepare = job_block(workflow, "prepare-draft")
+        publish = job_block(workflow, "promote")
+        self.assertNotIn(sync_command, prepare)
+        before_sync, _, sync_step = publish.partition(step_name)
+        self.assertIn('publish_release_draft "$TAG"', before_sync)
+        self.assertIn("      - name: Promote", before_sync)
+        self.assertIn(sync_command, sync_step)
+        self.assertIn(
+            "source .release-workflow/scripts/release-candidate.sh", sync_step
+        )
+        self.assertNotIn("if:", sync_step)
 
 
 if __name__ == "__main__":

@@ -66,7 +66,7 @@ remote_tag_commit_sha() {
 	fi
 }
 
-test "$(release_version_from_tag "$tag")" = 1.8.0
+test "$(release_version_from_tag "$tag")" = 1.8.0-rc.2
 test "$(release_version_from_tag v1.8.0)" = 1.8.0
 if release_version_from_tag v1.8.0-rc.0 || release_version_from_tag v1.8.0-preview; then
 	echo "Invalid release tag accepted." >&2

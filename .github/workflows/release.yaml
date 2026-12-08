@@ -140,9 +140,16 @@ jobs:
               git fetch origin "$tag_ref:refs/tags/$tag"
             fi
             git checkout --detach "$sha"
-            actual_version="$(sed -nE 's/^__version__ = "([0-9]+\.[0-9]+\.[0-9]+)"$/\1/p' orchestrator/version.py)"
-            [[ "$actual_version" == "$version" ]] || {
+            actual_version="$(sed -n 's/^__version__ = "\([^"]*\)"$/\1/p' orchestrator/version.py)"
+            # Existing candidates may have been built before RC versions carried the suffix.
+            [[ "$actual_version" == "$version" || "$actual_version" == "${version%-rc.*}" ]] || {
               echo "Candidate $sha contains version $actual_version, not requested version $version." >&2
+              exit 1
+            }
+            version="$actual_version"
+            launcher_version="$(node -p "require('./launcher/package.json').version")"
+            [[ "$launcher_version" == "$version" ]] || {
+              echo "Launcher version $launcher_version does not match the backend candidate version $version." >&2
               exit 1
             }
             base_main="$(release_trailer "$sha" main)"
@@ -189,6 +196,7 @@ jobs:
             if [[ "$RELEASE_ACTION" == prepare-rc ]]; then
               tag="$tag-rc.$RC_NUMBER"
             fi
+            version="$(release_version_from_tag "$tag")"
             candidate_ref="refs/heads/release-candidate/$tag"
             tag_ref="refs/tags/$tag"
             [[ -z "$(remote_ref_sha "$candidate_ref")" ]] || {
@@ -341,12 +349,22 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           TAG: ${{ needs.candidate.outputs.tag }}
+          VERSION: ${{ needs.candidate.outputs.version }}
         run: |
           $releaseDirectory = Resolve-Path -LiteralPath launcher/release
           $executables = @(Get-ChildItem -LiteralPath $releaseDirectory -File -Filter '*.exe' | Sort-Object Name)
           $checksumFile = Join-Path $releaseDirectory 'SHA256SUMS.txt'
           if ($executables.Count -ne 2 -or -not (Test-Path -LiteralPath $checksumFile -PathType Leaf)) {
             throw 'Expected two Windows executables and SHA256SUMS.txt in launcher/release.'
+          }
+          $expectedNames = @(
+            "ZenStream-Orchestrator-Setup-$env:VERSION-x64.exe",
+            "ZenStream-Orchestrator-Portable-$env:VERSION-x64.exe"
+          )
+          foreach ($executable in $executables) {
+            if ($executable.Name -cnotin $expectedNames -or $executable.VersionInfo.ProductVersion -cne $env:VERSION) {
+              throw "Windows artifact does not report release version $env:VERSION ($($executable.Name))."
+            }
           }
           $releaseFiles = @($executables | ForEach-Object { $_.FullName }) + @($checksumFile)
           foreach ($releaseFile in $releaseFiles) {
@@ -424,7 +442,9 @@ jobs:
         with:
           ref: ${{ github.sha }}
           path: .release-workflow
-          sparse-checkout: scripts/release-draft.sh
+          sparse-checkout: |
+            scripts/release-candidate.sh
+            scripts/release-draft.sh
           sparse-checkout-cone-mode: false
           persist-credentials: false
 
@@ -475,6 +495,13 @@ jobs:
           assert_ref_state refs/heads/main "$BASE_MAIN" "$CANDIDATE_SHA"
           assert_ref_state refs/heads/stable "$BASE_STABLE" "$CANDIDATE_SHA"
           promote_refs "$CANDIDATE_SHA" refs/heads/main "$BASE_MAIN" refs/heads/stable "$BASE_STABLE"
+
+      - name: Update the preview branch
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          source .release-workflow/scripts/release-candidate.sh
+          sync_preview_branch
 
       - name: Clean up the verified candidate ref
         env:

@@ -25,9 +25,11 @@ from app.models.admin import ADMIN_SESSION_COOKIE, Admin
 from app.models.playback_settings import PlaybackSettings
 from app.models.playback_viewer import PlaybackViewerStore
 from app.models.syncplay import (
+    SYNCPLAY_PLAYBACK_RATES,
     StaleSyncplayState,
     SyncplayGroup,
     SyncplayMembershipConflict,
+    change_playback_rate,
     pause,
     schedule,
 )
@@ -1649,14 +1651,18 @@ def _syncplay_media_source(user: str, item: str) -> tuple[str | None, str | None
 async def syncplay_command(group_id: str, request: Request):
     user, participant, group, data = await _sync_group_context(group_id, request)
     position, action = data.get("position"), data.get("action")
-    if (
+    if action not in ("media", "play", "pause", "seek", "speed"):
+        raise HTTPException(400, "Invalid playback command.")
+    rate = data.get("playbackRate")
+    if action == "speed":
+        if type(rate) not in (int, float) or rate not in SYNCPLAY_PLAYBACK_RATES:
+            raise HTTPException(400, "Invalid playback rate.")
+    elif (
         not isinstance(position, (int, float))
         or not math.isfinite(position)
         or position < 0
     ):
         raise HTTPException(400, "Invalid playback position.")
-    if action not in {"media", "play", "pause", "seek"}:
-        raise HTTPException(400, "Invalid playback command.")
     source_id = source_revision = None
     if action == "media" and isinstance(data.get("itemId"), str):
         # Keep the room usable if this optional timeline check cannot run.
@@ -1701,6 +1707,11 @@ async def syncplay_command(group_id: str, request: Request):
             return
         if "itemId" in data and item != state["itemId"]:
             raise StaleSyncplayState(state)
+        if action == "speed":
+            if state["itemId"] is None:
+                raise ValueError
+            change_playback_rate(group, cursor, state, rate)
+            return
         if action == "seek":
             cursor.execute(
                 "UPDATE syncplay_members SET loading=CASE WHEN watching_together=1 AND (viewing=1 OR loading=1) THEN 1 ELSE 0 END,ready_generation=-1 WHERE group_id=?",

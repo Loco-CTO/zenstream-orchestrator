@@ -76,7 +76,7 @@ class Config:
                         "columns": {"url": "TEXT UNIQUE NOT NULL"},
                     },
                     "syncplay_groups": {
-                        "create": """CREATE TABLE IF NOT EXISTS syncplay_groups (id TEXT PRIMARY KEY, host_user_id TEXT NOT NULL, host_name TEXT NOT NULL, allow_controls INTEGER NOT NULL DEFAULT 0, item_id TEXT, position REAL NOT NULL DEFAULT 0, playing INTEGER NOT NULL DEFAULT 0, resume INTEGER NOT NULL DEFAULT 0, revision INTEGER NOT NULL DEFAULT 0, timeline_revision INTEGER NOT NULL DEFAULT 0, media_generation INTEGER NOT NULL DEFAULT 0, media_source_id TEXT, media_source_revision TEXT, anchor_position REAL NOT NULL DEFAULT 0, anchor_time REAL NOT NULL DEFAULT 0, effective_at REAL NOT NULL DEFAULT 0, playback_state TEXT NOT NULL DEFAULT 'paused', pause_reason TEXT, host_disconnected_at REAL, ended INTEGER NOT NULL DEFAULT 0, updated REAL NOT NULL)""",
+                        "create": """CREATE TABLE IF NOT EXISTS syncplay_groups (id TEXT PRIMARY KEY, host_user_id TEXT NOT NULL, host_name TEXT NOT NULL, allow_controls INTEGER NOT NULL DEFAULT 0, item_id TEXT, position REAL NOT NULL DEFAULT 0, playing INTEGER NOT NULL DEFAULT 0, resume INTEGER NOT NULL DEFAULT 0, revision INTEGER NOT NULL DEFAULT 0, timeline_revision INTEGER NOT NULL DEFAULT 0, media_generation INTEGER NOT NULL DEFAULT 0, media_source_id TEXT, media_source_revision TEXT, playback_rate REAL NOT NULL DEFAULT 1, anchor_position REAL NOT NULL DEFAULT 0, anchor_time REAL NOT NULL DEFAULT 0, effective_at REAL NOT NULL DEFAULT 0, playback_state TEXT NOT NULL DEFAULT 'paused', pause_reason TEXT, host_disconnected_at REAL, ended INTEGER NOT NULL DEFAULT 0, updated REAL NOT NULL)""",
                         "columns": {
                             "id": "TEXT",
                             "host_user_id": "TEXT",
@@ -91,6 +91,7 @@ class Config:
                             "media_generation": "INTEGER NOT NULL DEFAULT 0",
                             "media_source_id": "TEXT",
                             "media_source_revision": "TEXT",
+                            "playback_rate": "REAL NOT NULL DEFAULT 1",
                             "anchor_position": "REAL NOT NULL DEFAULT 0",
                             "anchor_time": "REAL NOT NULL DEFAULT 0",
                             "effective_at": "REAL NOT NULL DEFAULT 0",

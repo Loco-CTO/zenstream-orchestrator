@@ -1640,6 +1640,21 @@ class LumiReleaseManagerTest(unittest.IsolatedAsyncioTestCase):
             self.assertIsNone(manager.active_release)
         self.assertFalse((self.data_root / "lumi" / "releases").exists())
 
+    async def test_orchestrator_candidate_uses_base_version_for_compatibility(self):
+        """The RC suffix does not change the runtime compatibility range."""
+        github = FakeLlamaCppGitHub()
+        manager = LumiReleaseManager(
+            self.data_root,
+            "1.7.3-rc.2",
+            runtime_host=HOST,
+            fetcher=github.fetch,
+        )
+        self.managers.append(manager)
+
+        release = await manager.enable(TAG)
+
+        self.assertEqual(release.tag, TAG)
+
     async def test_incompatible_orchestrator_version_is_rejected_before_wheel_download(
         self,
     ):

@@ -136,7 +136,8 @@ class ProviderArtistArtworkTest(unittest.TestCase):
         self.approved = {"Authorization": "Bearer listener"}
         self._providers(self.stack)
 
-    async def _access(self, request, kind="resource", **claims):
+    @staticmethod
+    async def _access(request, kind="resource", **claims):
         token = request.headers.get("Authorization")
         if (
             kind == "artwork"

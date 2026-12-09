@@ -57,7 +57,8 @@ class CatalogSearchTest(unittest.TestCase):
         value.db = self.db
         return value
 
-    def _hydrate(self, _user_id, rows, _language):
+    @staticmethod
+    def _hydrate(_user_id, rows, _language):
         return [{"id": row[0], "type": row[3]} for row in rows]
 
     def _seed_legacy_index(self):

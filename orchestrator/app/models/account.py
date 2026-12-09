@@ -329,8 +329,8 @@ class Account:
             )
         )
 
+    @staticmethod
     def _session_response(
-        self,
         *,
         token: str,
         refresh_token: str,

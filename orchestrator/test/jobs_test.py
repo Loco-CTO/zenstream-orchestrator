@@ -2288,7 +2288,8 @@ class CatalogWorkCoordinatorTest(unittest.TestCase):
 
 
 class CatalogWorkSchedulerTest(unittest.TestCase):
-    def _scheduler(self, kind):
+    @staticmethod
+    def _scheduler(kind):
         scheduler = JobScheduler.__new__(JobScheduler)
         scheduler.store = MagicMock()
         scheduler.store.db.execute.side_effect = [

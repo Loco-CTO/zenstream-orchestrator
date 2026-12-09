@@ -28,7 +28,8 @@ class FakeReleaseManager:
         self.restart_required = False
         self.installed_tags: set[str] = set()
 
-    def list_published_releases_sync(self, limit: int):
+    @staticmethod
+    def list_published_releases_sync(limit: int):
         return [
             {"tag": "v1.2.3", "releasedAt": None},
             {"tag": "v1.3.0-rc.1", "releasedAt": None},

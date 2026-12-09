@@ -24,7 +24,8 @@ class LumiStartupTests(unittest.IsolatedAsyncioTestCase):
                 self.continue_activation = threading.Event()
                 self.restart_required = False
 
-            def has_installed_release(self, _tag: str) -> bool:
+            @staticmethod
+            def has_installed_release(_tag: str) -> bool:
                 return True
 
             async def enable(self, tag: str):
@@ -44,7 +45,8 @@ class LumiStartupTests(unittest.IsolatedAsyncioTestCase):
                     manifest=SimpleNamespace(installer_dependencies=()),
                 )
 
-            async def disable(self):
+            @staticmethod
+            async def disable():
                 return None
 
         with tempfile.TemporaryDirectory() as directory:

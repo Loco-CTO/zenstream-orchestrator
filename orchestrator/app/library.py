@@ -1582,8 +1582,8 @@ class LibraryScanner:
         rows = self.db.execute(query + " ORDER BY path_key", params)
         return {str(row[0]): tuple(row[1:]) for row in rows}
 
+    @staticmethod
     def _music_inventory_snapshot(
-        self,
         entity_id: str | None,
         size: int | None,
         modified_ns: int | None,
@@ -4664,8 +4664,9 @@ class LibraryScanner:
                     ),
                 )
 
+    @staticmethod
     def _music_identity_keys(
-        self, root: Path, path: Path, tags: dict[str, str]
+        root: Path, path: Path, tags: dict[str, str]
     ) -> list[tuple[str, str]]:
         primary, fallback = _music_album_identity_values(root, path, tags)
         values = [("provider" if primary[0] == "id" else "tag", primary)]
@@ -4753,8 +4754,8 @@ class LibraryScanner:
                         exc_info=True,
                     )
 
+    @staticmethod
     def _log_music_conflict(
-        self,
         entity_id: str,
         entity_type: str,
         code: str,

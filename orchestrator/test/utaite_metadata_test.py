@@ -139,7 +139,9 @@ class UtaiteMetadataTest(unittest.TestCase):
             with self.subTest(fixture=fixture):
                 calls = []
 
-                def upstream(request, calls=calls, fixture=fixture):
+                def upstream(request, calls=None, fixture=fixture):
+                    if calls is None:
+                        calls = calls
                     calls.append(request.url)
                     return fixture()
 
@@ -153,7 +155,9 @@ class UtaiteMetadataTest(unittest.TestCase):
         for rate_limited in (False, True):
             calls = []
 
-            def upstream(request, calls=calls, rate_limited=rate_limited):
+            def upstream(request, calls=None, rate_limited=rate_limited):
+                if calls is None:
+                    calls = calls
                 calls.append(request.url)
                 if rate_limited:
                     return httpx.Response(429, headers={"Retry-After": "120"})

@@ -4,7 +4,7 @@ import tempfile
 import unittest
 from contextlib import ExitStack
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 import httpx
 from alembic import command
@@ -137,27 +137,22 @@ class UtaiteMetadataTest(unittest.TestCase):
             lambda: httpx.Response(200, json={**_source_fixture(), "deleted": True}),
         ):
             with self.subTest(fixture=fixture):
-                calls = []
-
-                def upstream(request, calls=calls, fixture=fixture):
-                    calls.append(request.url)
-                    return fixture()
+                upstream = Mock(return_value=fixture())
 
                 with httpx.Client(transport=httpx.MockTransport(upstream)) as http:
                     lookup = utaite_metadata.ArtistLookup(http)
                     self.assertIsNone(lookup.get(_UTAITE_ID))
                     self.assertIsNone(lookup.get(_UTAITE_ID))
-                self.assertEqual(len(calls), 1)
+                upstream.assert_called_once()
 
     def test_timeout_and_rate_limit_do_not_break_musicbrainz(self):
         for rate_limited in (False, True):
-            calls = []
-
-            def upstream(request, calls=calls, rate_limited=rate_limited):
-                calls.append(request.url)
-                if rate_limited:
-                    return httpx.Response(429, headers={"Retry-After": "120"})
-                raise httpx.ReadTimeout("fixture timeout", request=request)
+            if rate_limited:
+                upstream = Mock(
+                    return_value=httpx.Response(429, headers={"Retry-After": "120"})
+                )
+            else:
+                upstream = Mock(side_effect=httpx.ReadTimeout("fixture timeout"))
 
             with (
                 self.subTest(rate_limited=rate_limited),
@@ -180,7 +175,7 @@ class UtaiteMetadataTest(unittest.TestCase):
                 self.assertNotIn("providers", result)
                 if rate_limited:
                     self.assertIsNone(lookup.get(1269))
-                self.assertEqual(len(calls), 1)
+                upstream.assert_called_once()
 
     def test_opt_in_and_unlinked_artist_never_request_utaite(self):
         for enabled, payload, expected_includes in (

@@ -2591,8 +2591,7 @@ def _tag_for_path(path: str) -> str:
     if path.startswith("/api/auth/"):
         return "Authentication"
     if (
-        path.startswith("/api/account/")
-        or path.startswith("/api/preferences/")
+        path.startswith(("/api/account/", "/api/preferences/"))
         or path == "/api/users/{user_id}/avatar"
     ):
         return "Account & Preferences"
@@ -2611,14 +2610,10 @@ def _tag_for_path(path: str) -> str:
     if path.startswith("/api/admin/"):
         if path.startswith("/api/admin/lumi/"):
             return "Admin · Lumi"
-        if path.startswith("/api/admin/metadata/") or path.startswith(
-            "/api/admin/calendar/"
-        ):
+        if path.startswith(("/api/admin/metadata/", "/api/admin/calendar/")):
             return "Admin · Metadata & Integrations"
-        if (
-            path.startswith("/api/admin/libraries")
-            or path.startswith("/api/admin/library")
-            or path.startswith("/api/admin/jobs")
+        if path.startswith(
+            ("/api/admin/libraries", "/api/admin/library", "/api/admin/jobs")
         ):
             return "Admin · Libraries & Jobs"
         if any(
@@ -3118,17 +3113,6 @@ _REQUEST_EXAMPLES: dict[type[BaseModel], Any] = {
         "message": "What should I watch after this?",
         "model": "qwen3.5:2b",
         "thinking": True,
-    },
-    LumiRuntimeSettingsRequest: {
-        "defaultThinking": True,
-        "limits": {
-            "contextMode": "automatic",
-            "outputMode": "automatic",
-            "turnTimeoutMinutes": 30,
-            "maxContextTokens": 8192,
-            "maxOutputTokens": 2048,
-        },
-        "gpuMode": "automatic",
     },
     LumiConversationRenameRequest: {"title": "What to watch next"},
     LumiModelChoiceRequest: {"model": "qwen3.5:2b", "thinking": True},
@@ -3803,11 +3787,11 @@ def _response_for(path: str, method: str) -> dict[str, Any]:
             "204": _empty_response("The operation completed without a response body.")
         }
     if (
-        path.endswith(".webp")
-        or path.endswith("/image")
+        path.endswith((".webp", "/image"))
         or "/images/" in path
         or "/people/" in path
-        or (path.endswith("/avatar") and method == "GET")
+        or path.endswith("/avatar")
+        and method == "GET"
     ):
         item_artwork = path == "/api/catalog/items/{entity_id}/images/{image_type}"
         media_types = ("image/webp",)
@@ -3958,14 +3942,14 @@ def _error_statuses(path: str, method: str) -> tuple[int, ...]:
         and method == "POST"
     ):
         return (400, 401, 403, 404, 409, 413, 429, 503)
-    if path.endswith(".vtt") or path.endswith(".mp3"):
+    if path.endswith((".vtt", ".mp3")):
         return (401, 403, 404, 422, 503)
     if (
-        path.endswith(".webp")
-        or path.endswith("/image")
+        path.endswith((".webp", "/image"))
         or "/images/" in path
         or "/people/" in path
-        or (path.endswith("/avatar") and method == "GET")
+        or path.endswith("/avatar")
+        and method == "GET"
     ):
         return (401, 403, 404)
     if path.startswith("/api/admin/"):

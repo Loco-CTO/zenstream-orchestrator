@@ -60,7 +60,10 @@ class DatabaseHandlerTest(unittest.TestCase):
                         [(0,)],
                     )
                     time.sleep(0.01)
-                with self.assertRaisesRegex(RuntimeError, "expected"), database.read_session(label="test:exception"):
+                with (
+                    self.assertRaisesRegex(RuntimeError, "expected"),
+                    database.read_session(label="test:exception"),
+                ):
                     raise RuntimeError("expected")
                 metrics = database.metrics()
                 self.assertEqual(metrics["reader_active"], 0)
@@ -99,8 +102,9 @@ class DatabaseHandlerTest(unittest.TestCase):
             )
             try:
                 database.execute("CREATE TABLE values_table(value INTEGER)")
-                with patch("app.database.READER_LONG_HOLD_SECONDS", 0.01), database.read_session(
-                    label="library_cleanup:referenced_paths"
+                with (
+                    patch("app.database.READER_LONG_HOLD_SECONDS", 0.01),
+                    database.read_session(label="library_cleanup:referenced_paths"),
                 ):
                     time.sleep(0.02)
                 with (

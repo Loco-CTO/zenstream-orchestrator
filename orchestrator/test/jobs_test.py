@@ -74,7 +74,10 @@ class MetadataCleanupJobTest(unittest.TestCase):
         store = MagicMock()
         should_terminate = MagicMock(return_value=False)
 
-        with patch("app.jobs.cleanup_orphans", return_value=False) as cleanup, self.assertRaises(JobTerminated):
+        with (
+            patch("app.jobs.cleanup_orphans", return_value=False) as cleanup,
+            self.assertRaises(JobTerminated),
+        ):
             MetadataCleanupJob(store).run(
                 "run-1", {"kind": "metadata_cleanup"}, should_terminate
             )

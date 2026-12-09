@@ -1064,7 +1064,10 @@ class LumiReleaseManagerTest(unittest.IsolatedAsyncioTestCase):
         async def run_in_worker(function, *args):
             return await asyncio.to_thread(function, *args)
 
-        with patch("app.foreground.run_control", side_effect=run_in_worker), self.assertRaisesRegex(OSError, "interrupted download"):
+        with (
+            patch("app.foreground.run_control", side_effect=run_in_worker),
+            self.assertRaisesRegex(OSError, "interrupted download"),
+        ):
             await manager.install_model_dependencies()
 
         self.assertFalse((release.directory / "installer-dependencies").exists())
@@ -1101,7 +1104,10 @@ class LumiReleaseManagerTest(unittest.IsolatedAsyncioTestCase):
         async def run_in_worker(function, *args):
             return await asyncio.to_thread(function, *args)
 
-        with patch("app.foreground.run_control", side_effect=run_in_worker), self.assertRaisesRegex(LumiReleaseCancelled, "was cancelled"):
+        with (
+            patch("app.foreground.run_control", side_effect=run_in_worker),
+            self.assertRaisesRegex(LumiReleaseCancelled, "was cancelled"),
+        ):
             await manager.install_model_dependencies(cancellation)
 
         self.assertIs(observed_event, cancellation)
@@ -1119,7 +1125,10 @@ class LumiReleaseManagerTest(unittest.IsolatedAsyncioTestCase):
         github = FakeGitHub()
         manager = self._manager(github)
 
-        with patch("app.lumi_release.MAX_TOTAL_WHEEL_DISK_BYTES", 1), self.assertRaisesRegex(LumiReleaseError, "managed disk usage"):
+        with (
+            patch("app.lumi_release.MAX_TOTAL_WHEEL_DISK_BYTES", 1),
+            self.assertRaisesRegex(LumiReleaseError, "managed disk usage"),
+        ):
             await manager.enable(TAG)
 
         self.assertIsNone(manager.active_release)
@@ -1343,7 +1352,10 @@ class LumiReleaseManagerTest(unittest.IsolatedAsyncioTestCase):
                     cancellation.set()
                 return chunk
 
-            with patch.object(zipfile.ZipExtFile, "read", new=read_then_cancel), self.assertRaisesRegex(LumiReleaseCancelled, "was cancelled"):
+            with (
+                patch.object(zipfile.ZipExtFile, "read", new=read_then_cancel),
+                self.assertRaisesRegex(LumiReleaseCancelled, "was cancelled"),
+            ):
                 _extract_wheel(
                     wheel_path,
                     destination,
@@ -1372,7 +1384,10 @@ class LumiReleaseManagerTest(unittest.IsolatedAsyncioTestCase):
         with tempfile.TemporaryDirectory() as directory:
             wheel_path = Path(directory) / dependency.asset
             wheel_path.write_bytes(wheel_bytes)
-            with patch("app.lumi_release.MAX_INSTALLER_WHEEL_FILE_BYTES", 1024), self.assertRaisesRegex(LumiReleaseError, "oversized file"):
+            with (
+                patch("app.lumi_release.MAX_INSTALLER_WHEEL_FILE_BYTES", 1024),
+                self.assertRaisesRegex(LumiReleaseError, "oversized file"),
+            ):
                 _validate_wheel_archive(wheel_path, dependency, installer=True)
 
     def test_path_wheel_validation_enforces_member_count_limit(self):
@@ -1392,7 +1407,10 @@ class LumiReleaseManagerTest(unittest.IsolatedAsyncioTestCase):
         with tempfile.TemporaryDirectory() as directory:
             wheel_path = Path(directory) / dependency.asset
             wheel_path.write_bytes(wheel_bytes)
-            with patch("app.lumi_release.MAX_ARCHIVE_ENTRIES", 2), self.assertRaisesRegex(LumiReleaseError, "too many entries"):
+            with (
+                patch("app.lumi_release.MAX_ARCHIVE_ENTRIES", 2),
+                self.assertRaisesRegex(LumiReleaseError, "too many entries"),
+            ):
                 _validate_wheel_archive(wheel_path, dependency, installer=True)
 
     def test_model_installer_wheel_ignores_nested_vendored_metadata(self):

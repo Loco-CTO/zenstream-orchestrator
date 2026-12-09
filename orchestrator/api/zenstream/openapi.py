@@ -2567,7 +2567,6 @@ _SUMMARY_OVERRIDES = {
 
 def _stable_operation_id(method: str, path: str) -> str:
     """Return an operation ID derived only from the public method/path."""
-
     value = re.sub(r"\{([^}:]+)(?::[^}]+)?\}", r"by_\1", path.strip("/"))
     value = re.sub(r"[^a-zA-Z0-9]+", "_", value).strip("_").lower()
     return f"{method.lower()}_{value or 'health'}"
@@ -4068,7 +4067,6 @@ def _iter_api_routes(app: FastAPI):
 
 def configure_routes(app: FastAPI) -> None:
     """Apply route metadata before FastAPI builds its base OpenAPI document."""
-
     for route in _iter_api_routes(app):
         if route.path in DOCUMENTATION_EXCLUDED_PATHS:
             route.include_in_schema = False
@@ -4143,7 +4141,6 @@ def _install_security_schemes(components: dict[str, Any]) -> None:
 
 def build_openapi(app: FastAPI) -> dict[str, Any]:
     """Build and return the complete, cached-schema-compatible contract."""
-
     with warnings.catch_warnings():
         warnings.filterwarnings("ignore", message="Duplicate Operation ID")
         schema = get_openapi(
@@ -4187,7 +4184,6 @@ def build_openapi(app: FastAPI) -> dict[str, Any]:
 
 def install_openapi(app: FastAPI) -> None:
     """Install route metadata and a FastAPI-compatible custom schema factory."""
-
     configure_routes(app)
 
     def custom_openapi() -> dict[str, Any]:

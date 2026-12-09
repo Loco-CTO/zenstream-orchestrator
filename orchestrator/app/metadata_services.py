@@ -2069,7 +2069,7 @@ class MetadataReadService:
         providers: list[str],
         tiers: list[str],
         available: set[str],
-        fields: Iterable[str] = None,
+        fields: Iterable[str] | None = None,
     ) -> dict:
         if fields is None:
             fields = FACT_FIELDS

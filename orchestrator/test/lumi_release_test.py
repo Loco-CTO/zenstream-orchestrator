@@ -1457,7 +1457,8 @@ class LumiReleaseManagerTest(unittest.IsolatedAsyncioTestCase):
         finish_close = asyncio.Event()
 
         class SlowService:
-            async def close(self):
+            @staticmethod
+            async def close():
                 close_started.set()
                 await finish_close.wait()
 

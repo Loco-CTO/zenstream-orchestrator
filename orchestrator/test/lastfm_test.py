@@ -12,10 +12,12 @@ from version import __version__
 
 
 class _Settings:
-    def get(self):
+    @staticmethod
+    def get():
         return ["en"]
 
-    def prefer_no_language_for_backdrop(self):
+    @staticmethod
+    def prefer_no_language_for_backdrop():
         return False
 
 

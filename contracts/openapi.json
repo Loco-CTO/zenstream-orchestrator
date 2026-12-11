@@ -11637,7 +11637,8 @@
           "action": {
             "default": "play",
             "examples": [
-              "play"
+              "play",
+              "speed"
             ],
             "title": "Action",
             "type": "string"
@@ -11686,6 +11687,30 @@
               "operation-0001"
             ],
             "title": "Operationid"
+          },
+          "playbackRate": {
+            "anyOf": [
+              {
+                "enum": [
+                  0.5,
+                  0.75,
+                  1.0,
+                  1.25,
+                  1.5,
+                  2.0
+                ],
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "The new room rate for the speed command.",
+            "examples": [
+              1.5
+            ],
+            "title": "Playbackrate"
           },
           "playing": {
             "anyOf": [
@@ -11957,6 +11982,22 @@
               "user"
             ],
             "title": "Pausereason"
+          },
+          "playbackRate": {
+            "default": 1,
+            "enum": [
+              0.5,
+              0.75,
+              1.0,
+              1.25,
+              1.5,
+              2.0
+            ],
+            "examples": [
+              1.5
+            ],
+            "title": "Playbackrate",
+            "type": "number"
           },
           "playbackState": {
             "anyOf": [
@@ -35230,10 +35271,10 @@
           "content": {
             "application/json": {
               "example": {
-                "action": "play",
+                "action": "speed",
                 "expectedRevision": 4,
                 "operationId": "operation-0001",
-                "position": 120.5
+                "playbackRate": 1.5
               },
               "schema": {
                 "$ref": "#/components/schemas/SyncplayCommandRequest"

@@ -11,9 +11,10 @@ from __future__ import annotations
 import re
 import warnings
 from copy import deepcopy
-from typing import Any, Literal
+from typing import Annotated, Any, Literal
 from uuid import UUID
 
+from app.models.syncplay import SYNCPLAY_PLAYBACK_RATES
 from app.offline_assets import OfflineAssetRequest, OfflineAssetResponse
 from app.offline_bundle import OfflineBundleResponse, OfflineItemBundleResponse
 from app.offline_reconcile import OfflineReconcileRequest, OfflineReconcileResponse
@@ -1625,6 +1626,11 @@ class SyncplayMember(DocsModel):
     role: Literal["host", "viewer"] | None = Field(default=None, examples=["host"])
 
 
+SyncplayPlaybackRate = Annotated[
+    float, Field(json_schema_extra={"enum": list(SYNCPLAY_PLAYBACK_RATES)})
+]
+
+
 class SyncplayGroup(DocsModel):
     mediaSourceId: str | None = Field(default=None)
     mediaSourceRevision: str | None = Field(default=None)
@@ -1641,6 +1647,7 @@ class SyncplayGroup(DocsModel):
     position: float | None = Field(default=None, examples=[120.5])
     playing: bool | None = Field(default=None, examples=[True])
     resumeWhenReady: bool | None = Field(default=None, examples=[False])
+    playbackRate: SyncplayPlaybackRate = Field(default=1, examples=[1.5])
     anchorPosition: float | None = Field(default=None, examples=[120.5])
     anchorServerTime: float | None = Field(default=None, examples=[1736942400.0])
     effectiveAt: float | None = Field(default=None, examples=[1736942400.0])
@@ -1666,7 +1673,12 @@ class SyncplaySettingsRequest(SyncplayMutationRequest):
 
 
 class SyncplayCommandRequest(SyncplayMutationRequest):
-    action: str = Field(default="play", examples=["play"])
+    action: str = Field(default="play", examples=["play", "speed"])
+    playbackRate: SyncplayPlaybackRate | None = Field(
+        default=None,
+        description="The new room rate for the speed command.",
+        examples=[1.5],
+    )
     position: float = Field(default=0, examples=[120.5])
     itemId: str | None = Field(default=None, examples=["item-0001"])
     playing: bool | None = Field(default=None, examples=[True])
@@ -3170,8 +3182,8 @@ _REQUEST_EXAMPLES: dict[type[BaseModel], Any] = {
     SyncplayCommandRequest: {
         "expectedRevision": 4,
         "operationId": "operation-0001",
-        "action": "play",
-        "position": 120.5,
+        "action": "speed",
+        "playbackRate": 1.5,
     },
     SyncplayPresenceRequest: {
         "mediaGeneration": 1,

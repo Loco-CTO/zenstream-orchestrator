@@ -4,6 +4,8 @@ import uuid
 
 from app.config import Config
 
+SYNCPLAY_PLAYBACK_RATES = (0.5, 0.75, 1.0, 1.25, 1.5, 2.0)
+
 
 class StaleSyncplayState(Exception):
     def __init__(self, state):
@@ -18,7 +20,24 @@ def projected_position(state, now=None):
     now = time.time() if now is None else now
     if state["playbackState"] != "playing" or now < state["effectiveAt"]:
         return state["anchorPosition"]
-    return state["anchorPosition"] + max(0, now - state["anchorServerTime"])
+    elapsed = max(0, now - state["anchorServerTime"])
+    return state["anchorPosition"] + elapsed * state["playbackRate"]
+
+
+def change_playback_rate(group, cursor, state, rate):
+    if rate == state["playbackRate"]:
+        return
+    now = time.time()
+    position = projected_position(state, now)
+    # Keep a pending start and the current readiness reports valid.
+    group.transition(
+        cursor,
+        state,
+        position=position,
+        anchor_position=position,
+        anchor_time=max(now, state["effectiveAt"]),
+        playback_rate=rate,
+    )
 
 
 def schedule(group, cursor, state, position, reason=None):
@@ -111,6 +130,7 @@ class SyncplayGroup:
             "ended": bool(r[17]),
             "mediaSourceId": r[18],
             "mediaSourceRevision": r[19],
+            "playbackRate": r[20],
             "members": [
                 {
                     "userId": m[0],
@@ -130,7 +150,7 @@ class SyncplayGroup:
     def _state(self, cursor, include_ended=False):
         ended = "" if include_ended else " AND ended=0"
         cursor.execute(
-            "SELECT host_user_id,host_name,allow_controls,item_id,position,playing,resume,revision,timeline_revision,media_generation,anchor_position,anchor_time,effective_at,playback_state,pause_reason,host_disconnected_at,updated,ended,media_source_id,media_source_revision FROM syncplay_groups WHERE id=?"
+            "SELECT host_user_id,host_name,allow_controls,item_id,position,playing,resume,revision,timeline_revision,media_generation,anchor_position,anchor_time,effective_at,playback_state,pause_reason,host_disconnected_at,updated,ended,media_source_id,media_source_revision,playback_rate FROM syncplay_groups WHERE id=?"
             + ended,
             (self.id,),
         )
@@ -151,7 +171,7 @@ class SyncplayGroup:
         ended = "" if include_ended else " AND ended=0"
         with self.db.read_session():
             rows = self.db.read_execute(
-                "SELECT host_user_id,host_name,allow_controls,item_id,position,playing,resume,revision,timeline_revision,media_generation,anchor_position,anchor_time,effective_at,playback_state,pause_reason,host_disconnected_at,updated,ended,media_source_id,media_source_revision FROM syncplay_groups WHERE id=?"
+                "SELECT host_user_id,host_name,allow_controls,item_id,position,playing,resume,revision,timeline_revision,media_generation,anchor_position,anchor_time,effective_at,playback_state,pause_reason,host_disconnected_at,updated,ended,media_source_id,media_source_revision,playback_rate FROM syncplay_groups WHERE id=?"
                 + ended,
                 (self.id,),
             )
@@ -181,7 +201,7 @@ class SyncplayGroup:
         """Load ordered active group snapshots with one reader query."""
         group = cls("_")
         query = (
-            "SELECT g.id,g.host_user_id,g.host_name,g.allow_controls,g.item_id,g.position,g.playing,g.resume,g.revision,g.timeline_revision,g.media_generation,g.anchor_position,g.anchor_time,g.effective_at,g.playback_state,g.pause_reason,g.host_disconnected_at,g.updated,g.ended,g.media_source_id,g.media_source_revision,"
+            "SELECT g.id,g.host_user_id,g.host_name,g.allow_controls,g.item_id,g.position,g.playing,g.resume,g.revision,g.timeline_revision,g.media_generation,g.anchor_position,g.anchor_time,g.effective_at,g.playback_state,g.pause_reason,g.host_disconnected_at,g.updated,g.ended,g.media_source_id,g.media_source_revision,g.playback_rate,"
             "m.user_id,m.participant_id,m.username,m.watching_together,m.viewing,"
             "m.loading,m.ready_generation,m.disconnected "
             "FROM syncplay_groups g LEFT JOIN syncplay_members m ON m.group_id=g.id "
@@ -202,8 +222,8 @@ class SyncplayGroup:
         members = {}
         for row in rows:
             group_id = row[0]
-            snapshots.setdefault(group_id, row[1:21])
-            member = row[21:]
+            snapshots.setdefault(group_id, row[1:22])
+            member = row[22:]
             if member[0] is not None:
                 members.setdefault(group_id, []).append(member)
         return [
@@ -270,7 +290,11 @@ class SyncplayGroup:
             (operation_id, self.id, user),
         )
         row = cursor.fetchone()
-        return json.loads(row[0]) if row else None
+        if not row:
+            return None
+        state = json.loads(row[0])
+        state.setdefault("playbackRate", 1.0)
+        return state
 
     def _store(self, cursor, operation_id, user, state):
         if operation_id:

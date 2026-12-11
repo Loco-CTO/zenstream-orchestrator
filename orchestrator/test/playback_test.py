@@ -135,7 +135,8 @@ class PlaybackTest(unittest.TestCase):
         self.assertIsNone(PlaybackManager._segment_index("segment-12.ts.tmp"))
         self.assertIsNone(PlaybackManager._segment_index("../segment-000012.ts"))
 
-    def _segment_manager(self, output):
+    @staticmethod
+    def _segment_manager(output):
         manager = object.__new__(PlaybackManager)
         manager.db = MagicMock()
         manager._cleanup_expired = MagicMock()

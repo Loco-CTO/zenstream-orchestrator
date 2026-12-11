@@ -29,7 +29,8 @@ class _Settings:
     def get(self):
         return list(self._locales)
 
-    def prefer_no_language_for_backdrop(self):
+    @staticmethod
+    def prefer_no_language_for_backdrop():
         return False
 
 

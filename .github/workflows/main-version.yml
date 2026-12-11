@@ -5,16 +5,18 @@ on:
     branches: [main]
     paths-ignore: [.main-version.json]
 
-permissions:
-  contents: write
-
-concurrency:
-  group: branch-writes-${{ github.ref }}
-  cancel-in-progress: false
+permissions: {}
 
 jobs:
   update:
+    permissions:
+      contents: write
+    concurrency:
+      group: branch-writes-${{ github.ref }}
+      cancel-in-progress: false
     runs-on: ubuntu-latest
+    outputs:
+      pushed_sha: ${{ steps.version.outputs.pushed_sha }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -31,6 +33,7 @@ jobs:
           version: "0.16.0"
           args: "--version"
       - name: Format and update tracked counter
+        id: version
         shell: bash
         run: |
           set -euo pipefail
@@ -71,6 +74,7 @@ jobs:
             git commit -m 'chore: update main version counter'
             if push_output=$(git push --porcelain origin HEAD:main 2>&1); then
               printf '%s\n' "$push_output"
+              printf 'pushed_sha=%s\n' "$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
               exit 0
             fi
             printf '%s\n' "$push_output" >&2
@@ -87,3 +91,16 @@ jobs:
             # This checkout is disposable; repeat formatting against the new tip.
             git reset --hard "$current"
           done
+
+  # A push made with GITHUB_TOKEN does not start the push-triggered CI workflow.
+  report-coverage:
+    name: Report coverage for the version commit
+    needs: update
+    if: ${{ needs.update.outputs.pushed_sha != '' }}
+    permissions:
+      contents: read
+      id-token: write
+    uses: ./.github/workflows/coverage.yml
+    with:
+      candidate_sha: ${{ needs.update.outputs.pushed_sha }}
+      coverage_only: true

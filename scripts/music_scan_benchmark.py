@@ -146,7 +146,8 @@ class MusicScanBenchmark:
                     f"fixed music fixture {album_index}:{track_index}\n".encode()
                 )
 
-    def _parse_tags(self, path: Path, gate: dict | None = None) -> AudioTags:
+    @staticmethod
+    def _parse_tags(path: Path, gate: dict | None = None) -> AudioTags:
         album_index = int(path.parent.name.split()[-1])
         track_index = int(path.stem.split(".", 1)[0])
         artist_name = path.parent.parent.name

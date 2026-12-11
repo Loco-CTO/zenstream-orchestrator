@@ -4183,6 +4183,18 @@ class LibraryMetadataTest(unittest.TestCase):
             self.assertEqual(parse_nfo_metadata(malformed, "movie"), {})
             self.assertEqual(parse_nfo_ids(oversized, "movie"), [])
 
+    def test_nfo_parser_ignores_document_type_declarations(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "movie.nfo"
+            path.write_text(
+                "<!DOCTYPE movie><movie><title>Local Movie</title>"
+                '<uniqueid type="tmdb">123</uniqueid></movie>',
+                encoding="utf-8",
+            )
+
+            self.assertEqual(parse_nfo_metadata(path, "movie"), {})
+            self.assertEqual(parse_nfo_ids(path, "movie"), [])
+
     def test_movie_scan_persists_nfo_as_local_metadata_and_media_role(self):
         db, scanner = self._scanner_db()
         try:

@@ -12,7 +12,7 @@ from app.catalog import Catalog
 from app.config import Config
 from app.database import DatabaseHandler
 from app.ffmpeg_supervisor import run_ffmpeg
-from app.library import LibraryScanner, LibraryStore
+from app.library import EmptyMediaScanHeld, LibraryScanner, LibraryStore
 from app.models.account import Account
 from app.playback import PlaybackManager, ffmpeg_path, ffprobe_path
 from app.providers import MetadataService, ProviderError
@@ -278,12 +278,27 @@ class LibrarySeriesMoveTest(unittest.TestCase):
 
     def test_does_not_guess_between_two_identical_destinations(self):
         self._show("Original", (1, 1))
+        self._show("Neighbor", (2, 1))
         self._scan()
         old = self._tree("Original")
         self._state(old[""][0], favorite=True)
         shutil.copytree(self.root / "Original", self.root / "Copy")
         self.root.joinpath("Original").rename(self.root / "Renamed")
-        self._scan({"Original", "Renamed", "Copy"})
+        targets = {"Original", "Renamed", "Copy"}
+        # Neither copy uniquely identifies the original. With no other
+        # indexed episode available, the scan must preserve the old tree.
+        neighbor = self.root / "Neighbor"
+        hidden = self.root.parent / "hidden"
+        neighbor.rename(hidden)
+        with self.assertRaisesRegex(EmptyMediaScanHeld, "Check the media mount"):
+            self._scan(targets)
+        self.assertEqual(self._tree("Original"), old)
+        self.assertTrue(self._state(old[""][0])["favorite"])
+        self.assertFalse(self._tree("Copy"))
+        self.assertFalse(self._tree("Renamed"))
+
+        hidden.rename(neighbor)
+        self._scan(targets)
 
         first = self._tree("Renamed")[""][0]
         second = self._tree("Copy")[""][0]

@@ -29,6 +29,7 @@ from app.artwork_variants import stop_all as stop_artwork_variants
 from app.catalog_read_model import CatalogReadModel
 from app.client_auth import browser_origin_regex, browser_origins
 from app.config import Config, load_config
+from app.deployment_privacy import DeploymentFastAPI
 from app.discord_webhooks import run_dispatcher as run_discord_dispatcher
 from app.foreground import (
     active_auth_work,
@@ -215,7 +216,7 @@ async def lifespan(_app: FastAPI):
         await hub.shutdown()
 
 
-app = FastAPI(
+app = DeploymentFastAPI(
     title="ZenStream API",
     description=OPENAPI_DESCRIPTION,
     version=__version__,

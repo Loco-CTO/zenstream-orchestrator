@@ -242,6 +242,135 @@ class LibraryEmptyScanTest(unittest.TestCase):
             ]
         )
 
+    def test_partial_movie_mount_holds_scans_and_admission_until_remount(self):
+        self._movie("Alpha")
+        self._movie("Beta")
+        self._scan()
+        before = self._items()
+        movie = before["Beta"]
+        self.catalog.update_state(
+            self.user,
+            movie,
+            {"favorite": True, "positionSeconds": 17, "durationSeconds": 60},
+        )
+        self._save_startup()
+        original = self._restore_on_wrong_mount()
+        shutil.copytree(original / "Alpha", self.root / "Alpha")
+        self._movie("Unrelated")
+
+        # Watcher delivery may encounter the replacement before the full scan.
+        self._scan({"Unrelated"}, held=True)
+        self.assertEqual(self._items(), before)
+        self._scan(held=True)
+        self._run_startup()
+        self._scan({"Beta", "Unrelated"}, held=True)
+        self.assertEqual(self._items(), before)
+
+        shutil.rmtree(self.root)
+        original.rename(self.root)
+        self._scan()
+        self.assertEqual(self._items(), before)
+        state = self.catalog.items_by_ids(self.user, [movie], "en")[0]["userState"]
+        self.assertTrue(state["favorite"])
+        self.assertEqual(state["positionSeconds"], 17)
+
+    def test_unrelated_video_in_existing_movie_root_keeps_original_source(self):
+        self._movie("Alpha")
+        old_file = self._movie("Beta")
+        self._scan()
+        before = self._items()
+        source = self.db.execute(
+            "SELECT id,relative_path FROM media_files WHERE entity_id=? AND role='media'",
+            (before["Beta"],),
+        )
+        original = self._restore_on_wrong_mount()
+        shutil.copytree(original / "Alpha", self.root / "Alpha")
+        replacement = old_file.parent / "Unrelated.mkv"
+        replacement.parent.mkdir()
+        self._media(replacement, "color=c=red:s=64x64")
+
+        self._scan(held=True)
+        self._scan({"Beta"}, held=True)
+        self.assertEqual(self._items(), before)
+        self.assertEqual(
+            self.db.execute(
+                "SELECT id,relative_path FROM media_files WHERE entity_id=? AND role='media'",
+                (before["Beta"],),
+            ),
+            source,
+        )
+        shutil.rmtree(self.root)
+        original.rename(self.root)
+        self._scan()
+        self.assertEqual(self._items(), before)
+
+    def test_pending_music_repair_preserves_playlist_on_partial_mount(self):
+        self.db.execute("UPDATE libraries SET type='music' WHERE id=?", (self.lib,))
+        for artist, frequency in (("Healthy", 330), ("Missing", 440)):
+            album = self.root / artist / "Album"
+            album.mkdir(parents=True)
+            self._media(album / "Track.mp3", f"sine=frequency={frequency}")
+        self._scan()
+        before = self._items()
+        track = before["Missing/Album/Track.mp3"]
+        self.catalog.update_state(self.user, track, {"favorite": True})
+        PlaylistService(self.catalog).create_playlist(
+            self.user, "en", name="Saved", entity_id=track
+        )
+        entries = self.db.execute("SELECT * FROM user_playlist_items")
+        self._save_startup()
+        original = self._restore_on_wrong_mount()
+        shutil.copytree(original / "Healthy", self.root / "Healthy")
+        replacement = self.root / "Missing" / "Other"
+        replacement.mkdir(parents=True)
+        self._media(replacement / "Different.mp3", "sine=frequency=880")
+
+        self._scan(held=True)
+        scheduler = self._run_startup()
+        runtime = scheduler.library_runtime
+        repair = scheduler.store.by_key("music_catalog_repair")
+        [run] = scheduler.store.runs(repair["id"])
+        self.assertEqual(run["state"], "queued")
+        with (
+            patch.object(runtime, "start"),
+            patch.object(
+                runtime,
+                "wait_for_job",
+                side_effect=lambda job_id, **kwargs: self._execute_scan(
+                    runtime, job_id
+                ),
+            ),
+        ):
+            MusicCatalogRepairJob(scheduler.store, runtime).run(run["id"], repair)
+        self.assertEqual(scheduler.store.runs(repair["id"])[0]["state"], "failed")
+        self.assertEqual(self._items(), before)
+        self.assertEqual(self.db.execute("SELECT * FROM user_playlist_items"), entries)
+
+        shutil.rmtree(self.root)
+        original.rename(self.root)
+        self._scan()
+        self.assertEqual(self._items(), before)
+        self.assertEqual(self.db.execute("SELECT * FROM user_playlist_items"), entries)
+        self.assertTrue(
+            self.catalog.items_by_ids(self.user, [track], "en")[0]["userState"][
+                "favorite"
+            ]
+        )
+
+    def test_renaming_a_movie_source_in_place_can_match_its_fingerprint(self):
+        movie = self._movie("Original")
+        self._scan()
+        before = self._items()
+        renamed = movie.with_name("Renamed.mkv")
+        movie.rename(renamed)
+        self._scan()
+        self.assertEqual(self._items(), before)
+        [(path,)] = self.db.execute(
+            "SELECT relative_path FROM media_files WHERE entity_id=? AND role='media'",
+            (before["Original"],),
+        )
+        self.assertEqual(path, "Original/Renamed.mkv")
+
     def test_move_then_single_deletion(self):
         movie = self._movie("Alpha")
         self._scan()

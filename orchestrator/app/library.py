@@ -2107,12 +2107,14 @@ class LibraryScanner:
                 if library["type"] == "tv_series"
                 else {}
             )
-            self._reconcile_moved_entities(
+            moved_source_roots = self._reconcile_moved_entities(
                 library_id, root, targets=targets, should_stop=should_terminate
             )
             if series_move_snapshot:
                 self._reconcile_moved_series(series_move_snapshot)
-            self._protect_media_scan(library_id, root, targets, should_terminate)
+            self._protect_media_scan(
+                library_id, root, targets, should_terminate, moved_source_roots
+            )
             self._set_stage(job_id, "Pruning entities without playable media")
             concurrent_reconcile = targets is None and bool(
                 self.db.execute(
@@ -2396,35 +2398,38 @@ class LibraryScanner:
         root: Path,
         targets: set[str] | None,
         should_terminate: Callable[[], bool],
+        moved_source_roots: set[str],
     ) -> None:
-        # Moves restore the original ID to the seen set. New discoveries
-        # and shared containers (e.g. an artist) cannot establish continuity.
+        # Moves add the original ID back to the seen set. Provisional
+        # admissions and container rows are not evidence of continuity.
         created = set(self._scan_created_ids)
-        previous = {
-            entity_id
-            for (entity_id,) in self.db.execute(
-                "SELECT id FROM library_entities WHERE library_id=? "
-                "AND entity_type IN ('movie','episode','track')",
-                (library_id,),
-            )
-            if entity_id not in created
-        }
-        if not previous or any(
-            entity_id in self._scan_seen_ids
-            and (
-                entity_id not in self._scan_rejected_ids
-                or entity_id in self._scan_reconciled_ids
-            )
-            for entity_id in previous
+        previous = {}
+        admitted_new_media = False
+        seen = self._scan_seen_ids - (
+            self._scan_rejected_ids - self._scan_reconciled_ids
+        )
+        for entity_id, path in self.db.execute(
+            "SELECT id,relative_path FROM library_entities WHERE library_id=? "
+            "AND entity_type IN ('movie','episode','track')",
+            (library_id,),
         ):
+            if entity_id in created:
+                admitted_new_media |= entity_id in seen
+            else:
+                previous[entity_id] = _top_level_key(path or "")
+        if not previous:
             return
-        if targets is not None:
-            target_keys = {_top_level_key(target) for target in targets}
-            if not target_keys:
-                return
-            # A targeted traversal without matches is normal after removing one
-            # item. Require evidence of playable media outside its scope, not
-            # merely that the other catalog rows (or empty folders) still exist.
+
+        matching_ids = previous.keys() & seen
+        target_keys = (
+            None if targets is None else {_top_level_key(target) for target in targets}
+        )
+        if target_keys == set():
+            return
+        if target_keys is not None and (not matching_ids or admitted_new_media):
+            # A targeted admission must not make a missing root look healthy
+            # on the next full scan. Check previously indexed playable paths
+            # outside the targets before accepting provisional admissions.
             paths = self.db.execute(
                 "SELECT entity.id,file.relative_path FROM library_entities entity "
                 "JOIN media_files file ON file.entity_id=entity.id AND file.role='media' "
@@ -2435,14 +2440,27 @@ class LibraryScanner:
                 self._check_termination(should_terminate)
                 if (
                     entity_id in previous
+                    and entity_id not in matching_ids
                     and _top_level_key(path) not in target_keys
                     and (root / path).is_file()
                 ):
-                    return
-        raise EmptyMediaScanHeld(
-            "Scan stopped: no previously indexed media matched this scan. "
-            "The catalog and saved state were kept. Check the media mount and scan again."
-        )
+                    matching_ids.add(entity_id)
+
+        if not matching_ids:
+            raise EmptyMediaScanHeld(
+                "Scan stopped: no previously indexed media matched this scan. "
+                "The catalog and saved state were kept. Check the media mount and scan again."
+            )
+        if admitted_new_media:
+            matched_roots = moved_source_roots | {
+                previous[entity_id] for entity_id in matching_ids
+            }
+            if set(previous.values()) - matched_roots - {""}:
+                raise EmptyMediaScanHeld(
+                    "Scan stopped: a previously indexed media root no longer matches "
+                    "and unrelated media was discovered. The catalog and saved state "
+                    "were kept. Check the media mount and scan again."
+                )
 
     def _prune_missing_entities(
         self,
@@ -2945,10 +2963,10 @@ class LibraryScanner:
         root: Path,
         targets: set[str] | None = None,
         should_stop: Callable[[], bool] | None = None,
-    ) -> None:
-        """Match newly discovered leaf entities to vanished paths by unique hash."""
+    ) -> set[str]:
+        """Reconcile unique moves and return roots with matching source content."""
         if "quick_fingerprint" not in self._media_file_columns():
-            return
+            return set()
         leaf_types = {"movie", "episode", "track", "release"}
         new_ids = [
             entity_id
@@ -3007,6 +3025,14 @@ class LibraryScanner:
             if row and fingerprint:
                 new_by_key.setdefault((row[0][0], fingerprint), []).append(entity_id)
 
+        # Duplicate content can confirm a source root even when it cannot
+        # identify a unique move. The library-wide ID check still applies.
+        old_paths = {entity_id: path for entity_id, _, path in old_rows}
+        matching_roots = {
+            _top_level_key(old_paths[entity_id] or "")
+            for key in old_by_key.keys() & new_by_key.keys()
+            for entity_id in old_by_key[key]
+        }
         moves = [
             (match.old.entity_id, match.new.entity_id, match) for match in verified
         ]
@@ -3157,6 +3183,7 @@ class LibraryScanner:
                 self._scan_refresh_root_ids.add(old_id)
             self._scan_seen_ids.add(old_id)
             self._scan_reconciled_ids.add(old_id)
+            matching_roots.add(_top_level_key(old[0][0] or ""))
             if artwork_present:
                 try:
                     from app.metadata_services import reproject_entity_artwork
@@ -3180,6 +3207,7 @@ class LibraryScanner:
             if moved_episode_nfo is not None:
                 self._project_local_nfo(old_id, "episode", moved_episode_nfo)
                 self._mark_changed(old_id, metadata_changed=True)
+        return matching_roots
 
     def _series_move_episodes(self, series_id: str) -> list[tuple]:
         return self.db.execute(
@@ -6765,6 +6793,33 @@ class LibraryScanner:
                 result[matches[0]] = admitted[0]
         return result
 
+    @staticmethod
+    def _protect_movie_sources(
+        root: Path,
+        sources: dict[str, tuple[int, str | None]],
+        playable: list[tuple[Path, os.stat_result]],
+    ) -> None:
+        if not sources or any(
+            _path_key(relative(str(root), str(path))) in sources for path, _ in playable
+        ):
+            return
+        fingerprints = {(size, digest) for size, digest in sources.values() if digest}
+        for path, file_stat in playable:
+            size = file_stat.st_size
+            if not any(previous_size == size for previous_size, _ in fingerprints):
+                continue
+            try:
+                digest, _ = _quick_fingerprint(path, size)
+            except OSError:
+                continue
+            if (size, digest) in fingerprints:
+                return
+        raise EmptyMediaScanHeld(
+            "Scan stopped: all previously indexed sources in a movie folder were "
+            "replaced by unrelated media. The catalog and saved state were kept. "
+            "Check the media mount and scan again."
+        )
+
     def _scan_movies(
         self,
         library_id: str,
@@ -6805,6 +6860,24 @@ class LibraryScanner:
                 else []
             )
         flat_nfos = self._flat_movie_nfos(root_entries)
+        fingerprint = (
+            "file.quick_fingerprint"
+            if "quick_fingerprint" in self._media_file_columns()
+            else "NULL"
+        )
+        previous_sources = {}
+        for folder, path, size, digest in self.db.execute(
+            f"SELECT entity.relative_path,file.relative_path,file.size,{fingerprint} "
+            "FROM library_entities entity JOIN media_files file ON file.entity_id=entity.id "
+            "WHERE entity.library_id=? AND entity.entity_type='movie' AND file.role='media'",
+            (library_id,),
+        ):
+            previous_sources.setdefault(_path_key(folder or ""), {})[
+                _path_key(path)
+            ] = (
+                size,
+                digest,
+            )
         logger.info(
             "library scan root enumeration complete library_id=%s job_id=%s type=movies root=%s entries=%s duration_seconds=%.1f",
             library_id,
@@ -6842,9 +6915,12 @@ class LibraryScanner:
                     message=f"Deferred {entry.name}: media path inaccessible",
                 )
                 continue
-            if not any(
-                self._is_supported_video(path, file_stat) for path, file_stat in files
-            ):
+            playable = [
+                (path, file_stat)
+                for path, file_stat in files
+                if self._is_supported_video(path, file_stat)
+            ]
+            if not playable:
                 self._reject_existing_entity(library_id, "movie", relative_path)
                 self.store.update_job(
                     job_id,
@@ -6852,6 +6928,11 @@ class LibraryScanner:
                     message=f"Skipped {entry.name}: no playable video",
                 )
                 continue
+            # A movie folder name alone must not let a replacement rewrite
+            # an indexed movie's sources before the post-move guard can run.
+            self._protect_movie_sources(
+                root, previous_sources.get(_path_key(relative_path), {}), playable
+            )
             entity = self._entity(library_id, None, "movie", relative_path)
             discovered_ids = list(provider_ids(entry.name))
             for nfo in (

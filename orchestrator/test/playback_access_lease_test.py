@@ -28,7 +28,7 @@ class LeaseDatabase:
                 id TEXT PRIMARY KEY, token_hash TEXT UNIQUE, user_id TEXT,
                 auth_session_id TEXT, entity_id TEXT, source_id TEXT,
                 playback_session_id TEXT, created_at TEXT, expires_at TEXT,
-                revoked_at TEXT
+                revoked_at TEXT, viewer_session_id TEXT
             );
             INSERT INTO users VALUES ('user-1','alice','hash','argon2id',0);
             INSERT INTO user_sessions VALUES ('auth-1','user-1','2999-01-01T00:00:00+00:00',NULL);
@@ -71,7 +71,7 @@ class PlaybackAccessLeaseTest(unittest.TestCase):
         self.account_patch.stop()
         self.db.connection.close()
 
-    def create_lease(self, playback_session_id=None):
+    def create_lease(self, playback_session_id=None, *, viewer_id=None):
         token = self.store.new_token()
         self.store.create(
             token,
@@ -80,8 +80,24 @@ class PlaybackAccessLeaseTest(unittest.TestCase):
             "entity-1",
             "source-1",
             playback_session_id,
+            viewer_id=viewer_id,
         )
         return token
+
+    def test_shared_worker_leases_identify_only_their_own_viewer(self):
+        first = self.create_lease("worker-1", viewer_id="viewer-1")
+        second = self.create_lease("worker-1", viewer_id="viewer-2")
+        options = {"playback_session_id": "worker-1", "include_viewer": True}
+        self.assertEqual(
+            self.store.validate(first, **options)["playbackViewerId"], "viewer-1"
+        )
+        self.assertEqual(
+            self.store.validate(second, **options)["playbackViewerId"], "viewer-2"
+        )
+        self.assertNotIn(
+            "playbackViewerId",
+            self.store.validate(first, playback_session_id="worker-1"),
+        )
 
     def test_lease_is_hash_only_and_renewal_extends_the_same_token(self):
         token = self.create_lease()

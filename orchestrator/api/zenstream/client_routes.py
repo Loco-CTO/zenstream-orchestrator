@@ -8,9 +8,11 @@ import subprocess
 import time
 import uuid
 from collections import defaultdict, deque
+from contextlib import suppress
 from pathlib import Path
 from typing import Annotated
 
+from app import deezer_artwork, licensed_artwork, utaite_artwork
 from app.artwork_variants import (
     ArtworkVariantSource,
     cache_for,
@@ -45,9 +47,16 @@ from app.client_auth import (
     session_cookie_name,
     session_id_for_token,
     websocket_account,
+    websocket_identity,
 )
 from app.discord_webhooks import publish as publish_discord
-from app.foreground import run_auth, run_control, run_foreground
+from app.foreground import (
+    WorkerLaneOverloaded,
+    run_auth,
+    run_control,
+    run_foreground,
+    run_hls_wait,
+)
 from app.images import LocalArtworkCache
 from app.intro_outro import IntroOutroStore
 from app.language_registry import language_options
@@ -78,6 +87,7 @@ from fastapi import (
     WebSocketDisconnect,
 )
 from fastapi.responses import FileResponse, JSONResponse, Response, StreamingResponse
+from starlette.background import BackgroundTask
 
 from api.zenstream.library_routes import authenticate_admin_request
 
@@ -89,6 +99,8 @@ trickplay = TrickplayExtractor()
 intro_outro = IntroOutroStore()
 logger = get_logger("playback_routes")
 AUTH_BODY_LIMIT_BYTES = 16 * 1024
+VIEWER_SOCKET_KEEPALIVE_SECONDS = 15
+_viewer_control_connections: dict[str, asyncio.Event] = {}
 RESOURCE_TICKET_TTL_SECONDS = 15 * 60
 CATALOG_SCAN_EVENT_INTERVAL_SECONDS = 5.0
 _RATE_LIMIT_EVENTS: dict[tuple[str, str], deque[float]] = defaultdict(deque)
@@ -317,10 +329,17 @@ def _heartbeat_playback_viewer(
     auth_session_id: str,
     viewer_id: str,
     payload: dict,
-    ip_address: str | None,
+    ip_address: str | None = None,
+    *,
+    socket_control: bool = False,
 ):
     return PlaybackViewerStore().heartbeat(
-        user_id, auth_session_id, viewer_id, payload, ip_address
+        user_id,
+        auth_session_id,
+        viewer_id,
+        payload,
+        ip_address,
+        socket_control=socket_control,
     )
 
 
@@ -1247,11 +1266,10 @@ async def home(
         return _catalog_response(
             {
                 "latestItems": await run_foreground(
-                    catalog.home_featured, account["id"], preferred
+                    catalog.home_featured, account["id"], preferred, limit=limit
                 )
             },
             view,
-            limit,
         )
     if section == "continueWatching":
         return _catalog_response(
@@ -1749,6 +1767,12 @@ async def item_image(
     requested_version = request.query_params.get("v")
     requested_width = _requested_variant_width(request)
     account = await _require_image_access(request)
+    provider_version = (
+        requested_version
+        if requested_version
+        and licensed_artwork.VERSION_PATTERN.fullmatch(requested_version)
+        else None
+    )
 
     def resolve_cached_image() -> ArtworkVariantSource | None:
         row = catalog.require_entity(account["id"], entity_id)
@@ -1786,15 +1810,21 @@ async def item_image(
             )
             if projected:
                 selected_path, selected_version = projected[0]
-                if requested_version and requested_version != selected_version:
-                    # Versioned URLs are immutable.  Never substitute a
-                    # different fallback file under a stale client URL.
+                path = Path(selected_path) if selected_path else None
+                if (
+                    requested_version
+                    and requested_version != selected_version
+                    and (
+                        provider_version is None
+                        or (path is not None and path.is_file())
+                    )
+                ):
+                    # Never serve different bytes on a stale client URL.
                     raise HTTPException(404, "Image version is no longer available.")
-                if selected_path and Path(selected_path).is_file():
-                    path = Path(selected_path)
+                if path is not None and path.is_file():
                     version = source_version(path, selected_version)
                     return ArtworkVariantSource(path, version)
-                if requested_version:
+                if requested_version and provider_version is None:
                     raise HTTPException(404, "Image version is no longer available.")
                 return None
         # Legacy/cache-only fallback is used only when no canonical selection
@@ -1819,7 +1849,7 @@ async def item_image(
                     raise HTTPException(404, "Image version is no longer available.")
                 path = Path(rows[0][0])
                 return ArtworkVariantSource(path, source_version(path))
-        if requested_version:
+        if requested_version and provider_version is None:
             raise HTTPException(404, "Image version is no longer available.")
         return None
 
@@ -1828,6 +1858,36 @@ async def item_image(
         return await _artwork_file_response(
             cached_image, requested_width, requested_version
         )
+    if image_type == "Primary" and (requested_version is None or provider_version):
+        references = await run_control(
+            catalog.artist_artwork_references, account["id"], entity_id
+        )
+        providers = {
+            utaite_artwork.NAME: utaite_artwork.lookup,
+            deezer_artwork.NAME: deezer_artwork.lookup,
+        }
+        for provider, remote_id in references:
+            result = await asyncio.to_thread(
+                providers[provider].get, remote_id, catalog.db, version=provider_version
+            )
+            if result is None:
+                continue
+            data, media_type, version = result
+            return Response(
+                data,
+                media_type=media_type,
+                headers={
+                    "Cache-Control": (
+                        "private, max-age=31536000, immutable"
+                        if provider_version
+                        else "private, max-age=300"
+                    ),
+                    "ETag": f'"{version}"',
+                    "X-Content-Type-Options": "nosniff",
+                },
+            )
+    if requested_version is not None:
+        raise HTTPException(404, "Image version is no longer available.")
     return Response(
         status_code=202,
         headers={"Retry-After": "2", "X-ZenStream-Image-State": "pending"},
@@ -1942,6 +2002,127 @@ async def refresh_playback_access(entity_id: str, request: Request):
         data.get("playbackAccessMode"),
         data.get("playbackLeaseToken"),
     )
+
+
+def notify_playback_viewer_command(viewer_id: str) -> None:
+    """Wake a connected viewer to check for a queued admin command."""
+    if signal := _viewer_control_connections.get(viewer_id):
+        signal.set()
+
+
+def _keep_viewer_control_open(
+    user_id: str, auth_session_id: str, viewer_id: str
+) -> None:
+    """Check the authenticated session and viewer before sending controls."""
+    if not Account().session_is_valid(auth_session_id, user_id):
+        raise LookupError("Playback viewer credentials are no longer valid.")
+    PlaybackViewerStore().keep_viewer_control_open(user_id, auth_session_id, viewer_id)
+
+
+def _record_hls_segment(user_id: str, viewer_id: str, worker_id: str) -> None:
+    try:
+        PlaybackViewerStore().touch_stream(user_id, viewer_id, worker_id)
+    except Exception:
+        logger.exception("Unable to record HLS viewer activity")
+
+
+@router.websocket("/api/ws/playback/viewers/{viewer_id}")
+async def playback_viewer_socket(websocket: WebSocket, viewer_id: str):
+    """Exchange player state, keepalives, and commands with a video viewer."""
+    try:
+        identity = await run_auth(websocket_identity, websocket)
+    except WorkerLaneOverloaded:
+        await websocket.accept()
+        await websocket.close(code=1013)
+        return
+    if not identity:
+        await websocket.close(code=1008)
+        return
+    account, auth_session_id = identity
+    ids = (account["id"], auth_session_id, viewer_id)
+    signal = asyncio.Event()
+    receive = None
+    wake = None
+    await websocket.accept()
+    try:
+        await run_control(_keep_viewer_control_open, *ids)
+        existing = _viewer_control_connections.get(viewer_id)
+        _viewer_control_connections[viewer_id] = signal
+        if existing is not None:
+            existing.set()
+        await websocket.send_json(
+            {
+                "type": "ready",
+                "keepaliveIntervalMs": VIEWER_SOCKET_KEEPALIVE_SECONDS * 1_000,
+            }
+        )
+        sent_commands: set[str] = set()
+        receive = asyncio.create_task(websocket.receive())
+        wake = asyncio.create_task(signal.wait())
+        signal.set()
+        next_check = time.monotonic() + VIEWER_SOCKET_KEEPALIVE_SECONDS
+        while _viewer_control_connections.get(viewer_id) is signal:
+            done, _ = await asyncio.wait(
+                (receive, wake),
+                timeout=max(0, next_check - time.monotonic()),
+                return_when=asyncio.FIRST_COMPLETED,
+            )
+            if _viewer_control_connections.get(viewer_id) is not signal:
+                await websocket.close(code=1000, reason="Replaced")
+                return
+            if time.monotonic() >= next_check:
+                await run_control(_keep_viewer_control_open, *ids)
+                await websocket.send_json({"type": "ping"})
+                next_check = time.monotonic() + VIEWER_SOCKET_KEEPALIVE_SECONDS
+            payload = {}
+            if receive in done:
+                frame = receive.result()
+                if frame["type"] == "websocket.disconnect":
+                    return
+                raw = frame.get("text")
+                if raw is None:
+                    await websocket.close(code=1003)
+                    return
+                if len(raw) > AUTH_BODY_LIMIT_BYTES:
+                    await websocket.close(code=1009)
+                    return
+                payload = json.loads(raw)
+                if not isinstance(payload, dict):
+                    await websocket.close(code=1008)
+                    return
+                receive = asyncio.create_task(websocket.receive())
+            if wake in done:
+                signal.clear()
+                wake = asyncio.create_task(signal.wait())
+            if done:
+                result = await run_foreground(
+                    _heartbeat_playback_viewer, *ids, payload, socket_control=True
+                )
+                pending = result["commands"]
+                new_commands = [
+                    command for command in pending if command["id"] not in sent_commands
+                ]
+                sent_commands = {command["id"] for command in pending}
+                if new_commands:
+                    await websocket.send_json(
+                        {"type": "commands", "commands": new_commands}
+                    )
+    except WebSocketDisconnect:
+        pass
+    except LookupError:
+        await websocket.close(code=1008)
+    except (ValueError, TypeError):
+        await websocket.close(code=1007)
+    except HTTPException:
+        await websocket.close(code=1013)
+    finally:
+        if _viewer_control_connections.get(viewer_id) is signal:
+            del _viewer_control_connections[viewer_id]
+        for task in (receive, wake):
+            if task is not None:
+                task.cancel()
+                with suppress(asyncio.CancelledError, WebSocketDisconnect):
+                    await task
 
 
 @router.post("/api/playback/viewers/{viewer_id}/heartbeat")
@@ -2100,7 +2281,14 @@ async def playback_output(session_id: str, filename: str, request: Request):
         filename,
         account["id"],
     )
-    path = await run_control(media.session_file, account["id"], session_id, filename)
+    path = await run_control(
+        media.session_file, account["id"], session_id, filename, wait_for_segment=False
+    )
+    if path is None:
+        # A queued request must check session validity again before it waits.
+        path = await run_hls_wait(
+            media.session_file, account["id"], session_id, filename
+        )
     if path.suffix.lower() == ".m3u8":
         access = request.query_params.get("access") or ""
         playlist = await run_control(_read_playlist, path, access)
@@ -2111,10 +2299,13 @@ async def playback_output(session_id: str, filename: str, request: Request):
         filename,
         account["id"],
     )
-    return FileResponse(
-        path,
-        media_type="video/mp2t",
-    )
+    viewer_id = getattr(request.state, "playback_viewer_id", None)
+    background = None
+    if viewer_id and PlaybackViewerStore.should_touch_stream(viewer_id):
+        background = BackgroundTask(
+            _record_hls_segment, account["id"], viewer_id, session_id
+        )
+    return FileResponse(path, media_type="video/mp2t", background=background)
 
 
 @router.get("/api/playback/sessions/{session_id}")

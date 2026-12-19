@@ -26,11 +26,15 @@ def _worker_count(name: str, default: int, minimum: int = 1, maximum: int = 64) 
 _workers = _worker_count("FOREGROUND_WORKERS", 16, minimum=1, maximum=128)
 _control_workers = _worker_count("CONTROL_WORKERS", 8, minimum=1, maximum=64)
 _auth_workers = _worker_count("AUTH_WORKERS", 4, minimum=1, maximum=16)
+_hls_wait_workers = _worker_count("HLS_WAIT_WORKERS", _control_workers)
 _foreground_queue = min(512, _workers * 4)
 _control_queue = _worker_count(
     "CONTROL_QUEUE", _control_workers * 4, minimum=0, maximum=256
 )
 _auth_queue = _worker_count("AUTH_QUEUE", _auth_workers * 4, minimum=0, maximum=128)
+_hls_wait_queue = _worker_count(
+    "HLS_WAIT_QUEUE", _control_queue, minimum=0, maximum=256
+)
 _executor = ThreadPoolExecutor(max_workers=_workers, thread_name_prefix="foreground")
 _control_executor = ThreadPoolExecutor(
     max_workers=_control_workers, thread_name_prefix="control"
@@ -38,16 +42,20 @@ _control_executor = ThreadPoolExecutor(
 _auth_executor = ThreadPoolExecutor(
     max_workers=_auth_workers, thread_name_prefix="auth"
 )
+_hls_wait_executor = ThreadPoolExecutor(
+    max_workers=_hls_wait_workers, thread_name_prefix="hls-wait"
+)
 _lane_slots = {
     "foreground": threading.BoundedSemaphore(_workers + _foreground_queue),
     "control": threading.BoundedSemaphore(_control_workers + _control_queue),
     "auth": threading.BoundedSemaphore(_auth_workers + _auth_queue),
+    "hls-wait": threading.BoundedSemaphore(_hls_wait_workers + _hls_wait_queue),
 }
-_active = {"foreground": 0, "control": 0, "auth": 0}
-_completed = {"foreground": 0, "control": 0, "auth": 0}
-_queued_seconds = {"foreground": 0.0, "control": 0.0, "auth": 0.0}
-_execution_seconds = {"foreground": 0.0, "control": 0.0, "auth": 0.0}
-_queue_depth = {"foreground": 0, "control": 0, "auth": 0}
+_active = dict.fromkeys(_lane_slots, 0)
+_completed = dict.fromkeys(_lane_slots, 0)
+_queued_seconds = dict.fromkeys(_lane_slots, 0.0)
+_execution_seconds = dict.fromkeys(_lane_slots, 0.0)
+_queue_depth = dict.fromkeys(_lane_slots, 0)
 _lock = threading.Lock()
 _pending_futures: set[ConcurrentFuture] = set()
 _settlement_tasks: set[asyncio.Task] = set()
@@ -251,6 +259,11 @@ async def run_auth(function: Callable[..., T], /, *args, **kwargs) -> T:
     return await _run("auth", _auth_executor, function, *args, **kwargs)
 
 
+async def run_hls_wait(function: Callable[..., T], /, *args, **kwargs) -> T:
+    """Run missing HLS segment waits without occupying control workers."""
+    return await _run("hls-wait", _hls_wait_executor, function, *args, **kwargs)
+
+
 async def wait_for_shutdown(timeout: float = 5.0) -> None:
     """Give cancelled bridge calls a bounded chance to settle."""
     deadline = time.monotonic() + max(0.0, timeout)
@@ -277,3 +290,4 @@ def shutdown() -> None:
     _executor.shutdown(wait=False, cancel_futures=True)
     _control_executor.shutdown(wait=False, cancel_futures=True)
     _auth_executor.shutdown(wait=False, cancel_futures=True)
+    _hls_wait_executor.shutdown(wait=False, cancel_futures=True)

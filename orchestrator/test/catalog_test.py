@@ -15,6 +15,7 @@ from app.catalog import (
 from app.database import DatabaseHandler
 from app.models.account import Account
 from app.models.metadata import IMAGE_LANGUAGE_SCHEMA
+from app.passwords import password_hasher
 from fastapi import HTTPException
 
 
@@ -1524,6 +1525,10 @@ class CatalogTest(unittest.TestCase):
 
     @patch("app.catalog.MetadataLanguageSettings.get", return_value=["en"])
     def test_home_featured_uses_series_added_date(self, _languages):
+        from api.zenstream import client_routes
+        from fastapi import FastAPI
+        from fastapi.testclient import TestClient
+
         user_id = self.account().create("featured-order", "password-123")["id"]
         self.db.execute(
             "INSERT INTO user_library_access VALUES(?,?,?)",
@@ -1648,9 +1653,18 @@ class CatalogTest(unittest.TestCase):
                 "INSERT INTO catalog_item_projection VALUES(?,?,?)",
                 (entity_id, "en", json.dumps({"title": entity_id})),
             )
+        self.db.execute(
+            "INSERT INTO library_entities VALUES('hidden-newest','hidden',NULL,'movie','Hidden',NULL,NULL,NULL,NULL,'9999','9999')"
+        )
+        self.db.execute(
+            "INSERT INTO catalog_entity_summary VALUES('hidden-newest','hidden',NULL,'movie',1,1,400,400,400,400,1,'2026')"
+        )
         catalog = self.catalog()
         catalog.metadata = lambda _user_id, entity_id, _language: {
-            "metadata": {"title": entity_id}
+            "metadata": {
+                "title": "Straße 音楽" if entity_id == "movie" else entity_id,
+                "overview": "Long synopsis",
+            }
         }
 
         featured = catalog.home_featured(user_id, "en")
@@ -1661,6 +1675,45 @@ class CatalogTest(unittest.TestCase):
             [item["id"] for item in aggregate["latestItems"][:2]],
             ["movie", "series"],
         )
+
+        app = FastAPI()
+        app.include_router(client_routes.router)
+        with (
+            patch.object(client_routes, "catalog", catalog),
+            patch.object(
+                client_routes, "_require_account", return_value=({"id": user_id}, "")
+            ),
+            TestClient(app) as client,
+        ):
+            path = "/api/catalog/home?section=featured&language=en"
+            for state in ("ready", "building"):
+                with self.subTest(state=state):
+                    self.db.execute(
+                        "UPDATE catalog_read_model_status SET state=? WHERE id=1",
+                        (state,),
+                    )
+                    with patch.object(
+                        catalog, "_hydrate_rows", wraps=catalog._hydrate_rows
+                    ) as hydrate:
+                        response = client.get(path + "&view=card&limit=1")
+                    self.assertEqual(response.status_code, 200)
+                    result = response.json()
+                    self.assertEqual(
+                        [item["id"] for item in result["latestItems"]], ["movie"]
+                    )
+                    self.assertEqual(
+                        result["latestItems"][0]["metadata"], {"title": "Straße 音楽"}
+                    )
+                    self.assertEqual(
+                        [row[0] for row in hydrate.call_args.args[1]], ["movie"]
+                    )
+                    complete = client.get(path + "&view=full").json()["latestItems"]
+                    self.assertEqual(
+                        [item["id"] for item in complete], ["movie", "series"]
+                    )
+                    self.assertEqual(
+                        complete[0]["metadata"]["overview"], "Long synopsis"
+                    )
 
     @patch("app.catalog.MetadataLanguageSettings.get", return_value=["en"])
     def test_home_recommendations_use_recent_local_genres_and_library_grants(
@@ -2087,7 +2140,12 @@ class CatalogTest(unittest.TestCase):
         legacy_id = "legacy-id"
         self.db.execute(
             "INSERT INTO users VALUES(?,?,?,?,0)",
-            (legacy_id, "legacy", hashlib.sha256(b"legacy-pass").hexdigest(), "sha256"),
+            (
+                legacy_id,
+                "legacy",
+                password_hasher.hash(hashlib.sha256(b"legacy-pass").hexdigest()),
+                "argon2id-sha256",
+            ),
         )
         self.assertEqual(
             account.authenticate_password("legacy", "legacy-pass")["id"], legacy_id
@@ -2145,7 +2203,7 @@ class CatalogTest(unittest.TestCase):
             "argon2id",
         )
 
-    def test_change_password_accepts_legacy_sha256_current_password(self):
+    def test_change_password_accepts_wrapped_legacy_current_password(self):
         account = self.account()
         legacy_id = "legacy-change-password"
         self.db.execute(
@@ -2153,8 +2211,8 @@ class CatalogTest(unittest.TestCase):
             (
                 legacy_id,
                 "legacy-change-password",
-                hashlib.sha256(b"legacy-pass").hexdigest(),
-                "sha256",
+                password_hasher.hash(hashlib.sha256(b"legacy-pass").hexdigest()),
+                "argon2id-sha256",
             ),
         )
 

@@ -3,6 +3,7 @@ import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { app, safeStorage } from "electron";
 import type {
+  BootstrapCredentials,
   EditableConfig,
   EnvironmentConfig,
   SaveConfigRequest,
@@ -19,10 +20,13 @@ interface StoredConfig {
   environment: EnvironmentConfig;
   encryptedSecret: string;
   startWithWindows: boolean;
+  firstRunPending: boolean;
+  encryptedBootstrap?: string;
 }
 
 export class ConfigStore {
   private stored: StoredConfig | null = null;
+  private writes = Promise.resolve();
 
   private get localAppData(): string {
     return process.env.LOCALAPPDATA || path.dirname(app.getPath("userData"));
@@ -64,6 +68,10 @@ export class ConfigStore {
         environment: normalizeEnvironment(raw.environment ?? {}, defaults),
         encryptedSecret: raw.encryptedSecret,
         startWithWindows: Boolean(raw.startWithWindows),
+        firstRunPending: raw.firstRunPending === true,
+        encryptedBootstrap: raw.firstRunPending
+          ? raw.encryptedBootstrap
+          : undefined,
       };
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
@@ -72,8 +80,9 @@ export class ConfigStore {
         environment: defaults,
         encryptedSecret: this.encryptSecret(randomBytes(32).toString("hex")),
         startWithWindows: false,
+        firstRunPending: true,
       };
-      await this.persist();
+      await this.persist(this.stored);
     }
     return this.view();
   }
@@ -85,6 +94,53 @@ export class ConfigStore {
       secretConfigured: true,
       startWithWindows: this.stored.startWithWindows,
     };
+  }
+
+  /** Keep the guide active until the new profile completes setup. */
+  firstRunPending(): boolean {
+    return this.loaded().firstRunPending;
+  }
+
+  /** Recover the administrator credentials after an interrupted first run. */
+  bootstrapCredentials(): BootstrapCredentials | null {
+    const { encryptedBootstrap } = this.loaded();
+    return encryptedBootstrap
+      ? (JSON.parse(
+          this.decryptSecret(encryptedBootstrap),
+        ) as BootstrapCredentials)
+      : null;
+  }
+
+  /** Protect generated credentials with Windows secure storage until copied. */
+  rememberBootstrapCredentials(
+    credentials: BootstrapCredentials,
+  ): Promise<void> {
+    const encryptedBootstrap = this.encryptSecret(JSON.stringify(credentials));
+    return this.update((current) =>
+      current.firstRunPending ? { ...current, encryptedBootstrap } : current,
+    );
+  }
+
+  /** Discard the saved copy after the user copies the administrator sign-in. */
+  acknowledgeBootstrapCredentials(): Promise<void> {
+    return this.update((current) => ({
+      ...current,
+      encryptedBootstrap: undefined,
+    }));
+  }
+
+  /** Persist setup completion and clear any remaining bootstrap credentials. */
+  completeFirstRun(): Promise<void> {
+    return this.update((current) => ({
+      ...current,
+      firstRunPending: false,
+      encryptedBootstrap: undefined,
+    }));
+  }
+
+  /** Wait for queued configuration writes before closing the launcher. */
+  flush(): Promise<void> {
+    return this.writes;
   }
 
   defaults(): EditableConfig {
@@ -110,7 +166,7 @@ export class ConfigStore {
     const errors = validateEnvironment(environment);
     if (errors.length) throw new Error(errors.join("\n"));
 
-    let encryptedSecret = this.stored.encryptedSecret;
+    let encryptedSecret: string | undefined;
     if (request.secret.mode === "generate") {
       encryptedSecret = this.encryptSecret(randomBytes(32).toString("hex"));
     } else if (request.secret.mode === "replace") {
@@ -119,22 +175,46 @@ export class ConfigStore {
       }
       encryptedSecret = this.encryptSecret(request.secret.value);
     }
-    this.stored = {
-      schemaVersion: 1,
+    await this.update((current) => ({
+      ...current,
       environment,
-      encryptedSecret,
+      encryptedSecret: encryptedSecret ?? current.encryptedSecret,
       startWithWindows: request.startWithWindows,
-    };
-    await this.persist();
+      encryptedBootstrap:
+        environment.METADATA_PATH === current.environment.METADATA_PATH
+          ? current.encryptedBootstrap
+          : undefined,
+    }));
     return this.view();
   }
 
-  private async persist(): Promise<void> {
-    if (!this.stored) return;
+  /** Require a loaded profile before reading or updating its state. */
+  private loaded(): StoredConfig {
+    if (!this.stored) throw new Error("Launcher configuration has not loaded.");
+    return this.stored;
+  }
+
+  /** Serialize writes and publish each state only after it is saved. */
+  private update(
+    change: (current: StoredConfig) => StoredConfig,
+  ): Promise<void> {
+    const write = this.writes.then(async () => {
+      const current = this.loaded();
+      const changed = change(current);
+      if (changed === current) return;
+      await this.persist(changed);
+      this.stored = changed;
+    });
+    this.writes = write.catch(() => undefined);
+    return write;
+  }
+
+  /** Write a complete profile atomically so an interruption leaves readable data. */
+  private async persist(config: StoredConfig): Promise<void> {
     const directory = path.dirname(this.configPath);
     const temporary = `${this.configPath}.${process.pid}.tmp`;
     await mkdir(directory, { recursive: true });
-    await writeFile(temporary, `${JSON.stringify(this.stored, null, 2)}\n`, {
+    await writeFile(temporary, `${JSON.stringify(config, null, 2)}\n`, {
       encoding: "utf8",
       mode: 0o600,
     });

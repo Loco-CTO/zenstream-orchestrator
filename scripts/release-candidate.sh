@@ -178,3 +178,58 @@ delete_candidate_ref() {
 	fi
 	git push --force-with-lease="$ref:$candidate_sha" origin ":$ref"
 }
+
+sync_preview_branch() {
+	local stable_ref=refs/heads/stable preview_ref=refs/heads/preview
+	local stable_sha previous_sha stable_tag published_tags tag version candidate_sha target_sha target_tag status
+
+	stable_sha="$(remote_ref_sha "$stable_ref")" || return
+	previous_sha="$(remote_ref_sha "$preview_ref")" || return
+	if [[ -z "$stable_sha" ]]; then
+		echo "The stable branch must exist before updating preview." >&2
+		return 1
+	fi
+	git fetch --tags origin "$stable_ref" || return
+	stable_tag="$(git tag --points-at "$stable_sha" --sort=-version:refname |
+		awk '/^v[0-9]+\.[0-9]+\.[0-9]+$/ && !printed { print; printed=1 }')" || return
+	if [[ -z "$stable_tag" ]]; then
+		echo "Stable commit $stable_sha has no stable version tag." >&2
+		return 1
+	fi
+
+	published_tags="$(gh api --paginate "repos/$GITHUB_REPOSITORY/releases?per_page=100" \
+		--jq '.[] | select(.draft == false and .prerelease == true) | .tag_name' |
+		LC_ALL=C sort -Vr)" || return
+	target_sha="$stable_sha"
+	target_tag="$stable_tag"
+	while IFS= read -r tag; do
+		[[ "$tag" =~ ^(v[0-9]+\.[0-9]+\.[0-9]+)-rc\.[1-9][0-9]*$ ]] || continue
+		version="${BASH_REMATCH[1]}"
+		if [[ "$version" == "$stable_tag" || "$(printf '%s\n' "$version" "$stable_tag" | LC_ALL=C sort -V | tail -n 1)" != "$version" ]]; then
+			continue
+		fi
+		candidate_sha="$(git rev-parse --verify "refs/tags/$tag^{commit}")" || return
+		if git merge-base --is-ancestor "$stable_sha" "$candidate_sha"; then
+			target_sha="$candidate_sha"
+			target_tag="$tag"
+			break
+		else
+			status=$?
+			(( status == 1 )) || return "$status"
+		fi
+	done <<<"$published_tags"
+
+	if [[ "$(remote_ref_sha "$stable_ref")" != "$stable_sha" ]]; then
+		echo "Stable moved while selecting the preview commit. Retry publication." >&2
+		return 1
+	fi
+	# Each verified release has its own version commit, so successive RCs can diverge.
+	if [[ "$previous_sha" != "$target_sha" ]]; then
+		git push --force-with-lease="$preview_ref:$previous_sha" origin "$target_sha:$preview_ref" || return
+	fi
+	if [[ "$(remote_ref_sha "$stable_ref")" != "$stable_sha" || "$(remote_ref_sha "$preview_ref")" != "$target_sha" ]]; then
+		echo "The release branches changed during the preview update. Retry publication." >&2
+		return 1
+	fi
+	printf 'preview points to %s (%s).\n' "$target_tag" "$target_sha"
+}

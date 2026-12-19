@@ -9,7 +9,10 @@ import time
 from datetime import datetime, timezone
 from functools import wraps
 from pathlib import Path
+from urllib.parse import quote, urlencode
+from uuid import UUID
 
+from app import deezer_artwork, utaite_artwork
 from app.config import Config
 from app.images import LocalArtworkCache
 from app.local_metadata import LOCAL_ARTWORK_NAMES, local_artwork_type
@@ -28,9 +31,21 @@ from app.metadata_services import (
     _sanitize_lastfm_payload,
     merge_music_projection_fallback,
 )
-from app.models.metadata import MetadataLanguageSettings, normalize_metadata_locale
+from app.models.artist_artwork import ArtistArtworkSettings
+from app.models.metadata import (
+    MetadataLanguageSettings,
+    iso_now,
+    normalize_metadata_locale,
+)
 from app.providers import IMAGE_TYPES, PRIMARY_PROVIDER_BY_ENTITY
-from app.search_scoring import match_score, normalize_search_text, trigram_set
+from app.search_scoring import (
+    CATALOG_FILTER_YEAR_FIELDS,
+    catalog_filter_year,
+    catalog_label_key,
+    match_score,
+    normalize_search_text,
+    trigram_set,
+)
 from fastapi import HTTPException
 
 logger = get_logger("catalog")
@@ -87,7 +102,7 @@ def _catalog_filter_keys(
     )
     rating_keys = sorted(
         {
-            value.strip().casefold()
+            catalog_label_key(value)
             for value in (official_ratings or [])
             if isinstance(value, str) and value.strip()
         }
@@ -100,7 +115,7 @@ def _catalog_filter_keys(
 def _catalog_named_filter_keys(values: list[str] | None) -> list[str]:
     keys = sorted(
         {
-            value.strip().casefold()
+            catalog_label_key(value)
             for value in (values or [])
             if isinstance(value, str) and value.strip()
         }
@@ -152,20 +167,14 @@ def _catalog_metadata_matches(
         if not item_genres.intersection(genre_keys):
             return False
     if rating_keys:
-        rating = str(metadata.get("officialRating") or "").strip().casefold()
+        rating = catalog_label_key(metadata.get("officialRating"))
         if rating not in rating_keys:
             return False
     if year_from is not None or year_to is not None:
-        raw_year = metadata.get("year") or metadata.get("productionYear")
-        if not raw_year:
-            raw_year = (
-                metadata.get("releaseDate")
-                or metadata.get("premiereDate")
-                or metadata.get("date")
-            )
-        try:
-            item_year = int(str(raw_year)[:4])
-        except (TypeError, ValueError):
+        item_year = catalog_filter_year(
+            *(metadata.get(field) for field in CATALOG_FILTER_YEAR_FIELDS)
+        )
+        if item_year is None:
             return False
         if year_from is not None and item_year < year_from:
             return False
@@ -187,14 +196,14 @@ def _catalog_metadata_matches(
             for value in values:
                 name = value.get("name") if isinstance(value, dict) else value
                 if isinstance(name, str) and name.strip():
-                    artist_names.add(name.strip().casefold())
+                    artist_names.add(catalog_label_key(name))
         album_artist = metadata.get("albumArtist")
         if isinstance(album_artist, str) and album_artist.strip():
-            artist_names.add(album_artist.strip().casefold())
+            artist_names.add(catalog_label_key(album_artist))
         if not artist_names.intersection(artist_keys):
             return False
     if album_artist_keys:
-        album_artist = str(metadata.get("albumArtist") or "").strip().casefold()
+        album_artist = catalog_label_key(metadata.get("albumArtist"))
         if album_artist not in album_artist_keys:
             return False
     if album_type_keys:
@@ -205,7 +214,7 @@ def _catalog_metadata_matches(
                 values = [values]
             if isinstance(values, list):
                 album_types.update(
-                    value.strip().casefold()
+                    catalog_label_key(value)
                     for value in values
                     if isinstance(value, str) and value.strip()
                 )
@@ -273,6 +282,7 @@ class _CatalogReadContext:
         self.user_id = user_id
         self.entity_rows: dict[str, tuple | None] = {}
         self.provider_ids: dict[str, list[dict]] = {}
+        self.artist_follow_identities: dict[str, dict | None] = {}
         self.graph: tuple[dict, dict, dict] | None = None
         self.relationship_roots: set[str] = set()
         self.relationship_entities: dict[str, tuple[str | None, str]] = {}
@@ -811,6 +821,73 @@ class Catalog:
             context.provider_ids[entity_id] = values
         return values
 
+    def _artist_follow_identity_batch(
+        self, user_id: str, entity_ids: list[str]
+    ) -> dict[str, dict | None]:
+        observations: dict[str, dict | None] = dict.fromkeys(entity_ids)
+        if (
+            not entity_ids
+            or not self._has_table("entity_provider_ids")
+            or not self._has_table("account_sync_fields")
+        ):
+            return observations
+        for offset in range(0, len(entity_ids), 400):
+            ids = entity_ids[offset : offset + 400]
+            params = ",".join("?" for _ in ids)
+            rows = self.db.execute(
+                "SELECT e.id,p.provider_id,COALESCE(sync.revision,0) "
+                "FROM library_entities e JOIN entity_provider_ids p ON p.entity_id=e.id "
+                "JOIN user_library_access access ON access.library_id=e.library_id AND access.user_id=? "
+                "LEFT JOIN account_sync_fields sync ON sync.user_id=access.user_id "
+                "AND sync.target_id=e.id AND sync.field='following' "
+                f"WHERE e.id IN ({params}) AND e.entity_type='artist' "
+                "AND p.provider='musicbrainz' AND p.identifier_type='artist' AND NOT EXISTS ("
+                "SELECT 1 FROM entity_provider_ids other "
+                "JOIN library_entities duplicate ON duplicate.id=other.entity_id "
+                "WHERE other.provider=p.provider AND other.provider_id=p.provider_id "
+                "AND other.identifier_type=p.identifier_type AND duplicate.library_id=e.library_id "
+                "AND duplicate.entity_type='artist' AND duplicate.id<>e.id)",
+                [user_id, *ids],
+            )
+            for entity_id, mbid, version in rows:
+                try:
+                    canonical = isinstance(mbid, str) and str(UUID(mbid)) == mbid
+                except ValueError:
+                    canonical = False
+                if canonical:
+                    observations[entity_id] = {
+                        "musicBrainzId": mbid,
+                        "followingRevision": version,
+                    }
+        return observations
+
+    def _artist_follow_identity(self, user_id: str, artist_id: str) -> dict | None:
+        context = self._context(user_id)
+        if context and artist_id in context.artist_follow_identities:
+            return context.artist_follow_identities[artist_id]
+        observations = self._artist_follow_identity_batch(user_id, [artist_id])
+        if context:
+            context.artist_follow_identities.update(observations)
+        return observations[artist_id]
+
+    @staticmethod
+    def _consistent_artist_presentation(metadata: dict, mbid: str) -> bool:
+        # Metadata may come from an older localized/provider projection.
+        # It never supplies the observation, but a conflicting known identity
+        # makes the displayed snapshot unsuitable for guarded follows.
+        if metadata.get("provider") == "musicbrainz" and metadata.get(
+            "providerId"
+        ) not in (None, "", mbid):
+            return False
+        identities = metadata.get("ids")
+        return not isinstance(identities, list) or not any(
+            isinstance(identity, dict)
+            and identity.get("provider") == "musicbrainz"
+            and identity.get("identifierType", identity.get("type")) == "artist"
+            and identity.get("id") not in (None, "", mbid)
+            for identity in identities
+        )
+
     def _read_service(self) -> MetadataReadService:
         context = self._read_context.get()
         return (
@@ -1206,6 +1283,55 @@ class Catalog:
                 MetadataLanguageSettings().prefer_no_language_for_backdrop()
             ),
         )
+
+    def artist_artwork_references(
+        self, user_id: str, entity_id: str
+    ) -> list[tuple[str, int]]:
+        enabled = ArtistArtworkSettings(self.db).get()
+        if not any(enabled.values()):
+            return []
+        row = self.require_entity(user_id, entity_id)
+        if row[3] != "artist" or not self._has_table("metadata_cache"):
+            return []
+        mbids = {
+            entry["id"]
+            for entry in self._provider_ids(entity_id, "artist")
+            if entry["provider"] == "musicbrainz" and entry["type"] == "artist"
+        }
+        if len(mbids) != 1:
+            return []
+        mbid = next(iter(mbids))
+        current_time = iso_now()
+        cache_scope = (
+            " FROM metadata_cache WHERE provider='musicbrainz' AND entity_type='artist' "
+            "AND locale='' AND expires_at>?"
+        )
+        references = []
+        for provider in (utaite_artwork, deezer_artwork):
+            if not enabled[provider.NAME]:
+                continue
+            field = f"$.{provider.RELATION_ID_FIELD}"
+            relation = (
+                "CASE WHEN json_valid(payload) "
+                f"THEN CASE WHEN json_type(payload,'{field}')='integer' "
+                f"THEN json_extract(payload,'{field}') END END"
+            )
+            found = self.db.execute(
+                "SELECT " + relation + cache_scope + " AND provider_id=?",
+                (current_time, mbid),
+            )
+            artist_id = found[0][0] if found else None
+            if not provider.valid_id(artist_id):
+                continue
+            reused = self.db.execute(
+                "SELECT 1"
+                + cache_scope
+                + f" AND provider_id<>? AND {relation}=? LIMIT 1",
+                (current_time, mbid, artist_id),
+            )
+            if not reused:
+                references.append((provider.NAME, artist_id))
+        return references
 
     @_catalog_read
     def item(self, user_id: str, entity_id: str, language: str) -> dict:
@@ -1844,6 +1970,15 @@ class Catalog:
         self._preload_projected_states(user_id, list(context.entity_rows))
         self._preload_projected_metadata(user_id, list(context.entity_rows), language)
         self._preload_provider_ids(list(context.entity_rows))
+        artist_ids = [
+            row[0]
+            for row in rows
+            if row[3] == "artist" and row[0] not in context.artist_follow_identities
+        ]
+        if artist_ids:
+            context.artist_follow_identities.update(
+                self._artist_follow_identity_batch(user_id, artist_ids)
+            )
 
     def _hydrate_rows(
         self,
@@ -2151,23 +2286,23 @@ class Catalog:
         if rating_keys:
             placeholders = ",".join("?" for _ in rating_keys)
             clauses.append(
-                f"lower(trim(json_extract({projection_alias}.payload,'$.officialRating'))) "
+                f"catalog_label_key(json_extract({projection_alias}.payload,'$.officialRating')) "
                 f"IN ({placeholders})"
             )
             params.extend(rating_keys)
         if year_from is not None or year_to is not None:
-            year_expression = (
-                "COALESCE("
-                f"NULLIF(CAST(json_extract({projection_alias}.payload,'$.year') AS INTEGER),0),"
-                f"NULLIF(CAST(json_extract({projection_alias}.payload,'$.productionYear') AS INTEGER),0),"
-                f"NULLIF(CAST(substr(COALESCE(json_extract({projection_alias}.payload,'$.releaseDate'),"
-                f"json_extract({projection_alias}.payload,'$.premiereDate'),"
-                f"json_extract({projection_alias}.payload,'$.date')),1,4) AS INTEGER),0))"
+            year_values = ",".join(
+                f"json_extract({projection_alias}.payload,'$.{field}')"
+                for field in CATALOG_FILTER_YEAR_FIELDS
             )
-            if year_from is not None:
+            year_expression = f"catalog_filter_year({year_values})"
+            if year_from is not None and year_to is not None:
+                clauses.append(f"{year_expression} BETWEEN ? AND ?")
+                params.extend((year_from, year_to))
+            elif year_from is not None:
                 clauses.append(f"{year_expression} >= ?")
                 params.append(year_from)
-            if year_to is not None:
+            else:
                 clauses.append(f"{year_expression} <= ?")
                 params.append(year_to)
         if favorites_only:
@@ -2221,25 +2356,25 @@ class Catalog:
             clauses.append(
                 "EXISTS (SELECT 1 FROM ("
                 + artist_values
-                + ") music_artist_filter WHERE lower(trim(music_artist_filter.name)) "
+                + ") music_artist_filter WHERE catalog_label_key(music_artist_filter.name) "
                 + f"IN ({placeholders}))"
             )
             params.extend(artist_keys)
         if album_artist_keys:
             placeholders = ",".join("?" for _ in album_artist_keys)
             clauses.append(
-                f"lower(trim(json_extract({projection_alias}.payload,'$.albumArtist'))) "
+                f"catalog_label_key(json_extract({projection_alias}.payload,'$.albumArtist')) "
                 f"IN ({placeholders})"
             )
             params.extend(album_artist_keys)
         if album_type_keys:
             placeholders = ",".join("?" for _ in album_type_keys)
             clauses.append(
-                "(lower(trim(json_extract("
-                f"{projection_alias}.payload,'$.albumType'))) IN ({placeholders}) OR "
+                "(catalog_label_key(json_extract("
+                f"{projection_alias}.payload,'$.albumType')) IN ({placeholders}) OR "
                 "EXISTS (SELECT 1 FROM json_each(COALESCE("
                 f"json_extract({projection_alias}.payload,'$.albumSecondaryTypes'),'[]')) album_type_filter "
-                f"WHERE lower(trim(CAST(album_type_filter.value AS TEXT))) IN ({placeholders})))"
+                f"WHERE catalog_label_key(album_type_filter.value) IN ({placeholders})))"
             )
             params.extend(album_type_keys)
             params.extend(album_type_keys)
@@ -2461,22 +2596,22 @@ class Catalog:
         for (value,) in rating_rows:
             label = str(value or "").strip()
             if label:
-                ratings_by_key.setdefault(label.casefold(), label)
+                ratings_by_key.setdefault(catalog_label_key(label), label)
         artists_by_key: dict[str, str] = {}
         for (value,) in artist_rows:
             label = str(value or "").strip()
             if label:
-                artists_by_key.setdefault(label.casefold(), label)
+                artists_by_key.setdefault(catalog_label_key(label), label)
         album_artists_by_key: dict[str, str] = {}
         for (value,) in album_artist_rows:
             label = str(value or "").strip()
             if label:
-                album_artists_by_key.setdefault(label.casefold(), label)
+                album_artists_by_key.setdefault(catalog_label_key(label), label)
         album_types_by_key: dict[str, str] = {}
         for (value,) in album_type_rows:
             label = str(value or "").strip()
             if label:
-                album_types_by_key.setdefault(label.casefold(), label)
+                album_types_by_key.setdefault(catalog_label_key(label), label)
         return {
             "genres": sorted(genres_by_key.values(), key=str.casefold),
             "officialRatings": sorted(ratings_by_key.values(), key=str.casefold),
@@ -2700,18 +2835,37 @@ class Catalog:
             return None
         return _sanitize_projected_lastfm(value)
 
+    def _music_artist_credit_name_source(self) -> tuple[str, str]:
+        cache = self._has_table("metadata_cache")
+        title = (
+            "CASE WHEN json_valid(local.payload) "
+            "THEN CASE WHEN json_type(local.payload,'$.title')='text' "
+            "THEN json_extract(local.payload,'$.title') END END"
+            if cache
+            else "NULL"
+        )
+        join = (
+            " LEFT JOIN metadata_cache local ON local.provider='local' "
+            "AND local.entity_type='artist' AND local.provider_id=artist.id AND local.locale=''"
+            if cache
+            else ""
+        )
+        return f"COALESCE({title},artist.relative_path)", join
+
     def _music_artist_link_ids(
         self, user_id: str, library_id: str
     ) -> tuple[dict[str, str], dict[str, str | None]]:
         context = self._context(user_id)
         if context is not None and library_id in context.music_artist_links:
             return context.music_artist_links[library_id]
+        name_expression, join = self._music_artist_credit_name_source()
         rows = self.db.execute(
-            "SELECT artist.id,artist.relative_path,identity.provider_id "
+            f"SELECT artist.id,{name_expression},identity.provider_id "
             "FROM library_entities artist LEFT JOIN entity_provider_ids identity "
             "ON identity.entity_id=artist.id AND identity.provider='musicbrainz' "
-            "AND identity.identifier_type='artist' "
-            "WHERE artist.library_id=? AND artist.entity_type='artist' ORDER BY artist.id",
+            "AND identity.identifier_type='artist'"
+            + join
+            + " WHERE artist.library_id=? AND artist.entity_type='artist' ORDER BY artist.id",
             (library_id,),
         )
         ids = {artist_id: artist_id for artist_id, _, _ in rows}
@@ -2728,24 +2882,82 @@ class Catalog:
         return ids, names
 
     def _catalog_music_artist_credits(
-        self, user_id: str, library_id: str, metadata: dict
+        self, user_id: str, library_id: str, metadata: dict, *, resolve: bool = True
     ) -> list[dict]:
         from app.library import LibraryScanner
 
         credits = LibraryScanner._music_document_credits(metadata)
-        if not credits:
-            return []
-        ids, names = self._music_artist_link_ids(user_id, library_id)
+        if resolve and credits:
+            self._link_music_artist_credits(
+                credits, *self._music_artist_link_ids(user_id, library_id)
+            )
+        return credits
+
+    @staticmethod
+    def _link_music_artist_credits(
+        credits: list[dict], ids: dict[str, str], names: dict[str, str | None]
+    ) -> None:
         for credit in credits:
             source_id = credit.pop("id", None)
             artist_id = (
                 ids.get(source_id)
                 if source_id
-                else names.get(credit["name"].casefold())
+                else names.get(catalog_label_key(credit["name"]))
             )
             if artist_id:
                 credit["id"] = artist_id
-        return credits
+
+    def _link_music_album_page_credits(
+        self, library_id: str, credits: list[dict]
+    ) -> None:
+        source_ids = {credit["id"] for credit in credits if credit.get("id")}
+        name_keys = {
+            catalog_label_key(credit["name"])
+            for credit in credits
+            if not credit.get("id")
+        }
+        ids: dict[str, str] = {}
+        if source_ids:
+            # Local IDs win; duplicate provider IDs choose the lowest local ID.
+            requested = json.dumps(sorted(source_ids))
+            ids.update(
+                self.db.execute(
+                    "SELECT artist.id,artist.id FROM library_entities artist "
+                    "WHERE artist.library_id=? AND artist.entity_type='artist' "
+                    "AND artist.id IN (SELECT value FROM json_each(?))",
+                    (library_id, requested),
+                )
+            )
+            if missing_ids := source_ids.difference(ids):
+                ids.update(
+                    self.db.execute(
+                        "SELECT identity.provider_id,MIN(artist.id) "
+                        "FROM entity_provider_ids identity "
+                        "JOIN library_entities artist ON artist.id=identity.entity_id "
+                        "WHERE identity.provider='musicbrainz' AND identity.identifier_type='artist' "
+                        "AND identity.provider_id IN (SELECT value FROM json_each(?)) "
+                        "AND artist.library_id=? AND artist.entity_type='artist' "
+                        "GROUP BY identity.provider_id",
+                        (json.dumps(sorted(missing_ids)), library_id),
+                    )
+                )
+        names: dict[str, str | None] = {}
+        if name_keys:
+            # Match artist detail: a pathless artist can have a local metadata
+            # label, and shared labels must never pick one of several artists.
+            name_expression, join = self._music_artist_credit_name_source()
+            label_key = f"catalog_label_key({name_expression})"
+            names.update(
+                self.db.execute(
+                    f"SELECT {label_key},CASE WHEN COUNT(*)=1 THEN MIN(artist.id) END "
+                    f"FROM library_entities artist{join} "
+                    "WHERE artist.library_id=? AND artist.entity_type='artist' "
+                    f"AND {label_key} IN (SELECT value FROM json_each(?)) "
+                    f"GROUP BY {label_key}",
+                    (library_id, json.dumps(sorted(name_keys))),
+                )
+            )
+        self._link_music_artist_credits(credits, ids, names)
 
     def _serialize(
         self,
@@ -2757,6 +2969,8 @@ class Catalog:
         series_name: str | None = None,
         language: str | None = None,
         include_track_release_metadata: bool = True,
+        *,
+        resolve_artist_credits: bool = True,
     ) -> dict:
         season_id = row[2] if row[3] == "episode" else None
         series_id = row[2] if row[3] == "season" else None
@@ -2870,9 +3084,15 @@ class Catalog:
             )
         elif row[3] == "release":
             value.update({"albumId": album_id, "artistId": artist_id})
+        if row[3] == "artist":
+            identity = self._artist_follow_identity(user_id, row[0])
+            if identity is not None and self._consistent_artist_presentation(
+                metadata, identity["musicBrainzId"]
+            ):
+                value["artistFollowIdentity"] = identity
         if row[3] in {"release", "track"}:
             value["artistCredits"] = self._catalog_music_artist_credits(
-                user_id, row[1], metadata
+                user_id, row[1], metadata, resolve=resolve_artist_credits
             )
         if row[3] == "collection":
             value["collectionYearRange"] = self._collection_year_range(
@@ -3563,9 +3783,16 @@ class Catalog:
                 language,
                 dates,
                 children.get(row[0], []),
+                resolve_artist_credits=False,
             )
             for row in rows
         ]
+        credits_by_library: dict[str, list[dict]] = {}
+        for row, value in zip(rows, values, strict=True):
+            if credits := value.get("artistCredits"):
+                credits_by_library.setdefault(row[1], []).extend(credits)
+        for library_id, credits in credits_by_library.items():
+            self._link_music_album_page_credits(library_id, credits)
         return {"items": values, "page": page, "pageSize": page_size, "total": total}
 
     def _music_catalog_generation(self, library_id: str) -> int:
@@ -3584,6 +3811,8 @@ class Catalog:
         language: str,
         dates: dict[str, dict] | None = None,
         children: list[str] | None = None,
+        *,
+        resolve_artist_credits: bool = True,
     ) -> dict:
         return self._serialize(
             user_id,
@@ -3592,6 +3821,7 @@ class Catalog:
             children=children,
             dates=(dates or {}).get(row[0]),
             language=language,
+            resolve_artist_credits=resolve_artist_credits,
         )
 
     @_catalog_read
@@ -4042,6 +4272,33 @@ class Catalog:
             children=[row[0] for row in album_rows],
             language=language,
         )
+        # Keep optional art in artist detail, outside the shared offline serializer.
+        metadata = artist["metadata"]
+        images = metadata.get("images") or {}
+        if not images.get("Primary") and (
+            sources := self.artist_artwork_references(user_id, artist_id)
+        ):
+            providers = {
+                utaite_artwork.NAME: utaite_artwork.lookup,
+                deezer_artwork.NAME: deezer_artwork.lookup,
+            }
+            query = {"language": language}
+            provider = sources[0][0]
+            for name, remote_id in sources:
+                if version := providers[name].cached_version(self.db, remote_id):
+                    query["v"] = version
+                    provider = name
+                    break
+            artist["metadata"] = {
+                **metadata,
+                "images": {
+                    **images,
+                    "Primary": {
+                        "url": f"/api/catalog/items/{quote(artist_id, safe='')}/images/Primary?{urlencode(query)}",
+                        "provider": provider,
+                    },
+                },
+            }
         albums = [
             self._music_album_value(
                 user_id,
@@ -4705,6 +4962,14 @@ class Catalog:
             return result
         return self.update_state(user_id, entity_id, changes)
 
+    def _queue_track_move_witness(self, entity_id: str) -> None:
+        # Account sync owns an outer transaction and schedules its work
+        # after that transaction commits, not from inside the nested write.
+        if getattr(getattr(self.db, "write_local", None), "cursor", None) is None:
+            from app.track_move_witness import enqueue_track_witness
+
+            enqueue_track_witness(self.db, entity_id)
+
     def record_play_start(self, user_id: str, entity_id: str, changes: dict) -> dict:
         row = self.require_entity(user_id, entity_id)
         if row[3] != "track":
@@ -4772,6 +5037,7 @@ class Catalog:
                         cursor, user_id, entity_id, parent_ids, 1, now
                     )
         if inserted:
+            self._queue_track_move_witness(entity_id)
             self._invalidate_home_cache(user_id)
         result = self._direct_state(self._state_row(user_id, entity_id))
         result.pop("following", None)
@@ -5003,6 +5269,8 @@ class Catalog:
                     1 if played else -1,
                     now,
                 )
+        if entity[3] == "track" and (favorite or persisted_position or played):
+            self._queue_track_move_witness(entity_id)
         self._invalidate_home_cache(user_id)
         result = self._direct_state(self._state_row(user_id, entity_id))
         if summary_ready:
@@ -5570,7 +5838,12 @@ class Catalog:
         return names[series_id]
 
     def _home_discovery_items(
-        self, user_id: str, language: str, allowed: set[str]
+        self,
+        user_id: str,
+        language: str,
+        allowed: set[str],
+        *,
+        result_limit: int = HOME_DISCOVERY_CANDIDATE_LIMIT,
     ) -> list[dict]:
         context = self._context(user_id)
         read_model_ready = self._read_model_ready() and self._has_table(
@@ -5647,7 +5920,9 @@ class Catalog:
 
         candidates.sort(key=lambda value: value[1])
         candidates.sort(key=lambda value: value[0], reverse=True)
-        selected = candidates[:HOME_DISCOVERY_CANDIDATE_LIMIT]
+        # Only hydrate the ranked prefix this caller can return. The aggregate
+        # Home and derived rows still use the full discovery pool.
+        selected = candidates[:result_limit]
         rows = [value[2] for value in selected]
         dates = {value[1]: value[3] for value in selected}
         self._preload_projected_states(user_id, [row[0] for row in rows])
@@ -5655,11 +5930,18 @@ class Catalog:
         return self._hydrate_rows(user_id, rows, language, dates)
 
     @_catalog_read
-    def home_featured(self, user_id: str, language: str) -> list[dict]:
+    def home_featured(
+        self, user_id: str, language: str, *, limit: int | None = None
+    ) -> list[dict]:
         allowed = self.allowed_libraries(user_id)
         if not allowed:
             return []
-        return self._home_discovery_items(user_id, language, allowed)[:25]
+        return self._home_discovery_items(
+            user_id,
+            language,
+            allowed,
+            result_limit=min(limit, 25) if limit is not None else 25,
+        )
 
     @_catalog_read
     def home_recommendations(self, user_id: str, language: str) -> list[dict]:

@@ -407,6 +407,36 @@ class CalendarProviderTest(unittest.TestCase):
 
         self.assertEqual(client.get.call_count, 5)
 
+    def test_invalid_json_reports_the_requested_endpoint(self):
+        """Wrap a JSON decoding failure and log the configured provider URL."""
+        calendar = ArrCalendarClient(
+            {
+                "provider": "sonarr",
+                "apiVersion": "v5",
+                "address": "sonarr.local",
+                "port": 8989,
+                "baseUrl": "/sonarr",
+                "useSsl": True,
+            }
+        )
+        endpoint = "https://sonarr.local:8989/sonarr/api/v5/calendar"
+        response = httpx.Response(
+            200, content=b"not JSON", request=httpx.Request("GET", endpoint)
+        )
+        with (
+            patch.object(calendar, "_request", return_value=response) as request,
+            self.assertLogs("zenstream.calendar", level="WARNING") as logs,
+            self.assertRaisesRegex(ProviderError, "JSONDecodeError") as raised,
+        ):
+            calendar.fetch(
+                datetime(2026, 10, 1, tzinfo=timezone.utc),
+                datetime(2026, 10, 31, tzinfo=timezone.utc),
+            )
+
+        self.assertEqual(request.call_args.args[0], endpoint)
+        self.assertIn(f"endpoint={endpoint}", logs.output[0])
+        self.assertIsInstance(raised.exception.__cause__, ValueError)
+
     def test_invalid_response_payload_is_rejected(self):
         """Reject provider payloads without a supported calendar envelope."""
         response = MagicMock(status_code=200)

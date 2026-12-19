@@ -5,6 +5,7 @@ from typing import Any, Literal
 from uuid import UUID
 
 from app.account_sync import epochs, field_revision
+from app.artist_follow_repair import permits_repaired_artist_follow
 from app.notifications import FollowService
 from app.offline_playlists import apply_playlist, playlist_field
 from app.playlists import PlaylistService
@@ -123,6 +124,19 @@ class AccountSyncService:
                         else None,
                     }
                 )
+            if (
+                outcome == "applied"
+                and state is not None
+                and operation.kind
+                in {"favorite", "watched", "checkpoint", "complete", "music_play"}
+                and (
+                    state.get("favorite")
+                    or state.get("positionSeconds")
+                    or state.get("playCount")
+                    or state.get("played")
+                )
+            ):
+                self.catalog._queue_track_move_witness(operation.targetId)
         return {
             "serverTime": datetime.now(UTC).isoformat(),
             **epochs(self.db, user_id),
@@ -191,6 +205,12 @@ class AccountSyncService:
             raise HTTPException(
                 400, "Follow operations require the movie, series, or artist identity."
             )
+        if (
+            field == "following"
+            and entity[3] == "artist"
+            and not permits_repaired_artist_follow(self.db, user_id, entity, operation)
+        ):
+            return "superseded"
         if not self._wins(user_id, operation, field):
             return "superseded"
         if field == "favorite":

@@ -3,9 +3,14 @@
 from __future__ import annotations
 
 import re
-import xml.etree.ElementTree as ET
 from pathlib import Path
+from typing import TYPE_CHECKING
 from urllib.parse import urlparse
+
+from defusedxml.ElementTree import ParseError, parse
+
+if TYPE_CHECKING:
+    import xml.etree.ElementTree as ET
 
 NFO_MAX_BYTES = 4 * 1024 * 1024
 NFO_EXTENSIONS = frozenset({".nfo"})
@@ -210,8 +215,8 @@ def _nfo_root(path: Path) -> ET.Element | None:
     try:
         if not path.is_file() or path.stat().st_size > NFO_MAX_BYTES:
             return None
-        return ET.parse(path).getroot()
-    except (OSError, ET.ParseError, ValueError):
+        return parse(path, forbid_dtd=True).getroot()
+    except (OSError, ParseError, ValueError):
         return None
 
 

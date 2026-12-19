@@ -15,6 +15,7 @@ services:
       MAX_TRANSCODES_PER_USER: "${MAX_TRANSCODES_PER_USER:-0}"
       ZENSTREAM_PUBLIC_WEB_URL: "${ZENSTREAM_PUBLIC_WEB_URL:-}"
       ZENSTREAM_NETEASE_LYRICS: "${ZENSTREAM_NETEASE_LYRICS-1}"
+      ZENSTREAM_UTAITE_METADATA: "${ZENSTREAM_UTAITE_METADATA:-0}"
       CORS_ORIGINS: "${CORS_ORIGINS:-http://localhost:3000,http://localhost:8000}"
       # The host METADATA_PATH is mounted here; application paths must use the
       # writable in-container destination rather than the host source path.
@@ -24,7 +25,12 @@ services:
     volumes:
       # Media is mounted read-only. Set LIBRARY_PATH to an existing host
       # directory; the administrator dashboard should use /media (or a child).
-      - "${LIBRARY_PATH:?Set LIBRARY_PATH}:/media:ro"
+      - type: bind
+        source: "${LIBRARY_PATH:?Set LIBRARY_PATH}"
+        target: /media
+        read_only: true
+        bind:
+          create_host_path: false
       # This holds SQLite, rotating logs, and all generated metadata, artwork,
       # and trickplay caches. Keep it separate from the media library and writable.
       - "${METADATA_PATH:-./metadata}:/app/sqlite"

@@ -7654,7 +7654,7 @@
       },
       "response": {
         "body": "fixture-binary-payload",
-        "contentType": "image/webp",
+        "contentType": "image/jpeg",
         "status": 200
       }
     },
@@ -8859,6 +8859,10 @@
             }
           ],
           "artist": {
+            "artistFollowIdentity": {
+              "followingRevision": 0,
+              "musicBrainzId": "00000000-0000-4000-8000-000000000001"
+            },
             "creditedArtists": [
               {}
             ],
@@ -9393,10 +9397,19 @@
       "response": {
         "body": {
           "apiVersion": 1,
+          "audioStreamingProfiles": [
+            "data-saver-v1"
+          ],
           "catalog": true,
           "main": "x",
+          "mobileStreamingProfiles": [
+            "audio-96k-v1"
+          ],
           "playback": true,
-          "version": "x"
+          "version": "x",
+          "videoStreamingProfiles": [
+            "video-480p-v1"
+          ]
         },
         "contentType": "application/json",
         "schemaRef": "#/components/schemas/PublicConfigResponse",
@@ -10457,6 +10470,8 @@
         "body": {
           "contentType": "application/json",
           "value": {
+            "audioStreamId": 1,
+            "audioStreamingProfile": "data-saver-v1",
             "audioTrack": 1,
             "device": {
               "client": "x",
@@ -10470,7 +10485,9 @@
             "playbackAccessMode": "x",
             "playerEngine": "x",
             "sourceId": "fixture-id",
-            "subtitleTrack": 1
+            "subtitleTrack": 1,
+            "viewerControl": "socket-v1",
+            "viewerTracking": "hls-v1"
           }
         },
         "method": "POST",
@@ -10488,7 +10505,12 @@
       "response": {
         "body": {
           "accessExpiresIn": 1,
+          "audioStreamId": 1,
+          "audioStreamingProfile": "data-saver-v1",
+          "audioTargetBitrate": 128000,
           "mediaType": "x",
+          "mimeType": "application/vnd.apple.mpegurl",
+          "mode": "audio-transcode",
           "playbackAccessMode": "x",
           "playbackLeaseToken": "x",
           "sessionId": "fixture-id",
@@ -10503,8 +10525,12 @@
               "url": "https://example.invalid/fixture"
             }
           ],
+          "transport": "hls",
           "url": "https://example.invalid/fixture",
-          "viewerId": "fixture-id"
+          "viewerControl": "socket-v1",
+          "viewerId": "fixture-id",
+          "viewerSessionId": "fixture-id",
+          "viewerTracking": "hls-v1"
         },
         "contentType": "application/json",
         "schemaRef": "#/components/schemas/PlaybackNegotiationResponse",
@@ -11617,8 +11643,11 @@
               "id": "fixture-id",
               "itemId": "fixture-id",
               "mediaGeneration": 1,
+              "mediaSourceId": "fixture-id",
+              "mediaSourceRevision": "x",
               "members": [
                 {
+                  "disconnected": true,
                   "loading": true,
                   "participantId": "fixture-id",
                   "readyGeneration": 1,
@@ -11631,6 +11660,7 @@
               ],
               "name": "Fixture Item",
               "pauseReason": "x",
+              "playbackRate": 0.5,
               "playbackState": "x",
               "playing": true,
               "position": 1.25,
@@ -11668,8 +11698,11 @@
           "id": "fixture-id",
           "itemId": "fixture-id",
           "mediaGeneration": 1,
+          "mediaSourceId": "fixture-id",
+          "mediaSourceRevision": "x",
           "members": [
             {
+              "disconnected": true,
               "loading": true,
               "participantId": "fixture-id",
               "readyGeneration": 1,
@@ -11682,6 +11715,7 @@
           ],
           "name": "Fixture Item",
           "pauseReason": "x",
+          "playbackRate": 0.5,
           "playbackState": "x",
           "playing": true,
           "position": 1.25,
@@ -11744,8 +11778,11 @@
           "id": "fixture-id",
           "itemId": "fixture-id",
           "mediaGeneration": 1,
+          "mediaSourceId": "fixture-id",
+          "mediaSourceRevision": "x",
           "members": [
             {
+              "disconnected": true,
               "loading": true,
               "participantId": "fixture-id",
               "readyGeneration": 1,
@@ -11758,6 +11795,7 @@
           ],
           "name": "Fixture Item",
           "pauseReason": "x",
+          "playbackRate": 0.5,
           "playbackState": "x",
           "playing": true,
           "position": 1.25,
@@ -11805,8 +11843,11 @@
           "id": "fixture-id",
           "itemId": "fixture-id",
           "mediaGeneration": 1,
+          "mediaSourceId": "fixture-id",
+          "mediaSourceRevision": "x",
           "members": [
             {
+              "disconnected": true,
               "loading": true,
               "participantId": "fixture-id",
               "readyGeneration": 1,
@@ -11819,6 +11860,7 @@
           ],
           "name": "Fixture Item",
           "pauseReason": "x",
+          "playbackRate": 0.5,
           "playbackState": "x",
           "playing": true,
           "position": 1.25,
@@ -11842,6 +11884,7 @@
             "expectedRevision": 1,
             "itemId": "fixture-id",
             "operationId": "fixture-id",
+            "playbackRate": 0.5,
             "playing": true,
             "position": 0.0
           }
@@ -11869,8 +11912,11 @@
           "id": "fixture-id",
           "itemId": "fixture-id",
           "mediaGeneration": 1,
+          "mediaSourceId": "fixture-id",
+          "mediaSourceRevision": "x",
           "members": [
             {
+              "disconnected": true,
               "loading": true,
               "participantId": "fixture-id",
               "readyGeneration": 1,
@@ -11883,6 +11929,7 @@
           ],
           "name": "Fixture Item",
           "pauseReason": "x",
+          "playbackRate": 0.5,
           "playbackState": "x",
           "playing": true,
           "position": 1.25,
@@ -11929,8 +11976,11 @@
           "id": "fixture-id",
           "itemId": "fixture-id",
           "mediaGeneration": 1,
+          "mediaSourceId": "fixture-id",
+          "mediaSourceRevision": "x",
           "members": [
             {
+              "disconnected": true,
               "loading": true,
               "participantId": "fixture-id",
               "readyGeneration": 1,
@@ -11943,6 +11993,7 @@
           ],
           "name": "Fixture Item",
           "pauseReason": "x",
+          "playbackRate": 0.5,
           "playbackState": "x",
           "playing": true,
           "position": 1.25,
@@ -11990,8 +12041,11 @@
           "id": "fixture-id",
           "itemId": "fixture-id",
           "mediaGeneration": 1,
+          "mediaSourceId": "fixture-id",
+          "mediaSourceRevision": "x",
           "members": [
             {
+              "disconnected": true,
               "loading": true,
               "participantId": "fixture-id",
               "readyGeneration": 1,
@@ -12004,6 +12058,7 @@
           ],
           "name": "Fixture Item",
           "pauseReason": "x",
+          "playbackRate": 0.5,
           "playbackState": "x",
           "playing": true,
           "position": 1.25,
@@ -12050,8 +12105,11 @@
           "id": "fixture-id",
           "itemId": "fixture-id",
           "mediaGeneration": 1,
+          "mediaSourceId": "fixture-id",
+          "mediaSourceRevision": "x",
           "members": [
             {
+              "disconnected": true,
               "loading": true,
               "participantId": "fixture-id",
               "readyGeneration": 1,
@@ -12064,6 +12122,7 @@
           ],
           "name": "Fixture Item",
           "pauseReason": "x",
+          "playbackRate": 0.5,
           "playbackState": "x",
           "playing": true,
           "position": 1.25,
@@ -12116,8 +12175,11 @@
           "id": "fixture-id",
           "itemId": "fixture-id",
           "mediaGeneration": 1,
+          "mediaSourceId": "fixture-id",
+          "mediaSourceRevision": "x",
           "members": [
             {
+              "disconnected": true,
               "loading": true,
               "participantId": "fixture-id",
               "readyGeneration": 1,
@@ -12130,6 +12192,7 @@
           ],
           "name": "Fixture Item",
           "pauseReason": "x",
+          "playbackRate": 0.5,
           "playbackState": "x",
           "playing": true,
           "position": 1.25,

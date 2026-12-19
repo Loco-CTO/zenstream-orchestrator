@@ -40,18 +40,32 @@ Copy `.env.example` to `.env`. The main settings are:
 - `ORCHESTRATOR_HOST` and `ORCHESTRATOR_PORT`: server bind address and port.
 - `ZENSTREAM_PUBLIC_WEB_URL` and `CORS_ORIGINS`: optional settings for a separately hosted web client.
 - NetEase lyrics are enabled by default when a client opens Lyrics or saves a music download. The server checks embedded and sidecar lyrics first and sends the artist and track title to NetEase only on a miss. Set `ZENSTREAM_NETEASE_LYRICS=0` to disable the fallback.
+- [Deezer and UtaiteDB artist artwork](METADATA.md#optional-artist-artwork) is off by default and configured in the administrator Metadata dashboard.
+- `ZENSTREAM_UTAITE_METADATA=1` enables optional [UtaiteDB artist aliases and profile links](METADATA.md#optional-utaitedb-artist-enrichment). It is off by default.
 
 Do not commit `.env` files or credentials. See `.env.example` for the complete list of settings.
 
 ## Quick start
 
-Requires Python 3.14 and FFmpeg/FFprobe. Create and activate a virtual environment, install the dependencies, and run:
+Requires Python 3.14 and FFmpeg/FFprobe. For the administrator dashboard, you also need Node.js 24+ and npm.
+
+Copy `.env.example` to `.env`, replace `SECRET_KEY` with a random secret, and set `METADATA_PATH` to a writable directory. To serve the dashboard from a source checkout, build it before starting the backend:
+
+```sh
+npm --prefix frontend ci --ignore-scripts --no-audit --no-fund
+npm --prefix frontend run build
+```
+
+Create and activate a virtual environment, install the backend dependencies, and start Orchestrator:
 
 ```sh
 python -m venv .venv
+# Activate .venv before running the next two commands.
 python -m pip install -r requirements.txt
 python orchestrator/init.py
 ```
+
+With the port from `.env.example`, open the dashboard at `http://127.0.0.1:9088/web/`. The backend can run without the frontend build, but `/web/` will return 503 until the dashboard assets are built and the backend is restarted.
 
 ## Deployment
 
@@ -80,6 +94,8 @@ Use the Quick start setup to run the Orchestrator directly on the host. Native l
 ### Windows launcher
 
 The Windows x64 launcher starts the Orchestrator and administrator dashboard. Download the installer or portable executable from [GitHub Releases](https://github.com/Loco-CTO/zenstream-orchestrator/releases/latest).
+
+On a new Windows profile, complete setup in the launcher. Confirm the data folder and connection settings, start the server, save or enter the administrator sign-in, then connect your first media folder. The launcher queues a library scan and offers to open the dashboard when setup finishes. The installer's **Open first-run configuration** option opens this guide for new profiles and the Configuration tab for existing profiles.
 
 Use the launcher's Configuration tab to set the server host and port, public web URL, metadata path, and secret key. The dashboard opens at `http://127.0.0.1:9088/web/` by default. Use the Logs tab when the backend needs attention.
 
@@ -134,6 +150,14 @@ npm test
 ## Releases
 
 The [latest Orchestrator release](https://github.com/Loco-CTO/zenstream-orchestrator/releases/latest) includes the Windows x64 installer, portable executable, and `SHA256SUMS.txt`.
+
+Run **Version and Release** with **prepare-stable** or **prepare-rc**. Choose the version bump and, for a new RC, its sequence number. The Actions summary links to the draft after the artifacts pass verification.
+
+Edit and save the draft's highlights, upgrade notes, features, fixes, and known issues in GitHub. The generated PR history starts at the previous stable release and appears at the bottom. To publish the reviewed notes and verified artifacts, run **publish-draft** with the draft's tag in `retry_version`. To retry preparation while keeping edits, use the matching prepare action with the same tag.
+
+RCs are GitHub prereleases with Windows artifacts signed when signing is configured. To test a published RC on Windows, use its versioned installer or portable executable. Stable publication checks the recorded `main` and `stable` branch bases before promotion.
+
+After publication, the workflow updates the `preview` branch to the highest published RC that includes the current `stable` commit and has a higher version. When no RC qualifies, `preview` points to `stable`. Use this workflow-managed branch for source deployments and keep independent changes on a separate branch.
 
 ## License
 

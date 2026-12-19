@@ -7,6 +7,32 @@ from app.database import DatabaseHandler
 from app.models.account import Account, RefreshTokenError
 
 
+class AccountSessionTouchTest(unittest.TestCase):
+    def test_keeps_newest_touch_and_can_drop_last_entry(self):
+        with (
+            patch.object(Account, "_pending_session_touches", {}),
+            patch.object(Account, "_session_touch_deadlines", {}),
+            patch.object(Account, "MAX_PENDING_SESSION_TOUCHES", 1),
+        ):
+            Account._queue_session_touch("first-session", "first-seen")
+            Account._queue_session_touch("second-session", "second-seen")
+
+            self.assertEqual(
+                Account._pending_session_touches, {"second-session": "second-seen"}
+            )
+            self.assertNotIn("first-session", Account._session_touch_deadlines)
+
+        with (
+            patch.object(Account, "_pending_session_touches", {}),
+            patch.object(Account, "_session_touch_deadlines", {}),
+            patch.object(Account, "MAX_PENDING_SESSION_TOUCHES", 0),
+        ):
+            Account._queue_session_touch("only-session", "first-seen")
+
+            self.assertEqual(Account._pending_session_touches, {})
+            self.assertEqual(Account._session_touch_deadlines, {})
+
+
 class AccountRefreshTokenTest(unittest.TestCase):
     def setUp(self):
         self.db = DatabaseHandler("sqlite", {}, ":memory:")

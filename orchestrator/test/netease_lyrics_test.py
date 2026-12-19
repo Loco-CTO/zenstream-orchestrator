@@ -34,7 +34,8 @@ class NetEaseLyricsTest(unittest.IsolatedAsyncioTestCase):
             ):
                 self.assertFalse(netease_enabled())
 
-    async def lookup(self, handler):
+    @staticmethod
+    async def lookup(handler):
         client = httpx.AsyncClient
         with patch(
             "app.netease_lyrics.httpx.AsyncClient",

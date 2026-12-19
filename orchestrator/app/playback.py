@@ -6,12 +6,14 @@ import platform
 import re
 import shutil
 import signal
+import stat
 import subprocess
 import sys
 import threading
 import time
 import uuid
 from datetime import datetime, timedelta, timezone
+from functools import lru_cache
 from pathlib import Path
 
 from app.catalog import Catalog
@@ -29,6 +31,7 @@ from app.lyrics import choose_lyrics, embedded_lyrics, parse_lyrics_text
 from app.media_probe import (
     audio_probe_from_mutagen,
     first_audio_stream,
+    is_attached_picture,
     select_usable_video_stream,
 )
 from app.models.playback_access_lease import (
@@ -38,11 +41,29 @@ from app.models.playback_access_lease import (
 from app.models.playback_settings import PlaybackSettings
 from app.models.playback_viewer import PlaybackViewerStore
 from app.paths import transcode_directory
+from app.playback_diagnostics import PlaybackStartupDiagnostics, log_negotiate
+from app.video_streaming import (
+    ADAPTIVE_PLAYLIST,
+    ADAPTIVE_VIDEO_PROFILE,
+    LOW_ADAPTIVE_RENDITION,
+    LOW_RENDITION_PREFIX,
+    VIDEO_STREAMING_PROFILES,
+    VideoProfile,
+    video_profile_error,
+    video_stream_index,
+)
 from fastapi import HTTPException
 
 logger = get_logger("playback")
 PLAYBACK_RESOURCE_TICKET_TTL_SECONDS = 15 * 60
 PLAYABLE_ROLE = "media"
+AUDIO_DATA_SAVER_PROFILE = "data-saver-v1"
+AUDIO_DATA_SAVER_BITRATE = 128_000
+LOW_AUDIO_PROFILE = "audio-96k-v1"
+AUDIO_STREAMING_BITRATES = {
+    AUDIO_DATA_SAVER_PROFILE: AUDIO_DATA_SAVER_BITRATE,
+    LOW_AUDIO_PROFILE: 96_000,
+}
 
 
 def _iso(value: datetime | None = None) -> str:
@@ -77,6 +98,51 @@ def ffmpeg_path() -> str | None:
 
 def ffprobe_path() -> str | None:
     return _media_tool_path("ffprobe")
+
+
+@lru_cache(maxsize=8)
+def _installed_encoders(executable: str) -> frozenset[str]:
+    """Check installed FFmpeg capabilities once per executable path."""
+    try:
+        probe = subprocess.run(
+            [executable, "-hide_banner", "-encoders"],
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            check=True,
+            timeout=3,
+            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+        )
+    except (OSError, subprocess.SubprocessError):
+        return frozenset()
+    return frozenset(
+        fields[1]
+        for line in probe.stdout.splitlines()
+        if len(fields := line.split()) >= 2
+        and len(fields[0]) == 6
+        and fields[0][0] in {"V", "A"}
+    )
+
+
+def _has_aac_encoder(executable: str) -> bool:
+    return "aac" in _installed_encoders(executable)
+
+
+def supported_video_streaming_profiles(executable: str | None) -> list[str]:
+    return (
+        list(VIDEO_STREAMING_PROFILES)
+        if executable and {"aac", "libx264"} <= _installed_encoders(executable)
+        else []
+    )
+
+
+def supported_audio_streaming_profiles(executable: str | None) -> list[str]:
+    return (
+        list(AUDIO_STREAMING_BITRATES)
+        if executable and _has_aac_encoder(executable)
+        else []
+    )
 
 
 def _mutagen_audio_probe(path: Path) -> dict | None:
@@ -343,6 +409,55 @@ class PlaybackManager:
     def _limits() -> tuple[int, int]:
         settings = PlaybackSettings().get()
         return settings["maxTranscodes"], settings["maxTranscodesPerUser"]
+
+    def _require_transcode_capacity_locked(
+        self, user_id: str, *, replacing_session_id: str | None = None
+    ) -> None:
+        # The caller holds the process lock through admission and spawn. A seek
+        # can replace its own live worker, but retained output owns no slot.
+        active = sum(
+            session_id != replacing_session_id and process.poll() is None
+            for session_id, process in self._processes.items()
+        )
+        per_user = 0
+        for session_id in list(self._users.get(user_id, set())):
+            process = self._processes.get(session_id)
+            if process is not None and process.poll() is None:
+                per_user += session_id != replacing_session_id
+            else:
+                self._remove_active_user_index_locked(session_id, user_id)
+        global_limit, user_limit = self._limits()
+        if not (
+            (global_limit > 0 and active >= global_limit)
+            or (user_limit > 0 and per_user >= user_limit)
+        ):
+            return
+        logger.warning(
+            "transcode limit reached user_id=%s active=%s per_user=%s global_limit=%s user_limit=%s",
+            user_id,
+            active,
+            per_user,
+            global_limit,
+            user_limit,
+        )
+        code = "TRANSCODE_LIMIT_REACHED"
+        message = "Transcoding capacity is currently full."
+        headers = {"Retry-After": "5"}
+        if replacing_session_id is not None:
+            # A segment is temporarily unavailable, not a new negotiation.
+            raise HTTPException(
+                503,
+                detail={
+                    "sessionId": replacing_session_id,
+                    "sessionState": "starting",
+                    "errorCode": code,
+                    "errorDetail": message,
+                },
+                headers=headers,
+            )
+        raise HTTPException(
+            429, detail={"code": code, "message": message}, headers=headers
+        )
 
     def _file_path(
         self,
@@ -965,6 +1080,174 @@ class PlaybackManager:
             return "audio-transcode"
         return "video-transcode"
 
+    @staticmethod
+    def _without_cover_art(source: dict) -> dict:
+        streams = source.get("streams", [])
+        filtered = [
+            stream
+            for stream in streams
+            if not (stream.get("codec_type") == "video" and is_attached_picture(stream))
+        ]
+        clean = {**source, "streams": filtered}
+        if len(filtered) != len(streams) and not any(
+            stream.get("codec_type") == "video" for stream in filtered
+        ):
+            clean.update(width=None, height=None, videoCodec=None)
+        return clean
+
+    def _data_saver_mode(
+        self, user_id: str, entity_id: str, source: dict, profile: dict
+    ) -> tuple[str, dict]:
+        entity = self.catalog.require_entity(user_id, entity_id)
+        audio_source = self._without_cover_art(source)
+        audio = self._stream_for_profile(audio_source, profile)
+        try:
+            audio_index = int(audio.get("index", -1))
+        except (TypeError, ValueError, OverflowError):
+            audio_index = -1
+        if (
+            entity[3] != "track"
+            or audio_index < 0
+            or self._source_has_video(audio_source)
+        ):
+            raise HTTPException(
+                409,
+                detail={
+                    "code": "AUDIO_STREAMING_PROFILE_UNSUPPORTED_SOURCE",
+                    "message": "Data Saver requires a verified audio-only music source.",
+                },
+            )
+        requested = str(profile.get("requestedMode") or "").strip().lower()
+        if requested not in {"", "audio-transcode"}:
+            raise HTTPException(
+                400,
+                detail={
+                    "code": "AUDIO_STREAMING_PROFILE_CONFLICT",
+                    "message": "Data Saver cannot be combined with this playback mode.",
+                },
+            )
+        profile = {**profile, "audioStreamId": audio_index, "requestedMode": requested}
+        target_bitrate = AUDIO_STREAMING_BITRATES[profile["audioStreamingProfile"]]
+        # Direct returns the whole original. Only allow a known low total
+        # bitrate and one audio stream; never imply an unprobed bitrate is low.
+        audio_count = sum(
+            stream.get("codec_type") == "audio" for stream in audio_source["streams"]
+        )
+        try:
+            bitrate = int(source.get("bitrate") or 0)
+            maximum = int(profile.get("maxStreamingBitrate") or 0)
+            max_channels = int(profile.get("maxAudioChannels") or 2)
+        except (TypeError, ValueError, OverflowError) as error:
+            raise HTTPException(
+                400,
+                detail={
+                    "code": "AUDIO_STREAMING_PROFILE_CONFLICT",
+                    "message": "The playback limits are invalid for Data Saver.",
+                },
+            ) from error
+        if (
+            0 < bitrate <= target_bitrate
+            and audio_count == 1
+            and (audio.get("codec_name") or source.get("audioCodec"))
+            # A legacy probe that recorded cover dimensions as video would
+            # still label its direct file as video. Repair it via audio HLS.
+            and not self._source_has_video({**source, "streams": []})
+            and self._playback_mode(audio_source, profile) == "direct"
+        ):
+            return "direct", profile
+
+        if profile.get("directPlayOnly") is not True:
+            codecs = self._profile_values(
+                profile, "audioCodecs", {"aac", "opus", "vorbis"}
+            )
+            if (
+                not any("aac" in self._codec_values(codec) for codec in codecs)
+                or max_channels < 2
+                or (maximum and maximum < target_bitrate)
+            ):
+                raise HTTPException(
+                    409,
+                    detail={
+                        "code": "AUDIO_STREAMING_PROFILE_CONFLICT",
+                        "message": "The client cannot play the Data Saver AAC profile.",
+                    },
+                )
+        return "audio-transcode", profile
+
+    @classmethod
+    def _video_streaming_request(cls, source: dict, profile: dict) -> dict:
+        preset = VIDEO_STREAMING_PROFILES[profile["videoStreamingProfile"]]
+        requested = str(profile.get("requestedMode") or "").strip().lower()
+        if requested not in {"", "video-transcode"}:
+            raise video_profile_error(
+                "VIDEO_STREAMING_PROFILE_CONFLICT",
+                "The video profile cannot be combined with this playback mode.",
+                400,
+            )
+        if profile.get("directPlayOnly") is True:
+            raise video_profile_error(
+                "DIRECT_PLAY_UNAVAILABLE",
+                "The selected video quality requires HLS transcoding.",
+            )
+
+        index = video_stream_index(source)
+        audio = cls._stream_for_profile(source, profile)
+        audio_index = audio.get("index")
+        if audio and (type(audio_index) is not int or audio_index < 0):
+            raise video_profile_error(
+                "VIDEO_STREAMING_PROFILE_UNSUPPORTED_SOURCE",
+                "This video profile requires a verified audio stream when present.",
+            )
+
+        codecs = cls._profile_values(profile, "videoCodecs", {"h264", "vp9", "av1"})
+        audio_codecs = cls._profile_values(
+            profile, "audioCodecs", {"aac", "opus", "vorbis"}
+        )
+        maximum = profile.get("maxStreamingBitrate")
+        channels = profile.get("maxAudioChannels")
+        limits = [profile.get("maxWidth"), profile.get("maxHeight")]
+        if any(
+            value is not None and (type(value) is not int or value < minimum)
+            for value, minimum in (
+                (maximum, 0),
+                (channels, 1),
+                *((value, 2) for value in limits),
+            )
+        ):
+            raise video_profile_error(
+                "VIDEO_STREAMING_PROFILE_CONFLICT",
+                "Invalid client playback limits for this video quality.",
+                400,
+            )
+        if (
+            not any("h264" in cls._codec_values(codec) for codec in codecs)
+            or (
+                maximum
+                and maximum
+                < preset.max_bitrate + (preset.audio_bitrate if audio else 0)
+            )
+            or (
+                audio
+                and (
+                    channels == 1
+                    or not any(
+                        "aac" in cls._codec_values(codec) for codec in audio_codecs
+                    )
+                )
+            )
+        ):
+            raise video_profile_error(
+                "VIDEO_STREAMING_PROFILE_CONFLICT",
+                "The client cannot play the selected H.264/AAC video quality.",
+            )
+        return {
+            **profile,
+            "_videoStreamIndex": index,
+            "audioStreamId": audio_index,
+            "_videoWidthLimit": min(limits[0] or preset.long_edge, preset.long_edge),
+            "_videoHeightLimit": min(limits[1] or preset.long_edge, preset.long_edge),
+        }
+
     @classmethod
     def _direct(cls, source: dict, profile: dict) -> bool:
         return cls._playback_mode(source, profile) == "direct"
@@ -1017,6 +1300,25 @@ class PlaybackManager:
         auth_session_id: str | None = None,
         ip_address: str | None = None,
     ) -> dict:
+        start_ns = time.monotonic_ns()
+        try:
+            result = self._negotiate(
+                user_id, entity_id, profile, auth_session_id, ip_address
+            )
+        except Exception as error:
+            log_negotiate(start_ns, error=error)
+            raise
+        log_negotiate(start_ns, result=result)
+        return result
+
+    def _negotiate(
+        self,
+        user_id: str,
+        entity_id: str,
+        profile: dict,
+        auth_session_id: str | None,
+        ip_address: str | None,
+    ) -> dict:
         forbidden = {
             "EnableTranscoding",
             "MediaSourceId",
@@ -1033,6 +1335,72 @@ class PlaybackManager:
                     "message": "Use the canonical playback contract.",
                 },
             )
+        audio_profile = profile.get("audioStreamingProfile")
+        video_profile = profile.get("videoStreamingProfile")
+        mobile_profile = profile.get("mobileStreamingProfile")
+        if mobile_profile is not None:
+            if mobile_profile not in (ADAPTIVE_VIDEO_PROFILE, LOW_AUDIO_PROFILE):
+                raise video_profile_error(
+                    "UNSUPPORTED_MOBILE_STREAMING_PROFILE",
+                    "This mobile streaming profile is not supported.",
+                    400,
+                )
+            if video_profile is not None or audio_profile is not None:
+                raise video_profile_error(
+                    "MOBILE_STREAMING_PROFILE_CONFLICT",
+                    "Select only one streaming profile.",
+                    400,
+                )
+            key = (
+                "videoStreamingProfile"
+                if mobile_profile == ADAPTIVE_VIDEO_PROFILE
+                else "audioStreamingProfile"
+            )
+            profile = {**profile, key: mobile_profile}
+            audio_profile = profile.get("audioStreamingProfile")
+            video_profile = profile.get("videoStreamingProfile")
+
+        if video_profile is not None:
+            if (
+                not isinstance(video_profile, str)
+                or video_profile not in VIDEO_STREAMING_PROFILES
+                or (video_profile == ADAPTIVE_VIDEO_PROFILE and mobile_profile is None)
+            ):
+                raise video_profile_error(
+                    "UNSUPPORTED_VIDEO_STREAMING_PROFILE",
+                    "This video streaming profile is not supported.",
+                    400,
+                )
+            if audio_profile is not None:
+                raise video_profile_error(
+                    "VIDEO_STREAMING_PROFILE_CONFLICT",
+                    "Select only one streaming profile.",
+                    400,
+                )
+        if audio_profile is not None and (
+            not isinstance(audio_profile, str)
+            or audio_profile not in AUDIO_STREAMING_BITRATES
+            or (audio_profile == LOW_AUDIO_PROFILE and mobile_profile is None)
+        ):
+            raise HTTPException(
+                400,
+                detail={
+                    "code": "UNSUPPORTED_AUDIO_STREAMING_PROFILE",
+                    "message": "This audio streaming profile is not supported.",
+                },
+            )
+        if audio_profile is not None or video_profile is not None:
+            audio_stream_id = profile.get("audioStreamId")
+            if audio_stream_id is not None and (
+                type(audio_stream_id) is not int or audio_stream_id < 0
+            ):
+                raise HTTPException(
+                    400,
+                    detail={
+                        "code": "INVALID_AUDIO_TRACK",
+                        "message": "Streaming profiles require a numeric audio stream index.",
+                    },
+                )
         sources = self.sources(user_id, entity_id)
         if not sources:
             raise HTTPException(
@@ -1063,30 +1431,22 @@ class PlaybackManager:
                     "message": "The selected audio track is unavailable.",
                 },
             )
+        if audio_profile is not None:
+            selected_mode, profile = self._data_saver_mode(
+                user_id, entity_id, source, profile
+            )
+        elif video_profile is not None:
+            profile = self._video_streaming_request(source, profile)
+            selected_mode = "video-transcode"
+        else:
+            selected_mode = self._playback_mode(source, profile)
         direct_only = profile.get("directPlayOnly") is True
-        logger.info(
-            "playback negotiation entity_id=%s source_id=%s engine=%s force_transcoding=%s direct_play_only=%s",
-            entity_id,
-            source["id"],
-            profile.get("engine"),
-            profile.get("forceTranscoding") is True,
-            direct_only,
-        )
-        selected_mode = self._playback_mode(source, profile)
-        selected_audio = self._stream_for_profile(source, profile)
-        logger.info(
-            "playback decision entity_id=%s source_id=%s mode=%s container=%s video_codec=%s audio_codec=%s channels=%s bitrate=%s max_bitrate=%s",
-            entity_id,
-            source["id"],
-            selected_mode,
-            source.get("container"),
-            source.get("videoCodec"),
-            selected_audio.get("codec_name") or source.get("audioCodec"),
-            selected_audio.get("channels"),
-            source.get("bitrate"),
-            profile.get("maxStreamingBitrate"),
-        )
         lease_mode = profile.get("playbackAccessMode") == "lease-v1"
+        socket_control = (
+            lease_mode
+            and profile.get("viewerControl") == "socket-v1"
+            and self._source_has_video(source)
+        )
         if lease_mode and not auth_session_id:
             raise HTTPException(401, "Authentication required.")
         if lease_mode:
@@ -1130,6 +1490,16 @@ class PlaybackManager:
                 "durationSeconds": source.get("durationSeconds"),
                 "accessExpiresIn": PLAYBACK_RESOURCE_TICKET_TTL_SECONDS,
             }
+            if audio_profile is not None:
+                result.update(
+                    transport="direct",
+                    mimeType=self._mime(self._without_cover_art(source)),
+                )
+                result[
+                    "mobileStreamingProfile"
+                    if mobile_profile
+                    else "audioStreamingProfile"
+                ] = audio_profile
             if lease_mode:
                 self.access_leases.create(
                     access,
@@ -1142,6 +1512,11 @@ class PlaybackManager:
                 result["playbackLeaseToken"] = access
             if viewer_id:
                 result["viewerSessionId"] = viewer_id
+                if socket_control:
+                    PlaybackViewerStore(self.db).enable_viewer_tracking(
+                        viewer_id, "socket-v1"
+                    )
+                    result["viewerControl"] = "socket-v1"
             return result
         if direct_only:
             raise HTTPException(
@@ -1161,17 +1536,27 @@ class PlaybackManager:
         result["startPositionSeconds"] = start_time
         result["durationSeconds"] = source.get("durationSeconds")
         result["accessExpiresIn"] = PLAYBACK_RESOURCE_TICKET_TTL_SECONDS
-        if lease_mode:
-            self.access_leases.create(
-                access,
-                user_id,
-                auth_session_id,
-                entity_id,
-                source["id"],
-                result.get("sessionId"),
+        if audio_profile is not None:
+            result.update(
+                transport="hls",
+                audioTargetBitrate=AUDIO_STREAMING_BITRATES[audio_profile],
             )
-            result["playbackAccessMode"] = "lease-v1"
-            result["playbackLeaseToken"] = access
+            result[
+                "mobileStreamingProfile" if mobile_profile else "audioStreamingProfile"
+            ] = audio_profile
+        if video_profile is not None:
+            preset = VIDEO_STREAMING_PROFILES[video_profile]
+            result["transport"] = "hls"
+            result[
+                "mobileStreamingProfile" if mobile_profile else "videoStreamingProfile"
+            ] = video_profile
+            if video_profile != ADAPTIVE_VIDEO_PROFILE:
+                result.update(
+                    videoTargetBitrate=preset.target_bitrate,
+                    videoEncoderMaxBitrate=preset.max_bitrate,
+                )
+            if profile.get("audioStreamId") is not None:
+                result["audioTargetBitrate"] = preset.audio_bitrate
         viewer_id = self._register_viewer(
             user_id,
             entity_id,
@@ -1186,6 +1571,36 @@ class PlaybackManager:
         )
         if viewer_id:
             result["viewerSessionId"] = viewer_id
+        if lease_mode:
+            viewer_tracking = (
+                viewer_id
+                and result.get("sessionId")
+                and (
+                    socket_control
+                    or (
+                        profile.get("viewerTracking") == "hls-v1"
+                        and self._source_has_video(source)
+                    )
+                )
+            )
+            self.access_leases.create(
+                access,
+                user_id,
+                auth_session_id,
+                entity_id,
+                source["id"],
+                result.get("sessionId"),
+                **({"viewer_id": viewer_id} if viewer_tracking else {}),
+            )
+            result["playbackAccessMode"] = "lease-v1"
+            result["playbackLeaseToken"] = access
+            if viewer_tracking:
+                PlaybackViewerStore(self.db).enable_viewer_tracking(
+                    viewer_id, "socket-v1" if socket_control else "hls-v1"
+                )
+                result["viewerTracking"] = "hls-v1"
+                if socket_control:
+                    result["viewerControl"] = "socket-v1"
         return result
 
     @staticmethod
@@ -1241,7 +1656,35 @@ class PlaybackManager:
                     "message": "FFmpeg is not available.",
                 },
             )
-        session_key = self._transcode_key(user_id, entity_id, source, profile)
+        if profile.get("audioStreamingProfile") and not _has_aac_encoder(executable):
+            raise HTTPException(
+                503,
+                detail={
+                    "code": "AUDIO_STREAMING_PROFILE_UNAVAILABLE",
+                    "message": "The Data Saver AAC encoder is not available.",
+                },
+            )
+        if profile.get("videoStreamingProfile") and (
+            not ffprobe_path() or not supported_video_streaming_profiles(executable)
+        ):
+            raise video_profile_error(
+                "VIDEO_STREAMING_PROFILE_UNAVAILABLE",
+                "The video quality encoders or FFprobe are unavailable.",
+                503,
+            )
+        session_key = self._transcode_key(
+            user_id,
+            entity_id,
+            source,
+            profile,
+            transcode_mode=(
+                transcode_mode
+                if profile.get("audioStreamingProfile")
+                or profile.get("videoStreamingProfile")
+                else None
+            ),
+        )
+        adaptive = profile.get("videoStreamingProfile") == ADAPTIVE_VIDEO_PROFILE
         reused_session: tuple[str, Path, subprocess.Popen | None] | None = None
         with self._lock:
             base_key = session_key[:3]
@@ -1283,7 +1726,9 @@ class PlaybackManager:
                     break
             if reused_session is not None:
                 existing_id, _, _ = reused_session
-                result = self._hls_result(existing_id, source, access, transcode_mode)
+                result = self._hls_result(
+                    existing_id, source, access, transcode_mode, adaptive=adaptive
+                )
                 result["startPositionSeconds"] = start_time
                 result["actualStartPositionSeconds"] = 0.0
                 result["sessionState"] = (
@@ -1297,40 +1742,7 @@ class PlaybackManager:
                     start_time,
                 )
                 return result
-            with self._lock:
-                active = [
-                    process
-                    for process in self._processes.values()
-                    if process.poll() is None
-                ]
-                per_user = []
-                for session_id in list(self._users.get(user_id, set())):
-                    process = self._processes.get(session_id)
-                    if process is not None and process.poll() is None:
-                        per_user.append(process)
-                    else:
-                        self._remove_active_user_index_locked(session_id, user_id)
-            global_limit, user_limit = self._limits()
-            global_limit_reached = global_limit > 0 and len(active) >= global_limit
-            user_limit_reached = user_limit > 0 and len(per_user) >= user_limit
-            if global_limit_reached or user_limit_reached:
-                logger.warning(
-                    "transcode limit reached user_id=%s active=%s per_user=%s global_limit=%s user_limit=%s",
-                    user_id,
-                    len(active),
-                    len(per_user),
-                    global_limit,
-                    user_limit,
-                )
-                raise HTTPException(
-                    429,
-                    detail={
-                        "code": "TRANSCODE_LIMIT_REACHED",
-                        "message": "Transcoding capacity is currently full.",
-                    },
-                    headers={"Retry-After": "5"},
-                )
-
+            self._require_transcode_capacity_locked(user_id)
             session_id = str(uuid.uuid4())
             output = transcode_directory() / session_id
             output.mkdir(parents=True, exist_ok=False)
@@ -1363,6 +1775,13 @@ class PlaybackManager:
             start_index = int(start_time // self._segment_seconds)
             actual_start = start_index * self._segment_seconds
             self._write_public_playlist(output, duration)
+            if adaptive:
+                self._write_public_playlist(
+                    output, duration, prefix=LOW_RENDITION_PREFIX
+                )
+                self._write_adaptive_playlist(
+                    output, profile["audioStreamId"] is not None
+                )
             self.db.execute(
                 "INSERT INTO playback_sessions(id,user_id,entity_id,source_id,mode,state,output_directory,created_at,expires_at,process_id,requested_start_seconds,actual_start_seconds,audio_stream_id,last_accessed_at,seek_generation) VALUES(?,?,?,?,?,'starting',?,?,?,?,?,?,?,?,?)",
                 (
@@ -1396,6 +1815,9 @@ class PlaybackManager:
                 "path": path,
                 "output": output,
                 "generation": generation,
+                "startup_diagnostics": PlaybackStartupDiagnostics(
+                    session_id, transcode_mode
+                ),
             }
             try:
                 self._start_worker_locked(session_id, start_index)
@@ -1403,7 +1825,9 @@ class PlaybackManager:
                 self._remove_session_indexes_locked(session_id)
                 shutil.rmtree(output, ignore_errors=True)
                 raise
-        result = self._hls_result(session_id, source, access, transcode_mode)
+        result = self._hls_result(
+            session_id, source, access, transcode_mode, adaptive=adaptive
+        )
         result["startPositionSeconds"] = start_time
         result["sessionState"] = "ready" if self._startup_ready(output) else "starting"
         result["sourceId"] = source["id"]
@@ -1418,7 +1842,9 @@ class PlaybackManager:
             return cls._session_locks.setdefault(session_id, threading.RLock())
 
     @classmethod
-    def _write_public_playlist(cls, output: Path, duration: float) -> None:
+    def _write_public_playlist(
+        cls, output: Path, duration: float, *, prefix: str = ""
+    ) -> None:
         segment_count = max(
             1, int((duration + cls._segment_seconds - 0.0001) // cls._segment_seconds)
         )
@@ -1434,12 +1860,30 @@ class PlaybackManager:
                 cls._segment_seconds, max(0.1, duration - index * cls._segment_seconds)
             )
             lines.extend(
-                [f"#EXTINF:{segment_duration:.3f},", f"segment-{index:06d}.ts"]
+                [f"#EXTINF:{segment_duration:.3f},", f"{prefix}segment-{index:06d}.ts"]
             )
         lines.append("#EXT-X-ENDLIST")
-        temporary = output / "master.m3u8.tmp"
+        playlist = output / f"{prefix}master.m3u8"
+        temporary = playlist.with_suffix(".m3u8.tmp")
         temporary.write_text("\n".join(lines) + "\n", encoding="utf-8")
-        os.replace(temporary, output / "master.m3u8")
+        os.replace(temporary, playlist)
+
+    @staticmethod
+    def _write_adaptive_playlist(output: Path, has_audio: bool) -> None:
+        lines = ["#EXTM3U", "#EXT-X-VERSION:3", "#EXT-X-INDEPENDENT-SEGMENTS"]
+        for prefix, preset in (
+            (LOW_RENDITION_PREFIX, LOW_ADAPTIVE_RENDITION),
+            ("", VIDEO_STREAMING_PROFILES[ADAPTIVE_VIDEO_PROFILE]),
+        ):
+            audio = preset.audio_bitrate if has_audio else 0
+            # Include room for transport overhead above the encoder targets.
+            peak = (preset.max_bitrate + audio) * 115 // 100
+            lines.extend(
+                [f"#EXT-X-STREAM-INF:BANDWIDTH={peak}", f"{prefix}master.m3u8"]
+            )
+        (output / ADAPTIVE_PLAYLIST).write_text(
+            "\n".join(lines) + "\n", encoding="utf-8"
+        )
 
     def _build_ffmpeg_command(
         self,
@@ -1447,10 +1891,52 @@ class PlaybackManager:
         worker_dir: Path,
         start_index: int,
     ) -> list[str]:
+        mode = spec["mode"]
+        profile_id = spec["profile"].get("videoStreamingProfile")
+        start_time = start_index * self._segment_seconds
+        command = [
+            spec["executable"],
+            "-hide_banner",
+            "-loglevel",
+            "error",
+            "-y",
+            "-ss",
+            f"{start_time:.3f}",
+            "-noaccurate_seek"
+            if mode in {"remux", "audio-transcode"}
+            else "-accurate_seek",
+            "-i",
+            str(spec["path"]),
+        ]
+        command.extend(
+            self._ffmpeg_hls_output(
+                spec, worker_dir, start_index, VIDEO_STREAMING_PROFILES.get(profile_id)
+            )
+        )
+        if profile_id == ADAPTIVE_VIDEO_PROFILE:
+            command.extend(
+                self._ffmpeg_hls_output(
+                    spec,
+                    worker_dir,
+                    start_index,
+                    LOW_ADAPTIVE_RENDITION,
+                    prefix=LOW_RENDITION_PREFIX,
+                )
+            )
+        return command
+
+    def _ffmpeg_hls_output(
+        self,
+        spec: dict,
+        worker_dir: Path,
+        start_index: int,
+        video_preset: VideoProfile | None,
+        *,
+        prefix: str = "",
+    ) -> list[str]:
         source = spec["source"]
         profile = spec["profile"]
         mode = spec["mode"]
-        start_time = start_index * self._segment_seconds
         audio_index = profile.get("audioStreamId")
         audio_map = (
             f"0:{int(audio_index)}"
@@ -1470,37 +1956,56 @@ class PlaybackManager:
             and selected_audio_codec == "aac"
             and selected_audio_channels <= 2
         )
-        has_video = self._source_has_video(source)
-        command = [
-            spec["executable"],
-            "-hide_banner",
-            "-loglevel",
-            "error",
-            "-y",
-            "-ss",
-            f"{start_time:.3f}",
-            "-noaccurate_seek"
-            if mode in {"remux", "audio-transcode"}
-            else "-accurate_seek",
-            "-i",
-            str(spec["path"]),
-        ]
+        audio_bitrate = AUDIO_STREAMING_BITRATES.get(
+            profile.get("audioStreamingProfile")
+        )
+        if video_preset:
+            copy_audio = False
+        has_video = bool(video_preset) or (
+            audio_bitrate is None and self._source_has_video(source)
+        )
+        command: list[str] = []
         if has_video:
             command.extend(
                 [
                     "-map",
-                    "0:v:0",
+                    f"0:{profile['_videoStreamIndex']}" if video_preset else "0:v:0",
                     "-c:v",
                     "copy" if mode in {"remux", "audio-transcode"} else "libx264",
                 ]
             )
         else:
             command.append("-vn")
-        command.extend(["-map", audio_map, "-c:a", "copy" if copy_audio else "aac"])
-        if not copy_audio:
-            command.extend(["-ac", "2", "-ar", "48000", "-b:a", "192k"])
+        if video_preset and audio_index is None:
+            command.append("-an")
+        else:
+            command.extend(["-map", audio_map, "-c:a", "copy" if copy_audio else "aac"])
+            if not copy_audio:
+                bitrate = (
+                    str(video_preset.audio_bitrate)
+                    if video_preset
+                    else str(audio_bitrate)
+                    if audio_bitrate is not None
+                    else "192k"
+                )
+                command.extend(["-ac", "2", "-ar", "48000", "-b:a", bitrate])
         maximum_bitrate = profile.get("maxStreamingBitrate")
-        if maximum_bitrate and mode == "video-transcode":
+        if video_preset:
+            command.extend(
+                [
+                    "-vf",
+                    video_preset.scale_filter(
+                        profile["_videoWidthLimit"], profile["_videoHeightLimit"]
+                    ),
+                    "-b:v",
+                    str(video_preset.target_bitrate),
+                    "-maxrate:v",
+                    str(video_preset.max_bitrate),
+                    "-bufsize:v",
+                    str(video_preset.max_bitrate * 2),
+                ]
+            )
+        elif maximum_bitrate and mode == "video-transcode":
             command.extend(
                 [
                     "-maxrate",
@@ -1528,6 +2033,17 @@ class PlaybackManager:
                     "96",
                 ]
             )
+        if profile.get("videoStreamingProfile") == ADAPTIVE_VIDEO_PROFILE:
+            command.extend(
+                [
+                    "-filter_threads",
+                    "1",
+                    "-threads:v",
+                    "2",
+                    "-hls_flags",
+                    "independent_segments",
+                ]
+            )
         output_options = [
             "-copyts",
             "-avoid_negative_ts",
@@ -1543,8 +2059,8 @@ class PlaybackManager:
             "-start_number",
             str(start_index),
             "-hls_segment_filename",
-            str(worker_dir / "segment-%06d.ts"),
-            str(worker_dir / "worker.m3u8"),
+            str(worker_dir / f"{prefix}segment-%06d.ts"),
+            str(worker_dir / f"{prefix}worker.m3u8"),
         ]
         command.extend(output_options)
         return command
@@ -1555,6 +2071,7 @@ class PlaybackManager:
         output: Path,
         process: subprocess.Popen,
         generation: int,
+        diagnostics: PlaybackStartupDiagnostics | None = None,
     ) -> None:
         deadline = time.monotonic() + self._startup_timeout_seconds
         last_snapshot = None
@@ -1567,6 +2084,8 @@ class PlaybackManager:
                     and worker.get("generation") == generation
                 )
             if not current:
+                if diagnostics:
+                    diagnostics.readiness("worker_changed")
                 return
             self._publish_worker_segments(session_id)
             snapshot = self._playlist_snapshot(output)
@@ -1583,14 +2102,12 @@ class PlaybackManager:
                     "UPDATE playback_sessions SET state='ready',started_at=? WHERE id=? AND state='starting' AND seek_generation=?",
                     (_iso(), session_id, generation),
                 )
-                logger.info(
-                    "playback ready session_id=%s generation=%s snapshot=%s",
-                    session_id,
-                    generation,
-                    snapshot,
-                )
+                if diagnostics:
+                    diagnostics.readiness("ready")
                 return
             if process.poll() is not None:
+                if diagnostics:
+                    diagnostics.readiness("worker_ended")
                 return
             time.sleep(0.05)
         with self._lock:
@@ -1601,7 +2118,11 @@ class PlaybackManager:
                 and worker.get("generation") == generation
             )
         if not current or process.poll() is not None:
+            if diagnostics:
+                diagnostics.readiness("worker_ended" if current else "worker_changed")
             return
+        if diagnostics:
+            diagnostics.readiness("timeout")
         logger.warning(
             "playback startup timeout session_id=%s generation=%s snapshot=%s",
             session_id,
@@ -1707,6 +2228,17 @@ class PlaybackManager:
         old = self._processes.get(session_id)
         if old is not None and old.poll() is None:
             self._stop_process(old, f"segment_seek session_id={session_id}")
+            if old.poll() is None:
+                raise HTTPException(
+                    503,
+                    detail={
+                        "sessionId": session_id,
+                        "sessionState": "starting",
+                        "errorCode": "PLAYBACK_WORKER_UNAVAILABLE",
+                        "errorDetail": "The previous playback worker is still stopping.",
+                    },
+                    headers={"Retry-After": "1"},
+                )
         generation = int(spec.get("generation") or 0) + 1
         spec["generation"] = generation
         worker_dir = spec["output"] / f"worker-{generation:06d}"
@@ -1790,9 +2322,14 @@ class PlaybackManager:
             args=(spec["user_id"], session_id, process, generation),
             daemon=True,
         ).start()
+        diagnostics = spec.get("startup_diagnostics")
+        if diagnostics and not diagnostics.monitor_started:
+            diagnostics.monitor_started = True
+        else:
+            diagnostics = None
         threading.Thread(
             target=self._monitor_startup,
-            args=(session_id, spec["output"], process, generation),
+            args=(session_id, spec["output"], process, generation, diagnostics),
             daemon=True,
         ).start()
         threading.Thread(
@@ -1809,12 +2346,26 @@ class PlaybackManager:
         source: dict,
         profile: dict,
         start_time: float = 0.0,
+        *,
+        transcode_mode: str | None = None,
     ) -> tuple[str, str, str, str]:
         settings = {
             "audioStreamId": profile.get("audioStreamId"),
             "maxStreamingBitrate": profile.get("maxStreamingBitrate"),
-            "transcodeMode": PlaybackManager._playback_mode(source, profile),
+            "transcodeMode": transcode_mode
+            or PlaybackManager._playback_mode(source, profile),
         }
+        if profile.get("audioStreamingProfile"):
+            settings["audioStreamingProfile"] = profile["audioStreamingProfile"]
+        if profile.get("videoStreamingProfile"):
+            # Only encoding settings affect explicit video session identity.
+            settings.pop("maxStreamingBitrate")
+            settings.update(
+                videoStreamingProfile=profile["videoStreamingProfile"],
+                videoStreamIndex=profile["_videoStreamIndex"],
+                maxWidth=profile["_videoWidthLimit"],
+                maxHeight=profile["_videoHeightLimit"],
+            )
         return (
             user_id,
             entity_id,
@@ -1823,13 +2374,16 @@ class PlaybackManager:
         )
 
     @staticmethod
-    def _hls_result(session_id: str, source: dict, access: str, mode: str) -> dict:
+    def _hls_result(
+        session_id: str, source: dict, access: str, mode: str, *, adaptive: bool = False
+    ) -> dict:
+        playlist = ADAPTIVE_PLAYLIST if adaptive else "master.m3u8"
         return {
             "mode": mode,
             "source": source,
             "sourceId": source["id"],
             "sessionId": session_id,
-            "url": f"/api/playback/sessions/{session_id}/master.m3u8?access={access}",
+            "url": f"/api/playback/sessions/{session_id}/{playlist}?access={access}",
             "mimeType": "application/vnd.apple.mpegurl",
         }
 
@@ -1893,6 +2447,14 @@ class PlaybackManager:
         except OSError:
             return False
 
+    @staticmethod
+    def _published_segment_ready(path: Path) -> bool:
+        try:
+            info = path.stat()
+        except FileNotFoundError:
+            return False
+        return stat.S_ISREG(info.st_mode) and info.st_size > 0
+
     def _publish_worker_segments(self, session_id: str) -> None:
         with self._lock:
             worker = self._session_workers.get(session_id)
@@ -1901,7 +2463,22 @@ class PlaybackManager:
             return
         output = spec["output"]
         worker_dir = worker["worker_dir"]
-        worker_playlist = worker_dir / "worker.m3u8"
+        self._publish_rendition(session_id, worker, output, worker_dir)
+        if (output / ADAPTIVE_PLAYLIST).is_file():
+            self._publish_rendition(
+                session_id, worker, output, worker_dir, prefix=LOW_RENDITION_PREFIX
+            )
+
+    def _publish_rendition(
+        self,
+        session_id: str,
+        worker: dict,
+        output: Path,
+        worker_dir: Path,
+        *,
+        prefix: str = "",
+    ) -> None:
+        worker_playlist = worker_dir / f"{prefix}worker.m3u8"
         completed_names: set[str] = set()
         if worker_playlist.is_file():
             try:
@@ -1910,11 +2487,12 @@ class PlaybackManager:
                     for line in worker_playlist.read_text(
                         encoding="utf-8", errors="replace"
                     ).splitlines()
-                    if re.fullmatch(r"segment-\d+\.ts", line.strip())
+                    if self._segment_index(line.strip().removeprefix(prefix))
+                    is not None
                 }
             except OSError:
                 completed_names = set()
-        for candidate in worker_dir.glob("segment-*.ts"):
+        for candidate in worker_dir.glob(f"{prefix}segment-*.ts"):
             if candidate.name not in completed_names:
                 continue
             if not self._stable_file(candidate):
@@ -1939,7 +2517,9 @@ class PlaybackManager:
                     error,
                 )
 
-    def _ensure_segment(self, user_id: str, session_id: str, index: int) -> Path:
+    def _ensure_segment(
+        self, user_id: str, session_id: str, index: int, *, prefix: str = ""
+    ) -> Path:
         lock = self._session_lock(session_id)
         deadline = time.monotonic() + self._segment_wait_timeout_seconds
         last_access_touch = 0.0
@@ -1966,10 +2546,16 @@ class PlaybackManager:
                         },
                     )
                 output = spec["output"]
-                destination = output / f"segment-{index:06d}.ts"
-                self._publish_worker_segments(session_id)
-                if destination.is_file() and destination.stat().st_size > 0:
-                    logger.info(
+                destination = output / f"{prefix}segment-{index:06d}.ts"
+                # A publisher may have filled this miss while the request waited
+                # for the session lock. The public path is shared by all seek
+                # generations; worker-only files still go through publication.
+                ready = self._published_segment_ready(destination)
+                if not ready:
+                    self._publish_worker_segments(session_id)
+                    ready = self._published_segment_ready(destination)
+                if ready:
+                    logger.debug(
                         "playback segment ready session_id=%s index=%s generation=%s",
                         session_id,
                         index,
@@ -2021,6 +2607,9 @@ class PlaybackManager:
                 )
                 if needs_worker:
                     with self._lock:
+                        self._require_transcode_capacity_locked(
+                            user_id, replacing_session_id=session_id
+                        )
                         self._start_worker_locked(session_id, index)
                     worker = self._session_workers.get(session_id)
                     logger.info(
@@ -2032,8 +2621,7 @@ class PlaybackManager:
                 process = worker.get("process") if worker else None
                 if process is not None and process.poll() is not None:
                     self._publish_worker_segments(session_id)
-                    destination = output / f"segment-{index:06d}.ts"
-                    if destination.is_file() and destination.stat().st_size > 0:
+                    if self._published_segment_ready(destination):
                         return destination
                     raise HTTPException(
                         502,
@@ -2195,6 +2783,10 @@ class PlaybackManager:
                 },
                 sort_keys=True,
             )
+        elif state == "stopping" and existing_failure == "PLAYBACK_IDLE_TIMEOUT":
+            # Keep the watchdog's stable reason, not its internal snapshot.
+            # Stopping sessions must remain terminal and unavailable for reuse.
+            failure_code = existing_failure
         if state == "failed":
             logger.error(
                 "ffmpeg failed session_id=%s generation=%s return_code=%s stderr_tail=%s",
@@ -2390,15 +2982,39 @@ class PlaybackManager:
             source = {"container": path.suffix.lower().lstrip(".")}
         return path, path.stat().st_size, self._mime(source)
 
-    def session_file(self, user_id: str, session_id: str, filename: str) -> Path:
+    def session_file(
+        self,
+        user_id: str,
+        session_id: str,
+        filename: str,
+        *,
+        wait_for_segment: bool = True,
+    ) -> Path | None:
         self._cleanup_expired()
         rows = self.db.execute(
             "SELECT output_directory,state,failure_code,failure_detail FROM playback_sessions WHERE id=? AND user_id=? AND expires_at>?",
             (session_id, user_id, _iso()),
         )
-        index = self._segment_index(filename)
-        allowed = filename == "master.m3u8" or index is not None
-        if not rows or not allowed or rows[0][1] in {"stopping", "expired"}:
+        if not rows or rows[0][1] in {"stopping", "expired"}:
+            raise HTTPException(404, "Playback session not found.")
+        output = Path(rows[0][0]).resolve()
+        adaptive = (output / ADAPTIVE_PLAYLIST).is_file()
+        prefix = (
+            LOW_RENDITION_PREFIX
+            if adaptive and filename.startswith(LOW_RENDITION_PREFIX)
+            else ""
+        )
+        index = self._segment_index(filename.removeprefix(prefix))
+        allowed = (
+            filename == "master.m3u8"
+            or index is not None
+            or (
+                adaptive
+                and filename
+                in {ADAPTIVE_PLAYLIST, f"{LOW_RENDITION_PREFIX}master.m3u8"}
+            )
+        )
+        if not allowed:
             raise HTTPException(404, "Playback session not found.")
         if rows[0][1] == "failed":
             snapshot = self._playlist_snapshot(Path(rows[0][0]))
@@ -2413,12 +3029,26 @@ class PlaybackManager:
                     **snapshot,
                 },
             )
-        output = Path(rows[0][0]).resolve()
         path = output / filename
         if path.parent != output:
             raise HTTPException(404, "Playback session not found.")
+        # Lookup existing startup state only after ownership validation.
+        # Do not allocate it on reads of old sessions or playlists.
+        spec = self._session_specs.get(session_id) if index is not None else None
+        diagnostics = spec.get("startup_diagnostics") if spec else None
         if index is not None and not path.is_file():
-            path = self._ensure_segment(user_id, session_id, index)
+            if not wait_for_segment:
+                return None
+            try:
+                path = (
+                    self._ensure_segment(user_id, session_id, index, prefix=prefix)
+                    if prefix
+                    else self._ensure_segment(user_id, session_id, index)
+                )
+            except HTTPException as error:
+                if diagnostics:
+                    diagnostics.first_segment_failed(error)
+                raise
         if not path.is_file():
             snapshot = self._playlist_snapshot(output)
             logger.warning(
@@ -2449,6 +3079,8 @@ class PlaybackManager:
             filename,
             rows[0][1],
         )
+        if diagnostics:
+            diagnostics.first_segment()
         return path
 
     def session_status(self, user_id: str, session_id: str) -> dict:

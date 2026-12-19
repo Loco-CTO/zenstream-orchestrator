@@ -39,6 +39,19 @@ class DockerLayoutTest(unittest.TestCase):
         self.assertIn("${ORCHESTRATOR_PORT:-9088}:9088", compose)
         self.assertIn("ORCHESTRATOR_PORT: 9088", compose)
 
+    def test_container_requires_an_existing_media_bind_source(self):
+        compose = (PROJECT_ROOT / "docker-compose.yml").read_text(encoding="utf-8")
+
+        self.assertIn(
+            "      - type: bind\n"
+            '        source: "${LIBRARY_PATH:?Set LIBRARY_PATH}"\n'
+            "        target: /media\n"
+            "        read_only: true\n"
+            "        bind:\n"
+            "          create_host_path: false",
+            compose,
+        )
+
     def test_container_maps_the_configured_metadata_root_to_the_writable_path(self):
         compose = (PROJECT_ROOT / "docker-compose.yml").read_text(encoding="utf-8")
 

@@ -37,6 +37,8 @@ class PlaybackAccessLeaseStore:
         entity_id: str,
         source_id: str,
         playback_session_id: str | None = None,
+        *,
+        viewer_id: str | None = None,
     ) -> str:
         if not token.startswith(PLAYBACK_ACCESS_LEASE_PREFIX):
             raise ValueError("Invalid playback access lease token.")
@@ -44,8 +46,8 @@ class PlaybackAccessLeaseStore:
         expires_at = _iso(now + timedelta(seconds=PLAYBACK_ACCESS_LEASE_TTL_SECONDS))
         self.db.execute(
             "INSERT INTO playback_access_leases "
-            "(id,token_hash,user_id,auth_session_id,entity_id,source_id,playback_session_id,created_at,expires_at,revoked_at) "
-            "VALUES(?,?,?,?,?,?,?,?,?,NULL)",
+            "(id,token_hash,user_id,auth_session_id,entity_id,source_id,playback_session_id,created_at,expires_at,revoked_at,viewer_session_id) "
+            "VALUES(?,?,?,?,?,?,?,?,?,NULL,?)",
             (
                 str(uuid.uuid4()),
                 _token_hash(token),
@@ -56,13 +58,14 @@ class PlaybackAccessLeaseStore:
                 playback_session_id,
                 _iso(now),
                 expires_at,
+                viewer_id,
             ),
         )
         return expires_at
 
     def _row(self, token: str):
         rows = self.db.read_execute(
-            "SELECT id,user_id,auth_session_id,entity_id,source_id,playback_session_id,expires_at,revoked_at "
+            "SELECT id,user_id,auth_session_id,entity_id,source_id,playback_session_id,expires_at,revoked_at,viewer_session_id "
             "FROM playback_access_leases WHERE token_hash=?",
             (_token_hash(token),),
         )
@@ -77,6 +80,7 @@ class PlaybackAccessLeaseStore:
         entity_id: str | None = None,
         source_id: str | None = None,
         playback_session_id: str | None = None,
+        include_viewer: bool = False,
     ) -> dict:
         row = self._row(token)
         now = _iso()
@@ -130,7 +134,10 @@ class PlaybackAccessLeaseStore:
             ):
                 self.revoke_playback_session(lease["playbackSessionId"])
                 raise HTTPException(401, "Invalid or expired playback access lease.")
-        return account.public(users[0])
+        result = account.public(users[0])
+        if include_viewer and row[8]:
+            result["playbackViewerId"] = row[8]
+        return result
 
     def renew(
         self,

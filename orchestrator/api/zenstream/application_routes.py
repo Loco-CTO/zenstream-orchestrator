@@ -16,7 +16,7 @@ from app.client_auth import (
     websocket_account,
 )
 from app.config import Config
-from app.foreground import WorkerLaneOverloaded, run_auth, run_control
+from app.foreground import WorkerLaneOverloaded, run_auth, run_control, run_foreground
 from app.intro_outro import IntroOutroStore
 from app.jobs import AnalysisMaintenanceTimeout, scheduler
 from app.logging_config import get_logger
@@ -25,16 +25,26 @@ from app.models.admin import ADMIN_SESSION_COOKIE, Admin
 from app.models.playback_settings import PlaybackSettings
 from app.models.playback_viewer import PlaybackViewerStore
 from app.models.syncplay import (
+    SYNCPLAY_PLAYBACK_RATES,
     StaleSyncplayState,
     SyncplayGroup,
     SyncplayMembershipConflict,
+    change_playback_rate,
     pause,
     schedule,
 )
+from app.offline_assets import OfflineAssets
 from app.paths import PROJECT_ROOT
-from app.playback import ffmpeg_path, ffprobe_path
+from app.playback import (
+    LOW_AUDIO_PROFILE,
+    ffmpeg_path,
+    ffprobe_path,
+    supported_audio_streaming_profiles,
+    supported_video_streaming_profiles,
+)
 from app.storage_overview import StorageOverview, storage_overview
 from app.trickplay import TrickplayExtractor
+from app.video_streaming import ADAPTIVE_VIDEO_PROFILE
 from fastapi import (
     APIRouter,
     Header,
@@ -50,6 +60,8 @@ from version import __version__
 from api.zenstream.client_routes import (
     _bounded_json_object,
     _enforce_rate_limit,
+    catalog,
+    notify_playback_viewer_command,
 )
 from api.zenstream.client_routes import (
     media as client_playback_media,
@@ -89,6 +101,8 @@ def _redact_syncplay_state(state: dict, user_id: str, participant: str) -> dict:
         **state,
         "hostUserId": None,
         "itemId": None,
+        "mediaSourceId": None,
+        "mediaSourceRevision": None,
         "position": 0,
         "playing": False,
         "members": [
@@ -618,7 +632,7 @@ def _mark_disconnected_sync(user, participant, *, guard=lambda: True):
         if state and state["hostUserId"] == user:
             state = group.mark_host_disconnected(guard=guard)
         elif state:
-            state = group.mark_member_backgrounded(user, participant, guard=guard)
+            state = group.mark_member_disconnected(user, participant, guard=guard)
         if state:
             states.append(state)
             get_logger("syncplay").debug(
@@ -878,19 +892,33 @@ async def admin_update_profile(
 async def admin_storage(
     request: Request,
     response: Response,
-    refresh: bool = Query(False, description="Request a fresh storage measurement."),
+    refresh: bool = Query(
+        False,
+        description="Refresh managed storage and volume capacity in the background.",
+    ),
+    includePending: bool = Query(
+        False,
+        description="Return indexed media and available results while measurement runs.",
+    ),
     Username: str | None = Header(None),
     TOKEN: str | None = Header(None),
 ):
     await _admin_request_async(request, Username, TOKEN)
-    pending, overview = await storage_overview(refresh)
     headers = {"Cache-Control": "no-store"}
-    if pending:
-        return Response(status_code=202, headers={**headers, "Retry-After": "2"})
-    if overview is None:
+    try:
+        overview = await storage_overview(refresh)
+    except Exception as error:
+        get_logger("storage").exception("could not read indexed storage")
         raise HTTPException(
             503, "Storage usage could not be measured.", headers=headers
-        )
+        ) from error
+    if not includePending:
+        if overview.cacheStatus in {"pending", "delayed"}:
+            return Response(status_code=202, headers={**headers, "Retry-After": "2"})
+        if overview.cacheStatus == "failed" and overview.cacheMeasuredAt is None:
+            raise HTTPException(
+                503, "Storage usage could not be measured.", headers=headers
+            )
     response.headers.update(headers)
     return overview
 
@@ -968,6 +996,7 @@ async def admin_playback_session_command(
         raise HTTPException(400, str(error)) from error
     if not value:
         raise HTTPException(404, "Playback session is no longer active.")
+    notify_playback_viewer_command(viewer_id)
     return value
 
 
@@ -1266,10 +1295,30 @@ async def public_web_url():
 async def mobile_config():
     ffmpeg, ffprobe = await run_control(lambda: (ffmpeg_path(), ffprobe_path()))
     main_version = await run_control(_main_version)
+
+    def streaming_profiles():
+        executable = ffmpeg if ffprobe else None
+        return (
+            supported_audio_streaming_profiles(executable),
+            supported_video_streaming_profiles(executable),
+        )
+
+    audio_profiles, video_profiles = await run_control(streaming_profiles)
     return {
         "apiVersion": 2,
         "catalog": True,
         "playback": bool(ffmpeg and ffprobe),
+        "audioStreamingProfiles": [
+            profile for profile in audio_profiles if profile != LOW_AUDIO_PROFILE
+        ],
+        "videoStreamingProfiles": [
+            profile for profile in video_profiles if profile != ADAPTIVE_VIDEO_PROFILE
+        ],
+        "mobileStreamingProfiles": [
+            profile
+            for profile in (LOW_AUDIO_PROFILE, ADAPTIVE_VIDEO_PROFILE)
+            if profile in audio_profiles or profile in video_profiles
+        ],
         "version": __version__,
         "main": main_version,
     }
@@ -1340,13 +1389,14 @@ def _syncplay_socket_initial_sync(user: str, participant: str, *, guard=lambda: 
     changed = []
     for group in SyncplayGroup.active_groups_for_user(user, participant):
         state = group.state()
-        if (
-            not state
-            or state["hostUserId"] != user
-            or state["hostDisconnectedAt"] is None
-        ):
+        if not state:
             continue
-        state = group.clear_host_disconnected(guard=guard)
+        if state["hostUserId"] == user:
+            if state["hostDisconnectedAt"] is None:
+                continue
+            state = group.clear_host_disconnected(guard=guard)
+        else:
+            state = group.clear_member_disconnected(user, participant, guard=guard)
         if state:
             changed.append(state)
     states = SyncplayGroup.states()
@@ -1580,18 +1630,46 @@ async def syncplay_remove_member(group_id: str, member_id: str, request: Request
     return state
 
 
+def _syncplay_media_source(user: str, item: str) -> tuple[str | None, str | None]:
+    """Bind a room to a known timeline only when the catalog has one video source."""
+    assets = OfflineAssets(catalog)
+    try:
+        assets.catalog.require_entity(user, item)
+        rows = assets.db.read_execute(
+            "SELECT id,video_codec FROM media_sources WHERE entity_id=? LIMIT 2",
+            (item,),
+        )
+        if len(rows) == 1 and rows[0][1]:
+            source = assets.source(user, item, rows[0][0])
+            return source["id"], source["revision"]
+    except (HTTPException, OSError):
+        return None, None
+    return None, None
+
+
 @router.post("/api/syncplay/groups/{group_id}/command")
 async def syncplay_command(group_id: str, request: Request):
     user, participant, group, data = await _sync_group_context(group_id, request)
     position, action = data.get("position"), data.get("action")
-    if (
+    if action not in ("media", "play", "pause", "seek", "speed"):
+        raise HTTPException(400, "Invalid playback command.")
+    rate = data.get("playbackRate")
+    if action == "speed":
+        if type(rate) not in (int, float) or rate not in SYNCPLAY_PLAYBACK_RATES:
+            raise HTTPException(400, "Invalid playback rate.")
+    elif (
         not isinstance(position, (int, float))
         or not math.isfinite(position)
         or position < 0
     ):
         raise HTTPException(400, "Invalid playback position.")
-    if action not in {"media", "play", "pause", "seek"}:
-        raise HTTPException(400, "Invalid playback command.")
+    source_id = source_revision = None
+    if action == "media" and isinstance(data.get("itemId"), str):
+        # Keep the room usable if this optional timeline check cannot run.
+        with contextlib.suppress(WorkerLaneOverloaded):
+            source_id, source_revision = await run_foreground(
+                _syncplay_media_source, user, data["itemId"]
+            )
 
     def apply(cursor, state):
         if user != state["hostUserId"] and not state["allowViewerControls"]:
@@ -1614,6 +1692,8 @@ async def syncplay_command(group_id: str, request: Request):
                 state,
                 timeline=True,
                 item_id=item,
+                media_source_id=source_id,
+                media_source_revision=source_revision,
                 position=float(position),
                 playing=0,
                 resume=1,
@@ -1627,6 +1707,11 @@ async def syncplay_command(group_id: str, request: Request):
             return
         if "itemId" in data and item != state["itemId"]:
             raise StaleSyncplayState(state)
+        if action == "speed":
+            if state["itemId"] is None:
+                raise ValueError
+            change_playback_rate(group, cursor, state, rate)
+            return
         if action == "seek":
             cursor.execute(
                 "UPDATE syncplay_members SET loading=CASE WHEN watching_together=1 AND (viewing=1 OR loading=1) THEN 1 ELSE 0 END,ready_generation=-1 WHERE group_id=?",

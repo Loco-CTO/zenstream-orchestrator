@@ -1479,6 +1479,26 @@ class MetadataSearchProjection:
                             merged.setdefault("providers", {})["lastfm"] = (
                                 copy.deepcopy(current_namespaces["lastfm"])
                             )
+                        if provider == "musicbrainz" and entity_type == "artist":
+                            namespace = (
+                                current_namespaces.get("musicbrainz")
+                                if isinstance(current_namespaces, dict)
+                                else None
+                            )
+                            sources = merged.get("providers")
+                            existing = (
+                                sources.get("musicbrainz")
+                                if isinstance(sources, dict)
+                                else None
+                            )
+                            if isinstance(namespace, dict) and "utaitedb" in namespace:
+                                merged.setdefault("providers", {})["musicbrainz"] = (
+                                    copy.deepcopy(namespace)
+                                )
+                            elif isinstance(existing, dict):
+                                existing.pop("utaitedb", None)
+                                if not existing:
+                                    sources.pop("musicbrainz")
                     if "metadata_cache" in tables:
                         resolved_facts = trailer_reader.resolve_facts(
                             entity_type,
@@ -2049,8 +2069,10 @@ class MetadataReadService:
         providers: list[str],
         tiers: list[str],
         available: set[str],
-        fields: Iterable[str] = FACT_FIELDS,
+        fields: Iterable[str] | None = None,
     ) -> dict:
+        if fields is None:
+            fields = FACT_FIELDS
         result: dict = {}
         for key in fields:
             for provider in providers:

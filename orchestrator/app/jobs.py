@@ -2350,6 +2350,9 @@ class MetadataMissingJob:
                 "WHERE release.parent_id=artist.id AND release.entity_type='release')"
             )
         }
+        repair_store = LibraryStore.__new__(LibraryStore)
+        repair_store.db = self.db
+        scanner = LibraryScanner(repair_store)
         remaining = []
         incomplete = []
         for row in rows:
@@ -2362,25 +2365,27 @@ class MetadataMissingJob:
             if should_terminate():
                 raise JobTerminated()
             try:
+                if scanner._music_artist_candidates(library_id, artist_name) != [
+                    entity_id
+                ]:
+                    raise ProviderError("The local artist name is not unique.")
                 candidates = metadata_service.client("musicbrainz").search(
                     "artist", artist_name
                 )
                 provider_id = _select_music_match(candidates, artist_name)
-                if self.db.execute(
-                    "SELECT 1 FROM entity_provider_ids identity "
-                    "JOIN library_entities artist ON artist.id=identity.entity_id "
-                    "WHERE identity.provider='musicbrainz' AND identity.identifier_type='artist' "
-                    "AND identity.provider_id=? AND artist.library_id=? AND artist.id<>?",
-                    (provider_id, library_id, entity_id),
+                if (
+                    scanner._resolve_indexed_music_artist(
+                        library_id,
+                        artist_name,
+                        provider_id,
+                        owner=entity_id,
+                        infer_for_owner=True,
+                    )
+                    != entity_id
                 ):
                     raise ProviderError(
-                        "MusicBrainz artist already has a local identity"
+                        "MusicBrainz artist already has a local identity or matching evidence changed."
                     )
-                self.db.execute(
-                    "INSERT OR IGNORE INTO entity_provider_ids "
-                    "(entity_id,provider,identifier_type,provider_id,is_primary) VALUES(?,?,?,?,1)",
-                    (entity_id, "musicbrainz", "artist", provider_id),
-                )
                 _clear_metadata_recovery_state(
                     self.db, METADATA_IDENTITY_PROVIDER, entity_type, entity_id
                 )

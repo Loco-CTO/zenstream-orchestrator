@@ -196,6 +196,30 @@ class OfflinePlaybackSyncTest(unittest.TestCase):
         )
         follow.assert_not_called()
 
+    def test_track_move_evidence_queues_after_successful_sync_commit(self):
+        captured = []
+
+        def observe_committed_state(db, entity_id):
+            self.assertIsNone(getattr(db.write_local, "cursor", None))
+            state = db.read_execute(
+                "SELECT favorite,position_seconds FROM user_item_state WHERE entity_id=?",
+                (entity_id,),
+            )
+            captured.append((entity_id, state))
+
+        operation = self.operation(kind="favorite", targetId="track")
+        with patch(
+            "app.track_move_witness.enqueue_track_witness",
+            side_effect=observe_committed_state,
+        ):
+            self.assertEqual(self.send(operation)[0]["outcome"], "applied")
+            self.assertEqual(self.send(operation)[0]["outcome"], "duplicate")
+            self.assertEqual(
+                self.send(self.operation(sequence=2, targetId="hidden"))[0]["outcome"],
+                "rejected",
+            )
+        self.assertEqual(captured, [("track", [(1, 0.0)])])
+
     def test_batches_are_bounded(self):
         with self.assertRaises(ValidationError):
             AccountSyncRequest(

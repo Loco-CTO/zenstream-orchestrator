@@ -29,6 +29,9 @@ name: Windows launcher
       - "requirements.txt"
       - "migrations/**"
 
+permissions:
+  contents: read
+
 jobs:
   build:
     runs-on: windows-latest

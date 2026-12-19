@@ -7,6 +7,11 @@ name: Coverage
         description: Exact candidate commit to validate
         required: true
         type: string
+      coverage_only:
+        description: Run only the jobs and steps needed to report coverage
+        required: false
+        default: false
+        type: boolean
       skip_coverage_upload:
         description: Skip the external coverage report for release validation
         required: false
@@ -23,13 +28,13 @@ permissions:
   id-token: write
 
 concurrency:
-  group: orchestrator-coverage-${{ github.workflow }}-${{ github.ref }}
+  group: orchestrator-coverage-${{ github.workflow }}-${{ inputs.coverage_only && inputs.candidate_sha || github.ref }}
   cancel-in-progress: true
 
 jobs:
   coverage:
     needs: [test-coverage, docker-smoke]
-    if: always()
+    if: ${{ always() && !inputs.coverage_only }}
     runs-on: ubuntu-latest
     steps:
       - name: Require both coverage and production image checks
@@ -101,13 +106,18 @@ jobs:
 
       - name: Upload Python coverage
         if: ${{ !inputs.skip_coverage_upload }}
-        run: ./bin/deepsource report --analyzer test-coverage --key python --value-file coverage.xml --use-oidc
+        run: |
+          ./bin/deepsource report --analyzer test-coverage --key python --value-file coverage.xml --use-oidc \
+            --commit "$(git rev-parse HEAD)"
 
       - name: Upload launcher JavaScript coverage
         if: ${{ !inputs.skip_coverage_upload }}
-        run: ./bin/deepsource report --analyzer test-coverage --key javascript --value-file launcher/coverage/lcov.info --use-oidc
+        run: |
+          ./bin/deepsource report --analyzer test-coverage --key javascript --value-file launcher/coverage/lcov.info --use-oidc \
+            --commit "$(git rev-parse HEAD)"
 
   docker-smoke:
+    if: ${{ !inputs.coverage_only }}
     runs-on: ubuntu-latest
     steps:
       - name: Check out source

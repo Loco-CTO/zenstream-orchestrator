@@ -451,7 +451,7 @@ class LumiReleaseManager:
         self._managed_data_path = Path(managed_data_path).expanduser().resolve()
         self._release_root = self._managed_data_path / "lumi" / "releases"
         self._orchestrator_version = _parse_version(
-            orchestrator_version, "Orchestrator version"
+            orchestrator_version, "Orchestrator version", allow_release_candidate=True
         )
         self._runtime_host = runtime_host
         self._fetcher = fetcher or _fetch_github_bytes
@@ -1413,7 +1413,8 @@ class LumiReleaseManager:
             page += 1
         return tuple(candidates)
 
-    def _validate_release_metadata(self, release: Mapping[str, Any], tag: str) -> None:
+    @staticmethod
+    def _validate_release_metadata(release: Mapping[str, Any], tag: str) -> None:
         if release.get("tag_name") != tag:
             raise LumiReleaseError("GitHub returned a different release tag")
         if release.get("draft") is not False:
@@ -1696,9 +1697,14 @@ class LumiReleaseManager:
             _remove_managed_path(transaction.previous_directory, ignore_errors=True)
 
 
-def _parse_version(value: str, label: str) -> tuple[int, int, int]:
+def _parse_version(
+    value: str, label: str, *, allow_release_candidate: bool = False
+) -> tuple[int, int, int]:
+    """Read a stable compatibility range or the base version of an Orchestrator RC."""
     if not isinstance(value, str):
         raise LumiReleaseCompatibilityError(f"{label} is invalid")
+    if allow_release_candidate:
+        value = re.sub(r"-rc\.[1-9][0-9]*\Z", "", value)
     match = _TAG_RE.fullmatch(value if value.startswith("v") else f"v{value}")
     if match is None:
         raise LumiReleaseCompatibilityError(f"{label} must use MAJOR.MINOR.PATCH")

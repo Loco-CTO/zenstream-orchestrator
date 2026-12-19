@@ -68,17 +68,19 @@ class AdminAuthTests(unittest.TestCase):
         self.db.execute("UPDATE admin_sessions SET expires_at=?", (expired,))
         self.assertFalse(self.admin.authenticate(token))
 
-    def test_legacy_password_is_upgraded_after_login(self):
-        legacy = hashlib.sha256(b"secret").hexdigest()
+    def test_wrapped_legacy_password_is_upgraded_after_login(self):
+        legacy_digest = hashlib.sha256(b"secret").hexdigest()
+        wrapped_hash = Admin.hash_password(legacy_digest)
         self.db.execute(
-            "INSERT INTO admins VALUES (?, ?, 1, 0, 'sha256')", ("root", legacy)
+            "INSERT INTO admins VALUES (?, ?, 1, 0, 'argon2id-sha256')",
+            ("root", wrapped_hash),
         )
         self.assertTrue(self.admin.login("secret"))
         password, scheme = self.db.execute(
             "SELECT password,password_scheme FROM admins WHERE username='root'"
         ).fetchone()
         self.assertEqual(scheme, "argon2id")
-        self.assertNotEqual(password, legacy)
+        self.assertNotEqual(password, wrapped_hash)
 
     def test_disabling_admin_revokes_sessions(self):
         self.db.execute(

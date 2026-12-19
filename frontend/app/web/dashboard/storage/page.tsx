@@ -6,7 +6,7 @@ import { adminFetch, readSession } from "../components/admin-client";
 import { PageHeader, SurfaceCard } from "../components/dashboard-surface";
 
 const categories = {
-	media: ["Media", "Files in configured library folders"],
+	media: ["Indexed media", "Files recorded by the library scanner"],
 	metadata: ["Metadata", "Server database and extracted subtitles"],
 	artwork: ["Artwork", "Local, provider, and generated image caches"],
 	trickplay: ["Trickplay", "Playback preview thumbnails"],
@@ -15,14 +15,22 @@ const categories = {
 	lumi: ["Lumi models", "Model files managed by the server"],
 } as const;
 
+type MeasurementStatus = "pending" | "delayed" | "ready" | "failed";
+
 type StorageOverview = {
-	measuredAt: string;
-	totalBytes: number;
+	cacheMeasuredAt: string | null;
+	cacheStatus: MeasurementStatus;
 	categories: {
 		category: keyof typeof categories;
 		bytes: number;
 		unreadablePaths: number;
 	}[];
+	volumes: {
+		path: string;
+		freeBytes: number | null;
+		totalBytes: number | null;
+	}[];
+	volumeStatus: MeasurementStatus;
 };
 
 function formatBytes(bytes: number) {
@@ -33,7 +41,39 @@ function formatBytes(bytes: number) {
 		value /= 1024;
 		unit += 1;
 	}
-	return `${value.toLocaleString(undefined, { maximumFractionDigits: 1 })} ${units[unit]}`;
+	return (
+		value.toLocaleString(undefined, { maximumFractionDigits: 1 }) +
+		" " +
+		units[unit]
+	);
+}
+
+function MeasurementMessage({
+	status,
+	pending,
+	delayed,
+	failed,
+}: {
+	status: MeasurementStatus;
+	pending: string;
+	delayed: string;
+	failed: string;
+}) {
+	if (status === "ready") return null;
+
+	const message = { pending, delayed, failed }[status];
+	return (
+		<p
+			role="status"
+			className={
+				status === "pending"
+					? "text-sm text-[var(--text-2)]"
+					: "text-sm text-[var(--warning)]"
+			}
+		>
+			{message}
+		</p>
+	);
 }
 
 export default function StoragePage() {
@@ -51,23 +91,27 @@ export default function StoragePage() {
 		const load = async (refresh: boolean) => {
 			try {
 				const response = await adminFetch(
-					refresh ? "/api/admin/storage?refresh=true" : "/api/admin/storage",
+					"/api/admin/storage?includePending=true" +
+						(refresh ? "&refresh=true" : ""),
 					session,
 					{ signal: controller.signal },
 				);
-				if (controller.signal.aborted) return;
-				if (response.status === 202) {
-					const seconds = Number(response.headers.get("Retry-After")) || 2;
-					retry = window.setTimeout(() => void load(false), seconds * 1000);
-					return;
-				}
-				if (!response.ok) throw new Error("Storage usage could not be measured.");
+				if (!response.ok) throw new Error("Storage usage is unavailable.");
 				const result: StorageOverview = await response.json();
 				if (controller.signal.aborted) return;
 				setOverview(result);
+				setError("");
+
+				const states = [result.cacheStatus, result.volumeStatus];
+				const delay = states.includes("pending")
+					? 2_000
+					: states.includes("delayed")
+						? 15_000
+						: 0;
+				if (delay) retry = window.setTimeout(() => void load(false), delay);
 			} catch {
 				if (controller.signal.aborted) return;
-				setError("Storage usage could not be measured. Try refreshing.");
+				setError("Storage usage could not be loaded. Try refreshing.");
 			}
 			setLoading(false);
 		};
@@ -79,9 +123,11 @@ export default function StoragePage() {
 		};
 	}, [attempt]);
 
-	const partial = overview?.categories.some(
-		(entry) => entry.unreadablePaths > 0,
-	);
+	const media = overview?.categories.find((entry) => entry.category === "media");
+	const managed =
+		overview?.categories.filter((entry) => entry.category !== "media") ?? [];
+	const partial = managed.some((entry) => entry.unreadablePaths > 0);
+	const managedBytes = managed.reduce((sum, entry) => sum + entry.bytes, 0);
 
 	return (
 		<div className="dashboard-page dashboard-design">
@@ -103,89 +149,140 @@ export default function StoragePage() {
 					</button>
 				}
 			/>
-			<div role="status">
-				{loading && (
-					<p className="mb-4 text-sm text-[var(--text-2)]">
-						Measuring server storage…
-					</p>
-				)}
-			</div>
+			{loading && !overview && (
+				<p role="status" className="mb-4 text-sm text-[var(--text-2)]">
+					Loading storage overview…
+				</p>
+			)}
 			{error && (
 				<p role="alert" className="mb-4 text-sm text-[var(--danger)]">
 					{error}
 				</p>
 			)}
 			{overview && (
-				<SurfaceCard>
-					<div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-2">
-						<div>
-							<h2 className="text-sm font-semibold text-[var(--text)]">
-								Measured storage
-							</h2>
-							<p className="mt-1 text-3xl font-semibold tracking-tight tabular-nums">
-								{formatBytes(overview.totalBytes)}
+				<div className="space-y-4">
+					{media && (
+						<SurfaceCard>
+							<h2 className="text-sm font-semibold">{categories.media[0]}</h2>
+							<p className="mt-1 text-3xl font-semibold tabular-nums">
+								{formatBytes(media.bytes)}
 							</p>
-						</div>
-						<p role="status" className="text-xs text-[var(--text-2)]">
-							Measured{" "}
-							<time dateTime={overview.measuredAt}>
-								{new Date(overview.measuredAt).toLocaleString(undefined, {
-									dateStyle: "medium",
-									timeStyle: "medium",
-								})}
-							</time>
-						</p>
-					</div>
-					<p className="mt-2 text-xs text-[var(--text-2)]">
-						Totals use file sizes in the locations ZenStream tracks.
-					</p>
-					{partial && (
-						<p className="mt-3 text-sm text-[var(--warning)]">
-							Some locations could not be read. Totals include the files that were
-							measured.
-						</p>
+							<p className="mt-2 text-xs text-[var(--text-2)]">
+								{categories.media[1]}.
+							</p>
+						</SurfaceCard>
 					)}
-					<dl className="mt-4 divide-y divide-[var(--border)] border-t border-[var(--border)]">
-						{overview.categories.map(({ category, bytes, unreadablePaths }) => {
-							const [label, description] = categories[category];
-							const share = overview.totalBytes
-								? (bytes / overview.totalBytes) * 100
-								: 0;
-							return (
-								<div
-									key={category}
-									className="grid grid-cols-[minmax(0,1fr)_auto] items-baseline gap-x-3 gap-y-2 py-3"
-								>
-									<dt className="text-sm font-medium">
-										{label}
-										<span className="mt-1 block text-xs font-normal text-[var(--text-2)]">
-											{description}
-										</span>
-									</dt>
-									<dd className="text-right text-sm font-medium tabular-nums">
-										{unreadablePaths > 0 && bytes === 0 ? (
-											<span className="text-xs text-[var(--warning)]">Unavailable</span>
-										) : (
-											formatBytes(bytes)
-										)}
-										{unreadablePaths > 0 && bytes > 0 && (
-											<span className="block text-xs text-[var(--warning)]">Partial</span>
-										)}
-									</dd>
-									<dd
-										aria-hidden="true"
-										className="col-span-2 h-1 overflow-hidden rounded-full bg-[var(--surface-3)]"
+					<SurfaceCard>
+						<h2 className="text-sm font-semibold">Free space by drive or share</h2>
+						<div className="mt-2">
+							<MeasurementMessage
+								status={overview.volumeStatus}
+								pending="Checking available space…"
+								delayed="Some drives or shares are taking longer to respond."
+								failed="Free space could not be refreshed."
+							/>
+						</div>
+						{overview.volumes.length ? (
+							<dl className="mt-3 divide-y divide-[var(--border)] border-t border-[var(--border)]">
+								{overview.volumes.map(({ path, freeBytes, totalBytes }) => (
+									<div
+										key={path}
+										className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 py-3 text-sm"
 									>
+										<dt className="min-w-0 break-all font-medium">{path}</dt>
+										<dd className="tabular-nums">
+											{freeBytes === null || totalBytes === null ? (
+												<span className="text-[var(--warning)]">Unavailable</span>
+											) : (
+												<>
+													{formatBytes(freeBytes)} free{" "}
+													<span className="text-[var(--text-2)]">
+														of {formatBytes(totalBytes)}
+													</span>
+												</>
+											)}
+										</dd>
+									</div>
+								))}
+							</dl>
+						) : (
+							overview.volumeStatus === "ready" && (
+								<p className="text-sm text-[var(--text-2)]">
+									No drives or shares are available.
+								</p>
+							)
+						)}
+					</SurfaceCard>
+					<SurfaceCard>
+						<div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-2">
+							<div>
+								<h2 className="text-sm font-semibold">Managed server data</h2>
+								{overview.cacheMeasuredAt && (
+									<p className="mt-1 text-2xl font-semibold tabular-nums">
+										{formatBytes(managedBytes)}
+									</p>
+								)}
+							</div>
+							{overview.cacheMeasuredAt && (
+								<p className="text-xs text-[var(--text-2)]">
+									Measured{" "}
+									<time dateTime={overview.cacheMeasuredAt}>
+										{new Date(overview.cacheMeasuredAt).toLocaleString(undefined, {
+											dateStyle: "medium",
+											timeStyle: "medium",
+										})}
+									</time>
+								</p>
+							)}
+						</div>
+						<div className="mt-2">
+							<MeasurementMessage
+								status={overview.cacheStatus}
+								pending="Measuring server data in the background…"
+								delayed="The server data measurement is taking longer than expected."
+								failed="Server data could not be measured. Try refreshing."
+							/>
+						</div>
+						{partial && (
+							<p className="mt-3 text-sm text-[var(--warning)]">
+								Some locations could not be read. The total covers the files that were
+								measured.
+							</p>
+						)}
+						{managed.length > 0 && (
+							<dl className="mt-4 divide-y divide-[var(--border)] border-t border-[var(--border)]">
+								{managed.map(({ category, bytes, unreadablePaths }) => {
+									const [label, description] = categories[category];
+									return (
 										<div
-											className="h-full rounded-full bg-[var(--primary)]"
-											style={{ width: `${share}%` }}
-										/>
-									</dd>
-								</div>
-							);
-						})}
-					</dl>
-				</SurfaceCard>
+											key={category}
+											className="grid grid-cols-[minmax(0,1fr)_auto] items-start gap-x-3 py-3 text-sm"
+										>
+											<dt className="font-medium">
+												{label}
+												<span className="mt-1 block text-xs font-normal text-[var(--text-2)]">
+													{description}
+												</span>
+											</dt>
+											<dd className="text-right tabular-nums">
+												{unreadablePaths > 0 && bytes === 0 ? (
+													<span className="text-xs text-[var(--warning)]">Unavailable</span>
+												) : (
+													formatBytes(bytes)
+												)}
+												{unreadablePaths > 0 && bytes > 0 && (
+													<span className="block text-xs text-[var(--warning)]">
+														Partial
+													</span>
+												)}
+											</dd>
+										</div>
+									);
+								})}
+							</dl>
+						)}
+					</SurfaceCard>
+				</div>
 			)}
 		</div>
 	);

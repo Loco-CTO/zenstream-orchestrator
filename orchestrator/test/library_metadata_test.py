@@ -2340,10 +2340,9 @@ class LibraryMetadataTest(unittest.TestCase):
 
         from alembic import command
         from alembic.config import Config
-        from mutagen.flac import FLAC, Picture
-
         from app.catalog import Catalog
         from app.catalog_read_model import CatalogReadModel
+        from mutagen.flac import FLAC, Picture
 
         temp = tempfile.TemporaryDirectory()
         self.addCleanup(temp.cleanup)
@@ -2375,7 +2374,9 @@ class LibraryMetadataTest(unittest.TestCase):
             "VALUES('lib','Music','music',?,CURRENT_TIMESTAMP,CURRENT_TIMESTAMP)",
             (str(root),),
         )
-        db.execute("INSERT INTO user_library_access VALUES('u','lib',CURRENT_TIMESTAMP)")
+        db.execute(
+            "INSERT INTO user_library_access VALUES('u','lib',CURRENT_TIMESTAMP)"
+        )
         db.execute(
             "INSERT INTO library_jobs(id,library_id,kind,created_at) "
             "VALUES('job','lib','scan',CURRENT_TIMESTAMP)"
@@ -2468,11 +2469,15 @@ class LibraryMetadataTest(unittest.TestCase):
         check_title("Restored", "Sidecar")
         self.assertEqual(FLAC(track).pictures[0].data, picture.data)
         self.assertEqual(
-            db.execute("SELECT entity_id,favorite,position_seconds FROM user_item_state"),
+            db.execute(
+                "SELECT entity_id,favorite,position_seconds FROM user_item_state"
+            ),
             [(track_id, 1, 42)],
         )
         self.assertEqual(
-            db.execute("SELECT playlist_id,entity_id,position FROM user_playlist_items"),
+            db.execute(
+                "SELECT playlist_id,entity_id,position FROM user_playlist_items"
+            ),
             [("p", track_id, 0)],
         )
 

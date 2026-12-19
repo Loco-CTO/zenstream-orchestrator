@@ -2778,6 +2778,153 @@ class LibraryMetadataTest(unittest.TestCase):
             ],
         )
 
+    @patch.object(MetadataLanguageSettings, "get", return_value=["en", "fr"])
+    def test_flac_title_rescan(self, _languages):
+        from base64 import b64decode
+
+        from alembic import command
+        from alembic.config import Config
+        from app.catalog import Catalog
+        from app.catalog_read_model import CatalogReadModel
+        from mutagen.flac import FLAC, Picture
+
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        root = Path(temp.name) / "Music"
+        album = root / "Artist" / "Album"
+        album.mkdir(parents=True)
+        track = album / "01. Filename.flac"
+        # 50 ms of mono silence encoded by FFmpeg, with padding removed.
+        track.write_bytes(
+            b64decode(
+                "ZkxhQ4AAACICQAJAAAAAAASVAfQA8AAAAAAAAAAAAAAAAAAAAAAAAAAA//h0CAABjyQAAAB9Xw=="
+            )
+        )
+        audio = FLAC(track)
+        audio["album"] = "Album"
+        audio["artist"] = "Artist"
+
+        project = Path(__file__).resolve().parents[2]
+        database = root.parent / "test.db"
+        config = Config(str(project / "alembic.ini"))
+        config.set_main_option("script_location", (project / "migrations").as_posix())
+        config.set_main_option("sqlalchemy.url", f"sqlite:///{database.as_posix()}")
+        command.upgrade(config, "head")
+        db = DatabaseHandler("sqlite", {}, str(database))
+        self.addCleanup(db.close)
+        db.execute("INSERT INTO users(id,username,password) VALUES('u','user','test')")
+        db.execute(
+            "INSERT INTO libraries(id,name,type,directory,created_at,updated_at) "
+            "VALUES('lib','Music','music',?,CURRENT_TIMESTAMP,CURRENT_TIMESTAMP)",
+            (str(root),),
+        )
+        db.execute(
+            "INSERT INTO user_library_access VALUES('u','lib',CURRENT_TIMESTAMP)"
+        )
+        db.execute(
+            "INSERT INTO library_jobs(id,library_id,kind,created_at) "
+            "VALUES('job','lib','scan',CURRENT_TIMESTAMP)"
+        )
+        catalog = Catalog()
+        catalog.db = db
+        CatalogReadModel(db).rebuild(["en", "fr"])
+        service = MagicMock()
+        lookup = service.client.return_value.search_releases
+        lookup.side_effect = ProviderError("offline")
+
+        def scan(title):
+            audio["title"] = title
+            audio.save()
+            lookup.reset_mock()
+            scanner = LibraryScanner(SimpleNamespace(db=db, update_job=MagicMock()))
+            self._prepare_incremental_scan(scanner)
+            with (
+                patch("app.providers.MetadataService", return_value=service),
+                patch.object(scanner, "_enrich_music_lastfm_group"),
+                patch("app.playback.PlaybackManager"),
+            ):
+                scanner._scan_music("lib", root, "job", lambda: False)
+            lookup.assert_called_once()
+            # Outages must remain retryable. Only definitive misses are cached.
+            key = ("musicbrainz", "search-release", *lookup.call_args.args)
+            with self.assertRaises(type(lookup.side_effect)):
+                scanner._music_provider_cached(key, lambda: lookup(*key[2:]))
+            self.assertEqual(
+                lookup.call_count,
+                1 if isinstance(lookup.side_effect, ProviderNotFoundError) else 2,
+            )
+
+        def check_title(expected, missing):
+            for locale in ("en", "fr"):
+                metadata = catalog.metadata("u", track_id, locale)["metadata"]
+                self.assertEqual(metadata["title"], expected)
+                result = catalog.search("u", expected, locale, 1, 10, "track")
+                self.assertEqual(
+                    [(item["id"], item["name"]) for item in result["items"]],
+                    [(track_id, expected)],
+                )
+                self.assertEqual(
+                    catalog.search("u", missing, locale, 1, 10, "track")["total"], 0
+                )
+
+        scan("Sunflower")
+        (track_id,) = db.execute(
+            "SELECT id FROM library_entities WHERE entity_type='track'"
+        )[0]
+        check_title("Sunflower", "Filename")
+        db.execute(
+            "INSERT INTO user_item_state(user_id,entity_id,favorite,position_seconds,updated_at) "
+            "VALUES('u',?,1,42,CURRENT_TIMESTAMP)",
+            (track_id,),
+        )
+        db.execute(
+            "INSERT INTO user_playlists(id,user_id,name,created_at,updated_at) "
+            "VALUES('p','u','Mix',CURRENT_TIMESTAMP,CURRENT_TIMESTAMP)"
+        )
+        db.execute(
+            "INSERT INTO user_playlist_items(id,playlist_id,entity_id,position,added_at) "
+            "VALUES('entry','p',?,0,CURRENT_TIMESTAMP)",
+            (track_id,),
+        )
+        scan("Moonlight")
+        check_title("Moonlight", "Sunflower")
+
+        (album / "album.nfo").write_text("<album><title>Release</title></album>")
+        picture = Picture()
+        picture.type = 3
+        picture.mime = "image/png"
+        picture.data = b64decode(
+            "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk"
+            "+A8AAQUBAScY42YAAAAASUVORK5CYII="
+        )
+        audio.add_picture(picture)
+        scan("Waterfall")
+        check_title("Waterfall", "Moonlight")
+        lookup.side_effect = ProviderNotFoundError("no match")
+        scan("Evergreen")
+        check_title("Evergreen", "Waterfall")
+        track.with_suffix(".nfo").write_text("<track><title>Sidecar</title></track>")
+        scan("Hidden")
+        check_title("Sidecar", "Hidden")
+        scan("Overridden")
+        check_title("Sidecar", "Overridden")
+        track.with_suffix(".nfo").unlink()
+        scan("Restored")
+        check_title("Restored", "Sidecar")
+        self.assertEqual(FLAC(track).pictures[0].data, picture.data)
+        self.assertEqual(
+            db.execute(
+                "SELECT entity_id,favorite,position_seconds FROM user_item_state"
+            ),
+            [(track_id, 1, 42)],
+        )
+        self.assertEqual(
+            db.execute(
+                "SELECT playlist_id,entity_id,position FROM user_playlist_items"
+            ),
+            [("p", track_id, 0)],
+        )
+
     def test_music_scan_uses_filename_numbers_and_title_fallback(self):
         db, scanner = self._scanner_db()
         try:

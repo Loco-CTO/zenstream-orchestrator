@@ -3506,6 +3506,10 @@ class LibraryScanner:
         return None
 
     def _local_nfo_document(self, entity_id: str) -> dict | None:
+        value = self._local_metadata_document(entity_id)
+        return value if value and value.get("_localNfo") else None
+
+    def _local_metadata_document(self, entity_id: str) -> dict | None:
         if not self._has_table("metadata_cache"):
             return None
         rows = self.db.execute(
@@ -3520,7 +3524,7 @@ class LibraryScanner:
             value = json.loads(rows[0][0] or "{}")
         except (TypeError, ValueError, json.JSONDecodeError):
             return None
-        if not isinstance(value, dict) or not value.get("_localNfo"):
+        if not isinstance(value, dict):
             return None
         value.pop("_imageLanguageSchema", None)
         value.pop("_metadataLocale", None)
@@ -3633,7 +3637,7 @@ class LibraryScanner:
         *,
         base_document: dict | None = None,
     ) -> bool:
-        """Persist one sidecar document and project it over provider metadata."""
+        """Project sidecar metadata or the local title of an unmatched track."""
         file_values = list(files)
         sources = getattr(self, "_local_nfo_sources", {})
         self._local_nfo_sources = sources
@@ -3643,7 +3647,7 @@ class LibraryScanner:
             file_values,
         )
         nfo = self._nfo_file_for_entity(anchor, entity_type, file_values)
-        previous = self._local_nfo_document(entity_id)
+        previous = self._local_metadata_document(entity_id)
         if nfo is None:
             nfo_candidates = [
                 Path(value[0] if isinstance(value, tuple) else value)
@@ -3664,7 +3668,30 @@ class LibraryScanner:
                         "candidates": sorted(str(path.name) for path in nfo_candidates),
                     },
                 )
-            if previous is None:
+            if entity_type == "track" and base_document and base_document.get("title"):
+                # Only the track title belongs here. Album fields and artwork
+                # still come from the parent release.
+                if previous is None and self.db.execute(
+                    "SELECT 1 FROM entity_provider_ids WHERE entity_id=? "
+                    "AND provider='musicbrainz' AND identifier_type='recording'",
+                    (entity_id,),
+                ):
+                    return False
+                if (
+                    previous
+                    and not previous.get("_localNfo")
+                    and previous.get("title") == base_document["title"]
+                ):
+                    return False
+                base_document = {"title": base_document["title"]}
+                self.db.execute(
+                    "INSERT OR IGNORE INTO entity_provider_ids"
+                    "(entity_id,provider,identifier_type,provider_id,is_primary) "
+                    "VALUES(?,'local','track',?,0)",
+                    (entity_id, entity_id),
+                )
+                self._mark_changed(entity_id, metadata_changed=True)
+            elif not previous or not previous.get("_localNfo"):
                 return False
             fallback = base_document
             if fallback is None and entity_type in {"artist", "release", "track"}:
@@ -3683,7 +3710,7 @@ class LibraryScanner:
                 document.pop("_localNfo", None)
                 self._write_local_nfo_cache(entity_id, entity_type, document)
                 self._project_local_nfo(entity_id, entity_type, document)
-                if entity_type in {"artist", "release", "track"}:
+                if entity_type in {"artist", "release"}:
                     self._music_local_metadata[entity_id] = document
                 return True
             self.db.execute(
@@ -5468,24 +5495,23 @@ class LibraryScanner:
                         message=f"Seeded local track {relative_path}",
                     )
                     continue
+            if (
+                entity_type in {"release", "track"}
+                and entity_id in self._music_local_metadata
+                and not music_provider_id
+            ):
+                self.db.execute(
+                    "UPDATE library_entities SET match_status='matched',match_confidence=1.0,match_method='local_metadata',updated_at=? WHERE id=?",
+                    (now(), entity_id),
+                )
+                self._extract_and_reproject(entity_id, entity_type, should_terminate)
+                self.store.update_job(
+                    job_id,
+                    progress_current=index,
+                    message=f"Kept local metadata for {relative_path}",
+                )
+                continue
             if not provider_rows:
-                if (
-                    entity_type in {"release", "track"}
-                    and entity_id in self._music_local_metadata
-                ):
-                    self.db.execute(
-                        "UPDATE library_entities SET match_status='matched',match_confidence=1.0,match_method='local_metadata',updated_at=? WHERE id=?",
-                        (now(), entity_id),
-                    )
-                    self._extract_and_reproject(
-                        entity_id, entity_type, should_terminate
-                    )
-                    self.store.update_job(
-                        job_id,
-                        progress_current=index,
-                        message=f"Kept local metadata for {relative_path}",
-                    )
-                    continue
                 if entity_type in {"season", "episode"} and (parent_id or season_id):
                     logger.warning(
                         "No TVDB provider ID was aggregated; leaving file unresolved type=%s path=%s",

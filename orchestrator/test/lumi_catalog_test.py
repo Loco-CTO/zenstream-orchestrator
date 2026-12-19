@@ -30,7 +30,8 @@ class FakeCatalog:
             "seasons": [self.search_item("season-1", "season")],
         }
 
-    def search_item(self, item_id="series-1", item_type="series"):
+    @staticmethod
+    def search_item(item_id="series-1", item_type="series"):
         return {
             "id": item_id,
             "type": item_type,
@@ -70,7 +71,8 @@ class FakePreferences:
     def __init__(self, _user_id):
         pass
 
-    def metadata_language(self):
+    @staticmethod
+    def metadata_language():
         return {"language": "en"}
 
     def watch_history(self):
@@ -78,7 +80,8 @@ class FakePreferences:
 
 
 class FakeLanguages:
-    def get(self):
+    @staticmethod
+    def get():
         return ["en", "ja"]
 
 

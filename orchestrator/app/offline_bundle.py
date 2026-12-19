@@ -320,7 +320,6 @@ def artwork_descriptors(items, language):
                 for key, value in parse_qsl(url.query)
             ):
                 continue
-                continue
             path = (
                 url.path
                 if not url.netloc and url.path.startswith("/api/catalog/items/")

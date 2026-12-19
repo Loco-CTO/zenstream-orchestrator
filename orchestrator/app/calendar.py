@@ -365,10 +365,11 @@ class ArrCalendarClient:
             if self.connection["provider"] == "sonarr"
             else "v3"
         )
-        return (
+        endpoint = (
             f"{scheme}://{self.connection['address']}:{self.connection['port']}"
-            f"{base}/api/{version}/calendar",
+            f"{base}/api/{version}/calendar"
         )
+        return (endpoint,)
 
     @property
     def endpoint(self) -> str:
@@ -436,17 +437,16 @@ class ArrCalendarClient:
     def fetch(self, start: datetime, end: datetime) -> list[dict]:
         """Fetch events from the configured calendar endpoint."""
         params = self._params(start, end)
+        endpoint = self.endpoint
         started = time.monotonic()
         logger.info(
             "calendar provider request start provider=%s endpoint=%s start=%s end=%s",
             self.connection["provider"],
-            self.endpoint,
+            endpoint,
             params["start"],
             params["end"],
         )
         try:
-            endpoint = self.endpoint
-            attempted_endpoint = endpoint
             response = self._request(endpoint, params)
             if response.status_code == 404:
                 raise ProviderError(f"calendar endpoint was not found: {endpoint}")
@@ -456,7 +456,7 @@ class ArrCalendarClient:
             logger.warning(
                 "calendar provider request failed provider=%s endpoint=%s duration_seconds=%.1f error=%s",
                 self.connection["provider"],
-                attempted_endpoint,
+                endpoint,
                 time.monotonic() - started,
                 error,
             )

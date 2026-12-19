@@ -17,7 +17,6 @@ router = APIRouter()
 @router.get("/api/swagger/", include_in_schema=False)
 async def swagger_ui() -> HTMLResponse:
     """Serve Swagger UI with readable defaults and non-persistent auth."""
-
     response = get_swagger_ui_html(
         openapi_url="/api/openapi.json",
         title="ZenStream API — Swagger UI",

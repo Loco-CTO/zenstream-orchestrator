@@ -7,6 +7,7 @@ import threading
 import time
 import uuid
 from datetime import datetime, timedelta, timezone
+from typing import ClassVar
 
 from app.config import Config
 from app.models.metadata import _fernet
@@ -52,8 +53,8 @@ class Account:
     ACCESS_TOKEN_MINUTES = 15
     REFRESH_TOKEN_DAYS = 30
     MAX_PENDING_SESSION_TOUCHES = 10_000
-    _pending_session_touches: dict[str, str] = {}
-    _session_touch_deadlines: dict[str, float] = {}
+    _pending_session_touches: ClassVar[dict[str, str]] = {}
+    _session_touch_deadlines: ClassVar[dict[str, float]] = {}
     _session_touch_lock = threading.Lock()
 
     def __init__(self):
@@ -329,8 +330,8 @@ class Account:
             )
         )
 
+    @staticmethod
     def _session_response(
-        self,
         *,
         token: str,
         refresh_token: str,
@@ -557,7 +558,8 @@ class Account:
             cls._pending_session_touches[session_id] = seen_at
             if len(cls._pending_session_touches) > cls.MAX_PENDING_SESSION_TOUCHES:
                 oldest = next(
-                    key for key in cls._pending_session_touches if key != session_id
+                    (key for key in cls._pending_session_touches if key != session_id),
+                    session_id,
                 )
                 cls._pending_session_touches.pop(oldest, None)
                 cls._session_touch_deadlines.pop(oldest, None)

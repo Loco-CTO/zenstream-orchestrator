@@ -74,11 +74,13 @@ class MetadataCleanupJobTest(unittest.TestCase):
         store = MagicMock()
         should_terminate = MagicMock(return_value=False)
 
-        with patch("app.jobs.cleanup_orphans", return_value=False) as cleanup:
-            with self.assertRaises(JobTerminated):
-                MetadataCleanupJob(store).run(
-                    "run-1", {"kind": "metadata_cleanup"}, should_terminate
-                )
+        with (
+            patch("app.jobs.cleanup_orphans", return_value=False) as cleanup,
+            self.assertRaises(JobTerminated),
+        ):
+            MetadataCleanupJob(store).run(
+                "run-1", {"kind": "metadata_cleanup"}, should_terminate
+            )
 
         cleanup.assert_called_once()
         self.assertIs(cleanup.call_args.kwargs["should_terminate"], should_terminate)
@@ -2288,7 +2290,8 @@ class CatalogWorkCoordinatorTest(unittest.TestCase):
 
 
 class CatalogWorkSchedulerTest(unittest.TestCase):
-    def _scheduler(self, kind):
+    @staticmethod
+    def _scheduler(kind):
         scheduler = JobScheduler.__new__(JobScheduler)
         scheduler.store = MagicMock()
         scheduler.store.db.execute.side_effect = [

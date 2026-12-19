@@ -4,7 +4,7 @@ import threading
 import time
 import unittest
 from contextlib import contextmanager
-from unittest.mock import patch
+from unittest.mock import AsyncMock, patch
 
 from api.zenstream import application_routes as routes
 from app.config import Config
@@ -14,8 +14,10 @@ from app.models.syncplay import (
     SyncplayGroup,
     SyncplayMembershipConflict,
     pause,
+    projected_position,
     schedule,
 )
+from fastapi import HTTPException
 
 
 class SyncplayModelTests(unittest.TestCase):
@@ -28,7 +30,7 @@ class SyncplayModelTests(unittest.TestCase):
             {
                 "sqlite": {
                     "syncplay_groups": {
-                        "create": "CREATE TABLE syncplay_groups (id TEXT PRIMARY KEY, host_user_id TEXT NOT NULL, host_name TEXT NOT NULL, allow_controls INTEGER NOT NULL DEFAULT 0, item_id TEXT, position REAL NOT NULL DEFAULT 0, playing INTEGER NOT NULL DEFAULT 0, resume INTEGER NOT NULL DEFAULT 0, revision INTEGER NOT NULL DEFAULT 0, timeline_revision INTEGER NOT NULL DEFAULT 0, media_generation INTEGER NOT NULL DEFAULT 0, media_source_id TEXT, media_source_revision TEXT, anchor_position REAL NOT NULL DEFAULT 0, anchor_time REAL NOT NULL DEFAULT 0, effective_at REAL NOT NULL DEFAULT 0, playback_state TEXT NOT NULL DEFAULT 'paused', pause_reason TEXT, host_disconnected_at REAL, ended INTEGER NOT NULL DEFAULT 0, updated REAL NOT NULL)",
+                        "create": "CREATE TABLE syncplay_groups (id TEXT PRIMARY KEY, host_user_id TEXT NOT NULL, host_name TEXT NOT NULL, allow_controls INTEGER NOT NULL DEFAULT 0, item_id TEXT, position REAL NOT NULL DEFAULT 0, playing INTEGER NOT NULL DEFAULT 0, resume INTEGER NOT NULL DEFAULT 0, revision INTEGER NOT NULL DEFAULT 0, timeline_revision INTEGER NOT NULL DEFAULT 0, media_generation INTEGER NOT NULL DEFAULT 0, media_source_id TEXT, media_source_revision TEXT, playback_rate REAL NOT NULL DEFAULT 1, anchor_position REAL NOT NULL DEFAULT 0, anchor_time REAL NOT NULL DEFAULT 0, effective_at REAL NOT NULL DEFAULT 0, playback_state TEXT NOT NULL DEFAULT 'paused', pause_reason TEXT, host_disconnected_at REAL, ended INTEGER NOT NULL DEFAULT 0, updated REAL NOT NULL)",
                         "columns": {},
                     },
                     "syncplay_members": {
@@ -73,6 +75,87 @@ class SyncplayModelTests(unittest.TestCase):
         lobby = routes._redact_syncplay_state(selected, "other", "other-tab")
         self.assertIsNone(lobby["mediaSourceId"])
         self.assertIsNone(lobby["mediaSourceRevision"])
+
+    def test_speed_command_preserves_position_and_readiness(self):
+        group = SyncplayGroup.create("host", "host-tab", "Host")
+        self.assertEqual(group.state()["playbackRate"], 1)
+        with patch("app.models.syncplay.time.time", return_value=100):
+            group.mutate(
+                "host",
+                None,
+                None,
+                lambda cursor, state: group.transition(cursor, state, item_id="movie"),
+            )
+            scheduled = group.mutate(
+                "host",
+                None,
+                None,
+                lambda cursor, state: schedule(group, cursor, state, 30),
+            )
+
+        async def run_inline(function, *args):
+            return function(*args)
+
+        async def command(user, rate, *, operation_id=None, item_id="movie"):
+            data = {"action": "speed", "playbackRate": rate, "itemId": item_id}
+            if operation_id:
+                data["operationId"] = operation_id
+            with (
+                patch.object(
+                    routes,
+                    "_sync_group_context",
+                    new=AsyncMock(return_value=(user, "tab", group, data)),
+                ),
+                patch.object(routes, "run_control", side_effect=run_inline),
+                patch.object(routes.hub, "broadcast", new=AsyncMock()) as broadcast,
+            ):
+                state = await routes.syncplay_command(group.id, None)
+                self.assertEqual(broadcast.await_args.args[0]["group"], state)
+                return state
+
+        with patch("app.models.syncplay.time.time", return_value=100.5):
+            pending = asyncio.run(command("host", 1.5))
+        self.assertEqual(pending["effectiveAt"], 101)
+        self.assertEqual(projected_position(pending, 100.9), 30)
+        self.assertEqual(projected_position(pending, 103), 33)
+        with patch("app.models.syncplay.time.time", return_value=103):
+            slower = asyncio.run(command("host", 0.5, operation_id="speed-1"))
+        self.assertEqual(slower["anchorPosition"], 33)
+        self.assertEqual(projected_position(slower, 105), 34)
+        self.assertEqual(slower["timelineRevision"], scheduled["timelineRevision"])
+        self.assertEqual(slower["members"], scheduled["members"])
+        self.assertEqual(group.state(), slower)
+        self.assertEqual(SyncplayGroup.states(), [slower])
+        self.assertEqual(
+            asyncio.run(command("host", 0.5, operation_id="speed-1")), slower
+        )
+
+        with patch("app.models.syncplay.time.time", return_value=105):
+            paused = group.mutate(
+                "host",
+                None,
+                None,
+                lambda cursor, state: pause(group, cursor, state, "buffering"),
+            )
+            changed_while_paused = asyncio.run(command("host", 2))
+        self.assertEqual(changed_while_paused["anchorPosition"], 34)
+        self.assertEqual(projected_position(changed_while_paused, 110), 34)
+        self.assertEqual(changed_while_paused["pauseReason"], paused["pauseReason"])
+        self.assertTrue(changed_while_paused["resumeWhenReady"])
+
+        for user, rate, item_id, status in (
+            ("viewer", 1.5, "movie", 403),
+            ("host", 1.5, "old-movie", 409),
+            ("host", True, "movie", 400),
+            ("host", "1.5", "movie", 400),
+            ("host", 3, "movie", 400),
+            ("host", float("nan"), "movie", 400),
+        ):
+            with self.subTest(user=user, rate=rate, item_id=item_id):
+                with self.assertRaises(HTTPException) as error:
+                    asyncio.run(command(user, rate, item_id=item_id))
+                self.assertEqual(error.exception.status_code, status)
+        self.assertEqual(group.state(), changed_while_paused)
 
     def test_lifecycle_guards_run_after_transaction_admission(self):
         group = SyncplayGroup.create("host", "host-tab", "Host")

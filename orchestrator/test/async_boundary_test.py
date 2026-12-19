@@ -129,9 +129,11 @@ class ForegroundAndSyncplayBoundaryTests(unittest.TestCase):
             executor = MagicMock()
             executor.submit.side_effect = RuntimeError("executor is shutting down")
             slot = threading.BoundedSemaphore(1)
-            with patch.dict(foreground._lane_slots, {"foreground": slot}):
-                with self.assertRaisesRegex(RuntimeError, "shutting down"):
-                    await foreground._run("foreground", executor, lambda: None)
+            with (
+                patch.dict(foreground._lane_slots, {"foreground": slot}),
+                self.assertRaisesRegex(RuntimeError, "shutting down"),
+            ):
+                await foreground._run("foreground", executor, lambda: None)
 
             self.assertEqual(foreground.metrics()["foreground"]["queue_depth"], 0)
             self.assertTrue(slot.acquire(blocking=False))
@@ -506,14 +508,14 @@ class ForegroundAndSyncplayBoundaryTests(unittest.TestCase):
                 patch.object(application_routes, "hub", new=hub),
                 patch.object(application_routes, "run_control", new=run_control),
                 patch.object(application_routes, "get_logger", return_value=logger),
+                self.assertRaisesRegex(RuntimeError, "database failed"),
             ):
-                with self.assertRaisesRegex(RuntimeError, "database failed"):
-                    await hub.run_lifecycle(
-                        user,
-                        participant,
-                        epoch,
-                        application_routes._mark_disconnected_sync,
-                    )
+                await hub.run_lifecycle(
+                    user,
+                    participant,
+                    epoch,
+                    application_routes._mark_disconnected_sync,
+                )
 
             logger.exception.assert_called_once()
             self.assertEqual(hub._lifecycle_tasks, {})

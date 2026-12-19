@@ -9,7 +9,8 @@ from sqlalchemy.exc import TimeoutError as SQLAlchemyTimeoutError
 
 
 class LibraryRuntimeDispatcherTest(unittest.TestCase):
-    def _runtime(self):
+    @staticmethod
+    def _runtime():
         runtime = LibraryRuntime.__new__(LibraryRuntime)
         runtime.condition = threading.Condition()
         runtime.stop_event = threading.Event()

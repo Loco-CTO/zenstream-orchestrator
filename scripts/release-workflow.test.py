@@ -75,7 +75,7 @@ class CandidateFirstWorkflowTest(unittest.TestCase):
         )
         gate = job_block(coverage, "coverage")
         self.assertIn("needs: [test-coverage, docker-smoke]", gate)
-        self.assertIn("if: always()", gate)
+        self.assertIn("if: ${{ always() && !inputs.coverage_only }}", gate)
         self.assertIn(
             'test "$TEST_RESULT" = success && test "$DOCKER_RESULT" = success', gate
         )

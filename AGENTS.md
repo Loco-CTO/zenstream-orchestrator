@@ -40,6 +40,7 @@ This repository owns the FastAPI Orchestrator, SQLite persistence, catalog scann
 - Windows CI and release both run `scripts/test-windows-runtime.ps1`. The release workflow builds the Windows package once with signing configured, smoke-tests its backend, and then publishes the verified artifacts.
 - Release workflows prepare editable GitHub drafts with verified artifacts. Keep PR history at the bottom of the notes and require a separate `publish-draft` dispatch. RC publication advances only the workflow-managed `preview` branch. Keep its tip on a published release that includes the current `stable` commit. See the Releases section of `README.md`.
 - The `coverage` check requires both the test coverage and production Docker Compose jobs to pass.
+- After pushing a version-counter commit, the main-version workflow calls the coverage steps directly. DeepSource reports use the checked-out commit SHA because `GITHUB_TOKEN` pushes do not trigger push CI.
 - Keep the backend and launcher versions aligned with the release tag, including the RC suffix. The Windows release verifies executable names, product versions, and the packaged backend version.
 
 ## Documentation conventions

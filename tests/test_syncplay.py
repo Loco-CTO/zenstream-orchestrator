@@ -19,7 +19,7 @@ class MemoryDatabase:
                 allow_controls INTEGER, item_id TEXT, position REAL, playing INTEGER,
                 resume INTEGER, revision INTEGER, timeline_revision INTEGER, media_generation INTEGER,
                 anchor_position REAL, anchor_time REAL, effective_at REAL, playback_state TEXT, pause_reason TEXT,
-                host_disconnected_at REAL, ended INTEGER, updated REAL, media_source_id TEXT, media_source_revision TEXT
+                host_disconnected_at REAL, ended INTEGER, updated REAL, media_source_id TEXT, media_source_revision TEXT, playback_rate REAL NOT NULL DEFAULT 1
             );
             CREATE TABLE syncplay_members (
                 group_id TEXT, user_id TEXT, participant_id TEXT, username TEXT,

@@ -2069,8 +2069,10 @@ class MetadataReadService:
         providers: list[str],
         tiers: list[str],
         available: set[str],
-        fields: Iterable[str] = FACT_FIELDS,
+        fields: Iterable[str] | None = None,
     ) -> dict:
+        if fields is None:
+            fields = FACT_FIELDS
         result: dict = {}
         for key in fields:
             for provider in providers:

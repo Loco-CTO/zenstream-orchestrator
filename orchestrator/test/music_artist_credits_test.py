@@ -21,13 +21,16 @@ from fastapi.testclient import TestClient
 
 
 class _SuccessfulIngest:
-    def locales(self):
+    @staticmethod
+    def locales():
         return ["en"]
 
-    def provider_locales(self, _provider, _entity_type):
+    @staticmethod
+    def provider_locales(_provider, _entity_type):
         return [""]
 
-    def ingest_locales(self, _provider, _entity_type, provider_id, _locales, **_kwargs):
+    @staticmethod
+    def ingest_locales(_provider, _entity_type, provider_id, _locales, **_kwargs):
         return {"": {"title": f"Provider {provider_id}"}}
 
 

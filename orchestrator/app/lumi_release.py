@@ -1413,7 +1413,8 @@ class LumiReleaseManager:
             page += 1
         return tuple(candidates)
 
-    def _validate_release_metadata(self, release: Mapping[str, Any], tag: str) -> None:
+    @staticmethod
+    def _validate_release_metadata(release: Mapping[str, Any], tag: str) -> None:
         if release.get("tag_name") != tag:
             raise LumiReleaseError("GitHub returned a different release tag")
         if release.get("draft") is not False:

@@ -435,7 +435,8 @@ class MetadataScanCacheTest(unittest.TestCase):
                 self.batch_records = []
                 self.single_writes = []
 
-            def get(self, *_args):
+            @staticmethod
+            def get(*_args):
                 return None
 
             def put(self, *args):

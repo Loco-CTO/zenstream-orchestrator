@@ -15,7 +15,7 @@ have affected users and administrators sign in or reset their passwords.
 
 Client authentication is implemented in `orchestrator/api/zenstream/client_routes.py` and `orchestrator/app/models/account.py`. Clients that opt into `refresh-v1` use short-lived access tokens with rotating refresh tokens, an idle lifetime, and an absolute session cap. Legacy sessions remain valid and upgrade on authenticated bootstrap; do not introduce a forced logout during migration. Device metadata is optional; a credentials-only login uses the account's legacy device record with an unknown device type.
 
-Keep session behavior consistent across Web and Android: one refresh attempt after an access-token 401, retry the protected request once, clear local state only for definitive refresh 401/403 responses, and retain it for network or server failures. Cookie and encrypted mobile refresh-token storage remain client-specific.
+Keep session behavior consistent across Web, Android and Desktop. Allow one refresh attempt after an access-token 401. Retry the protected request once. Clear local state only for definitive refresh 401/403 responses, and retain it for network or server failures. Cookie and encrypted mobile refresh-token storage remain client-specific.
 
 ## Playback capabilities
 
@@ -141,7 +141,7 @@ also acknowledges `viewerTracking: "hls-v1"` when it binds an HLS media lease
 to a viewer. Segment responses refresh that viewer's activity, including when
 several viewers share a worker.
 
-Web and Android open `/api/ws/playback/viewers/{viewer_id}` with the usual
+For online playback, Web (including Desktop) and Android open `/api/ws/playback/viewers/{viewer_id}` with the usual
 socket ticket for the auth session that negotiated playback. With the socket
 open, administrators can pause or resume the viewer even when media requests
 stop. The socket sends `ready`, followed by `commands` messages with pending

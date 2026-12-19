@@ -9,6 +9,9 @@ contact_links:
   - name: Android client
     url: https://github.com/Loco-CTO/zenstream-mobile/issues
     about: Report problems owned by zenstream-mobile.
+  - name: Desktop client for Windows
+    url: https://github.com/Loco-CTO/zenstream-desktop/issues
+    about: Report Windows player, picture-in-picture, download and installer issues.
   - name: Optional local assistant runtime
     url: https://github.com/Loco-CTO/zenstream-lumi/issues
     about: Report problems owned by zenstream-lumi.

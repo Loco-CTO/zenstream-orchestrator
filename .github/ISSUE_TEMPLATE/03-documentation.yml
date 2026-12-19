@@ -6,11 +6,10 @@ labels:
 body:
   - type: markdown
     attributes:
-      value:
-        Report an issue with the ZenStream API, services, dashboard, and Windows launcher. Search existing
-        issues first. If you are unsure which component owns a problem, submit your best guess and include
-        the affected client and server versions. Remove tokens, passwords, private media paths, and personal
-        conversation content from logs and attachments.
+      value: |
+        Report unclear documentation for the server, administrator dashboard and Windows server launcher. For the Windows player, native controls or local downloads on Windows, use [Desktop issues](https://github.com/Loco-CTO/zenstream-desktop/issues).
+
+        Search existing issues first. If ownership is unclear, include the affected client and server versions. Remove credentials, private media paths and personal content from logs and attachments.
   - type: input
     id: page
     attributes:

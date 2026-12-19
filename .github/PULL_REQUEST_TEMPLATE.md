@@ -15,7 +15,8 @@ For API changes, follow contracts/README.md and regenerate snapshots/fixtures wi
 
 ## Compatibility and rollout
 
-<!-- Describe API, database, runtime, offline-data, or release-order impact.
+<!-- For API changes, note the impact on Web, Android and Desktop, including installed clients with older bundled Web versions.
+Describe API, database, runtime, offline-data, or release-order impact.
 Remove this section if it does not apply. -->
 
 ## Screenshots or recordings

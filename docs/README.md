@@ -25,5 +25,6 @@ Use this index to find the service or interface guide for a change. Current impl
 
 ## Contributing and triage
 
+- [Desktop architecture and Windows integration](https://github.com/Loco-CTO/zenstream-desktop/blob/main/docs/architecture.md)
 - [Contributing](../CONTRIBUTING.md)
 - [Issue and pull request triage](triage.md)

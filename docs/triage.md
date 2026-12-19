@@ -2,6 +2,8 @@
 
 ## Assess a report
 
+Route issues with the Windows player, its installer or native controls to [Desktop](https://github.com/Loco-CTO/zenstream-desktop/issues). Check [Web](https://github.com/Loco-CTO/zenstream/issues) for issues shared with the browser and [Orchestrator](https://github.com/Loco-CTO/zenstream-orchestrator/issues) for server launcher issues.
+
 1. Confirm repository ownership and search for duplicates. Link the original when closing a duplicate. Route misplaced reports with an explanation and a link to the owning repository.
 2. Check versions, reproduction steps, expected/actual behavior, and redacted evidence. Apply `status: needs-info` and ask specific questions when details are missing.
 3. Keep the primary classification and add relevant area/impact labels. Apply `status: confirmed` when a maintainer confirms the problem or accepts a request. Apply `status: blocked` only with a linked or described blocker.
@@ -15,7 +17,7 @@ Issue forms set the classification and `status: needs-triage`. Area, priority, a
 
 ## Managed labels
 
-The managed definitions are in [.github/labels.yml](../.github/labels.yml). Shared labels have the same meanings and colors across the four repositories. Area labels reflect this repository's ownership.
+The managed definitions are in [.github/labels.yml](../.github/labels.yml). Shared labels have the same meanings and colors across ZenStream repositories. Area labels reflect this repository's ownership.
 
 | Label                  | Meaning                                                                 |
 | ---------------------- | ----------------------------------------------------------------------- |

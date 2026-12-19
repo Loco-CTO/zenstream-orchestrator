@@ -11,6 +11,9 @@ Fixtures contain deterministic synthetic values. Credential-shaped values are
 media paths are relative fixture names. The fixtures must not contain real
 credentials, account data, or absolute media paths.
 
+Desktop bundles the Web client and also uses offline endpoints from its Electron host.
+Check changes to those endpoints against the [Desktop download service](https://github.com/Loco-CTO/zenstream-desktop/blob/main/src/downloads.cjs).
+
 To refresh contracts after an API change, run from the Orchestrator repository
 root:
 

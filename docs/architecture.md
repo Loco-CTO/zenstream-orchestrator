@@ -2,7 +2,7 @@
 
 ## Scope and ownership
 
-The Orchestrator is the server boundary for ZenStream. It owns authenticated APIs, account and grant checks, catalog scanning and read models, metadata providers, SQLite persistence, playback negotiation, SyncPlay, calendar integration, jobs, and the optional in-process Lumi host. Web and Android clients consume its APIs; the administrator dashboard and Windows launcher are separate subprojects in this repository.
+The Orchestrator is the server boundary for ZenStream. It owns authenticated APIs, account and grant checks, catalog scanning and read models, metadata providers, SQLite persistence, playback negotiation, SyncPlay, calendar integration, jobs, and the optional in-process Lumi host. Web, Android and [Desktop](https://github.com/Loco-CTO/zenstream-desktop) consume its APIs. The administrator dashboard and Windows server launcher are separate subprojects in this repository.
 
 ## Request and service flow
 
@@ -14,7 +14,7 @@ Domain behavior and long-running work belong in `orchestrator/app/`. Interactive
 
 The curated OpenAPI contract is assembled by `orchestrator/api/zenstream/openapi.py`. `contracts/openapi.json` and the synthetic fixtures are generated from the source handlers and schemas; `contracts/README.md` documents refresh order and checks. Keep exact compatibility exceptions in `contracts/breaking-change-exceptions.md`.
 
-The Web and Android repositories maintain their client models and consume the shared fixtures through `ZENSTREAM_API_FIXTURE_ROOT`. Cross-repository changes should preserve the server contract and client rollout order.
+The Web and Android repositories maintain their client models and consume the shared fixtures through `ZENSTREAM_API_FIXTURE_ROOT`. Desktop bundles the Web client and calls offline endpoints from Electron. Cross-repository changes should preserve the server contract and client rollout order.
 
 ## Administrator UI and Windows host
 

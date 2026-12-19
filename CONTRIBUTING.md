@@ -4,10 +4,11 @@ This repository owns the ZenStream API, services, dashboard, and Windows launche
 
 ## Choose the repository
 
-- [zenstream](https://github.com/Loco-CTO/zenstream/issues): Web client.
-- [zenstream-mobile](https://github.com/Loco-CTO/zenstream-mobile/issues): Android client.
-- [zenstream-orchestrator](https://github.com/Loco-CTO/zenstream-orchestrator/issues): API, services, dashboard, and Windows launcher.
-- [zenstream-lumi](https://github.com/Loco-CTO/zenstream-lumi/issues): Optional local assistant runtime.
+- [Web](https://github.com/Loco-CTO/zenstream/issues) owns the browser client and the interface and player shared with Desktop.
+- [Mobile](https://github.com/Loco-CTO/zenstream-mobile/issues) owns the Android app and its offline storage.
+- [Desktop](https://github.com/Loco-CTO/zenstream-desktop/issues) owns the Windows player, native controls, downloads and installer.
+- [Orchestrator](https://github.com/Loco-CTO/zenstream-orchestrator/issues) owns the API, services, dashboard and Windows server launcher.
+- [Lumi](https://github.com/Loco-CTO/zenstream-lumi/issues) owns the optional local assistant runtime.
 
 Report problems where the behavior is owned. If ownership is unclear, include the affected clients and server versions; maintainers can route the report. Link companion issues instead of copying the same report into all repositories.
 

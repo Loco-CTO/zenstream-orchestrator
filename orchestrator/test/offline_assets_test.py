@@ -5,8 +5,9 @@ from pathlib import Path
 from unittest.mock import AsyncMock, MagicMock, patch
 
 from api.zenstream import offline_routes
+from app.deployment_privacy import DeploymentFastAPI
 from app.offline_assets import OfflineAssetRequest, OfflineAssets, byte_range
-from fastapi import FastAPI, HTTPException
+from fastapi import HTTPException
 from fastapi.testclient import TestClient
 
 from test.offline_asset_queue_test import OfflineAssetQueueTest
@@ -56,7 +57,7 @@ class OfflineOriginalAssetTest(OfflineAssetQueueTest):
         return self.assets.get("viewer", result["id"])
 
     def client(self):
-        app = FastAPI()
+        app = DeploymentFastAPI()
         app.include_router(offline_routes.router)
         auth = patch.object(
             offline_routes,
@@ -114,6 +115,11 @@ class OfflineOriginalAssetTest(OfflineAssetQueueTest):
             },
         )
         self.assertEqual(response.status_code, 206)
+        self.assertEqual(
+            response.headers["x-robots-tag"],
+            "noindex, nofollow, noarchive, nosnippet, noimageindex",
+        )
+        self.assertEqual(response.headers["referrer-policy"], "no-referrer")
         self.assertEqual(response.content, self.content[100:200])
         self.assertEqual(
             response.headers["content-range"], f"bytes 100-199/{len(self.content)}"

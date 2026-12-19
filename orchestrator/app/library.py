@@ -1693,15 +1693,15 @@ class LibraryScanner:
         self.db.write_many(pending)
         pending.clear()
 
-    def _music_inventory_prune(
+    def _music_inventory_deletions(
         self,
         library_id: str,
         current_paths: set[str],
         previous_rows: dict[str, tuple],
         targets: set[str] | None,
-    ) -> None:
+    ) -> list[tuple[str, tuple]]:
         if not self._music_inventory_enabled():
-            return
+            return []
         normalized_deferred = {
             _top_level_key(_path_key(value)) for value in self._scan_deferred_roots
         }
@@ -1723,8 +1723,7 @@ class LibraryScanner:
                     (library_id, path_key),
                 )
             )
-        for offset in range(0, len(pending_writes), 500):
-            self.db.write_many(pending_writes[offset : offset + 500])
+        return pending_writes
 
     def _music_directory_files(self, directory: Path) -> list[Path] | None:
         cached = self._music_directory_cache.get(directory)
@@ -2049,6 +2048,7 @@ class LibraryScanner:
                 targets, movie_root_entries = self._movie_reconcile_targets(
                     root, targets
                 )
+            self._pending_inventory_deletions = []
             stage_context = {"root": str(root)}
             if targets is not None:
                 stage_context["targetCount"] = len(targets)
@@ -2086,10 +2086,6 @@ class LibraryScanner:
                     library_id, root, job_id, should_terminate, targets
                 )
             self._check_termination(should_terminate)
-            if not count:
-                self._protect_empty_media_scan(
-                    library_id, root, targets, should_terminate
-                )
             self._scan_complete = True
             if library["type"] == "music":
                 self.store.update_job(job_id, scan_stats=self._music_scan_stats_json())
@@ -2116,6 +2112,7 @@ class LibraryScanner:
             )
             if series_move_snapshot:
                 self._reconcile_moved_series(series_move_snapshot)
+            self._protect_media_scan(library_id, root, targets, should_terminate)
             self._set_stage(job_id, "Pruning entities without playable media")
             concurrent_reconcile = targets is None and bool(
                 self.db.execute(
@@ -2140,6 +2137,9 @@ class LibraryScanner:
                 else self._prune_missing_entities(library_id, root, targets=targets)
             )
             if library["type"] == "music" and not concurrent_reconcile:
+                deletions = self._pending_inventory_deletions
+                for offset in range(0, len(deletions), 500):
+                    self.db.write_many(deletions[offset : offset + 500])
                 self._remove_orphan_music_artists(library_id)
             self._set_stage(job_id, "Refreshing catalog read model")
             removed = rejected | missing
@@ -2390,40 +2390,57 @@ class LibraryScanner:
             | set(self._scan_provider_identity_changed)
         )
 
-    def _protect_empty_media_scan(
+    def _protect_media_scan(
         self,
         library_id: str,
         root: Path,
         targets: set[str] | None,
         should_terminate: Callable[[], bool],
     ) -> None:
-        # Run before either rejected-root or missing-path cleanup. A complete
-        # traversal of an empty replacement mount is not proof of deletion.
-        if not self.db.execute(
-            "SELECT 1 FROM library_entities "
-            "WHERE library_id=? AND entity_type IN ('movie','episode','track') LIMIT 1",
-            (library_id,),
+        # Moves restore the original ID to the seen set. New discoveries
+        # and shared containers (e.g. an artist) cannot establish continuity.
+        created = set(self._scan_created_ids)
+        previous = {
+            entity_id
+            for (entity_id,) in self.db.execute(
+                "SELECT id FROM library_entities WHERE library_id=? "
+                "AND entity_type IN ('movie','episode','track')",
+                (library_id,),
+            )
+            if entity_id not in created
+        }
+        if not previous or any(
+            entity_id in self._scan_seen_ids
+            and (
+                entity_id not in self._scan_rejected_ids
+                or entity_id in self._scan_reconciled_ids
+            )
+            for entity_id in previous
         ):
             return
         if targets is not None:
             target_keys = {_top_level_key(target) for target in targets}
             if not target_keys:
                 return
-            # A zero-count targeted traversal is normal after removing one
+            # A targeted traversal without matches is normal after removing one
             # item. Require evidence of playable media outside its scope, not
             # merely that the other catalog rows (or empty folders) still exist.
             paths = self.db.execute(
-                "SELECT file.relative_path FROM library_entities entity "
+                "SELECT entity.id,file.relative_path FROM library_entities entity "
                 "JOIN media_files file ON file.entity_id=entity.id AND file.role='media' "
                 "WHERE entity.library_id=?",
                 (library_id,),
             )
-            for (path,) in paths:
+            for entity_id, path in paths:
                 self._check_termination(should_terminate)
-                if _top_level_key(path) not in target_keys and (root / path).is_file():
+                if (
+                    entity_id in previous
+                    and _top_level_key(path) not in target_keys
+                    and (root / path).is_file()
+                ):
                     return
         raise EmptyMediaScanHeld(
-            "Scan stopped: no playable media found in this previously populated library. "
+            "Scan stopped: no previously indexed media matched this scan. "
             "The catalog and saved state were kept. Check the media mount and scan again."
         )
 
@@ -11359,7 +11376,7 @@ class LibraryScanner:
         scan_check_termination()
         drain_pending(publish=True, all_pending=True)
         self._flush_music_inventory_writes()
-        self._music_inventory_prune(
+        self._pending_inventory_deletions = self._music_inventory_deletions(
             library_id,
             current_inventory_paths,
             previous_inventory,

@@ -79,6 +79,23 @@ class ServerSetupTest(unittest.TestCase):
             "password": "example-password-123",
         }
 
+    def test_admin_export_and_legacy_routes(self):
+        with patch.object(application_routes, "web_root", self.root):
+            for route in ("admin", "admin/settings", "web/dashboard", "web/login"):
+                folder = self.root / route
+                folder.mkdir(parents=True)
+                (folder / "index.html").write_text(route)
+                self.assertEqual(self.client.get(f"/{route}/").text, route)
+            self.assertEqual(self.client.get("/admin").text, "admin")
+            self.assertEqual(self.client.get("/admin/unknown/").status_code, 404)
+            (self.root / "private.txt").write_text("private")
+            self.assertEqual(
+                self.client.get("/admin/%2e%2e/private.txt").status_code, 404
+            )
+            for path in ("/admin/setup", "/admin/setup/"):
+                response = self.client.get(path, follow_redirects=False)
+                self.assertEqual(response.headers["location"], "/web/setup/")
+
     def test_claim_resume_and_complete(self):
         db = self.start()
         self.assertFalse(db.execute("SELECT username FROM admins"))

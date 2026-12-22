@@ -59,9 +59,7 @@ export default function AdminLogin() {
 			const setup = await fetch(apiUrl("/api/setup/status"), { cache: "no-store" })
 				.then((response) => (response.ok ? response.json() : null))
 				.catch(() => null);
-			router.push(
-				setup?.state === "configuring" ? "/web/setup/" : "/web/dashboard/",
-			);
+			router.push(setup?.state === "configuring" ? "/web/setup/" : "/admin/");
 		} catch {
 			setError("Unable to reach the Orchestrator.");
 		} finally {

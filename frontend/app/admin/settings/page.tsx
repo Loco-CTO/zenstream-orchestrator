@@ -1,0 +1,243 @@
+"use client";
+
+import { useState, useEffect } from "react";
+import {
+	adminFetch,
+	readSession,
+} from "../../web/dashboard/components/admin-client";
+import {
+	PageHeader,
+	SurfaceCard,
+} from "../../web/dashboard/components/dashboard-surface";
+
+const fields = {
+	publicWebUrl: [
+		"Public web URL",
+		"ZENSTREAM_PUBLIC_WEB_URL",
+		"Address used for web links. Leave empty to use the default.",
+	],
+	corsOrigins: [
+		"Allowed browser origins",
+		"CORS_ORIGINS",
+		"One HTTP or HTTPS origin per line, without paths or wildcards.",
+	],
+	neteaseLyrics: [
+		"NetEase lyrics",
+		"ZENSTREAM_NETEASE_LYRICS",
+		"Allow lyrics lookup through NetEase.",
+	],
+	utaiteMetadata: [
+		"Utaite metadata",
+		"ZENSTREAM_UTAITE_METADATA",
+		"Allow Utaite metadata lookups.",
+	],
+} as const;
+type Key = keyof typeof fields;
+const keys = Object.keys(fields) as Key[];
+type Value = string | string[] | boolean;
+type Snapshot = {
+	revision: number;
+	settings: Record<
+		Key,
+		{ value: Value; source: string; editable: boolean; restartRequired: boolean }
+	>;
+};
+type Draft = Partial<Record<Key, string | boolean>>;
+
+async function request(
+	method: "GET" | "POST" | "PATCH",
+	body?: string,
+): Promise<Snapshot> {
+	const session = readSession();
+	if (!session) throw new Error("Sign in again.");
+	const response = await adminFetch(
+		"/api/admin/settings" + (method === "POST" ? "/validate" : ""),
+		session,
+		{
+			method,
+			cache: "no-store",
+			headers: body ? { "Content-Type": "application/json" } : undefined,
+			body,
+		},
+	);
+	if (response.status === 403)
+		throw new Error("Only a root administrator can manage server settings.");
+	if (response.status === 409)
+		throw new Error(
+			"Settings changed elsewhere. Copy your edits and reload before saving.",
+		);
+	if (response.status === 422)
+		throw new Error(
+			"Check the public URL and allowed origins. Environment overrides cannot be changed here.",
+		);
+	if (!response.ok)
+		throw new Error(
+			"Unable to access server settings. Reload to check the saved values.",
+		);
+	return response.json();
+}
+function display(value: Value) {
+	return Array.isArray(value) ? value.join("\n") : value;
+}
+export default function Settings() {
+	const [saved, setSaved] = useState<Snapshot>();
+	const [draft, setDraft] = useState<Draft>({});
+	const [preview, setPreview] = useState<Snapshot>();
+	const [message, setMessage] = useState("");
+	const [busy, setBusy] = useState(false);
+	useEffect(() => {
+		request("GET")
+			.then(setSaved)
+			.catch((error) => setMessage(error.message));
+	}, []);
+	const changes: Partial<Record<Key, Value>> = {};
+	for (const key of keys) {
+		const input = draft[key];
+		if (input === undefined || !saved?.settings[key].editable) continue;
+		const value =
+			typeof input === "boolean"
+				? input
+				: key === "corsOrigins"
+					? input
+							.split("\n")
+							.map((s) => s.trim())
+							.filter(Boolean)
+					: input.trim();
+		if (JSON.stringify(value) !== JSON.stringify(saved.settings[key].value))
+			changes[key] = value;
+	}
+	function edit(key: Key, value: string | boolean) {
+		setDraft({ ...draft, [key]: value });
+		setPreview(undefined);
+		setMessage("");
+	}
+	async function submit() {
+		if (!saved || busy) return;
+		setBusy(true);
+		try {
+			const result = await request(
+				preview ? "PATCH" : "POST",
+				JSON.stringify({ revision: saved.revision, settings: changes }),
+			);
+			if (preview) {
+				setSaved(result);
+				setDraft({});
+				setPreview(undefined);
+				setMessage("Server settings saved.");
+			} else {
+				setPreview(result);
+				setMessage("Review the changes below before saving.");
+			}
+		} catch (error) {
+			setPreview(undefined);
+			setMessage(error instanceof Error ? error.message : "Request failed.");
+		} finally {
+			setBusy(false);
+		}
+	}
+	return (
+		<div className="max-w-3xl space-y-6">
+			<PageHeader
+				title="Server settings"
+				description="Manage network access and metadata preferences for this installation."
+			/>
+			{saved && (
+				<>
+					<p className="console-muted text-sm">
+						Revision {saved.revision} · Environment overrides are read-only.
+					</p>
+					{keys.some((k) => saved.settings[k].restartRequired) && (
+						<p role="status" className="text-amber-300">
+							Restart the Orchestrator to apply saved network changes.
+						</p>
+					)}
+					{["Network", "Metadata"].map((title, index) => (
+						<SurfaceCard key={title} className="p-6">
+							<h2 className="text-xl font-bold">{title}</h2>
+							<p className="console-muted text-sm mt-2">
+								{index
+									? "Changes apply immediately."
+									: "Changes take effect after a server restart."}
+							</p>
+							{keys.slice(index * 2, index * 2 + 2).map((key) => {
+								const item = saved.settings[key],
+									value = draft[key] ?? display(item.value);
+								const props = {
+									id: key,
+									disabled: busy || !item.editable,
+									className:
+										"console-input mt-3 w-full rounded-xl px-4 py-3 text-sm disabled:opacity-60",
+								};
+								return (
+									<div key={key} className="mt-6">
+										<div className="flex flex-wrap items-center justify-between gap-2">
+											<label htmlFor={key} className="font-semibold">
+												{fields[key][0]}
+											</label>
+											<span className="console-muted text-xs">
+												{item.editable ? item.source : fields[key][1]}
+												{item.restartRequired ? " · Restart pending" : ""}
+											</span>
+										</div>
+										<p className="console-muted mt-1 text-sm">{fields[key][2]}</p>
+										{typeof value === "boolean" ? (
+											<input
+												{...props}
+												className="mt-3 size-5 accent-teal-300"
+												type="checkbox"
+												checked={value}
+												onChange={(e) => edit(key, e.target.checked)}
+											/>
+										) : key === "corsOrigins" ? (
+											<textarea
+												{...props}
+												rows={4}
+												value={value}
+												onChange={(e) => edit(key, e.target.value)}
+											/>
+										) : (
+											<input
+												{...props}
+												type="url"
+												value={value}
+												onChange={(e) => edit(key, e.target.value)}
+											/>
+										)}
+									</div>
+								);
+							})}
+						</SurfaceCard>
+					))}
+				</>
+			)}
+			<p role="status">{message || (!saved ? "Loading settings…" : "")}</p>
+			{preview && (
+				<SurfaceCard className="p-6 space-y-3">
+					{keys
+						.filter((k) => k in changes)
+						.map((k) => (
+							<div key={k}>
+								<strong>{fields[k][0]}</strong>
+								<p className="whitespace-pre-wrap break-all">
+									{String(display(preview.settings[k].value)) || "Empty"}
+									{preview.settings[k].restartRequired ? " · Restart required" : ""}
+								</p>
+							</div>
+						))}
+				</SurfaceCard>
+			)}
+			<div className="flex gap-5 pb-8">
+				<button
+					className="rounded-xl bg-teal-300 px-5 py-3 font-semibold text-black disabled:opacity-50"
+					disabled={busy || !Object.keys(changes).length}
+					onClick={submit}
+				>
+					{preview ? "Save changes" : "Review changes"}
+				</button>
+				<button disabled={busy} onClick={() => window.location.reload()}>
+					Discard and reload
+				</button>
+			</div>
+		</div>
+	);
+}

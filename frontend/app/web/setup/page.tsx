@@ -42,7 +42,7 @@ export default function ServerSetup() {
 			const status = await request("/api/setup/status");
 			if (!active) return;
 			if (status.state === "ready") {
-				router.replace("/web/dashboard/");
+				router.replace("/admin/");
 				return;
 			}
 			if (status.claimRequired) {
@@ -103,7 +103,7 @@ export default function ServerSetup() {
 				setStage("review");
 			} else if (stage === "review") {
 				await request("/api/admin/setup/complete", "POST");
-				router.replace("/web/dashboard/");
+				router.replace("/admin/");
 			} else window.location.reload();
 		} catch (reason) {
 			setError(

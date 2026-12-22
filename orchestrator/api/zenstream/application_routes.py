@@ -805,9 +805,21 @@ async def dashboard(path: str = ""):
     )
 
 
+@router.get("/admin/setup", include_in_schema=False)
 @router.get("/admin/setup/", include_in_schema=False)
 async def setup_alias():
     return RedirectResponse("/web/setup/")
+
+
+@router.get("/admin/{path:path}", include_in_schema=False)
+async def central_dashboard(path: str = ""):
+    root = web_root / "admin"
+    asset = await run_control(_contained_static_file, root, path)
+    if asset is None:
+        asset = await run_control(_contained_static_file, root, path, "index.html")
+    if asset is None:
+        raise HTTPException(404)
+    return FileResponse(asset)
 
 
 @router.get("/api/setup/status")

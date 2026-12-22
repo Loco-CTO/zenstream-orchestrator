@@ -67,7 +67,7 @@ python -m pip install -r requirements.txt
 python orchestrator/init.py
 ```
 
-With the port from `.env.example`, open the dashboard at `http://127.0.0.1:9088/web/`. The backend can run without the frontend build, but `/web/` will return 503 until the dashboard assets are built and the backend is restarted.
+With the port from `.env.example`, open the dashboard at `http://127.0.0.1:9088/admin/`. Existing `/web/` links remain available. Root administrators can review and save [server settings](docs/server-settings.md) at `/admin/settings/`. The backend can run without the frontend build, but `/web/` will return 503 until the dashboard assets are built and the backend is restarted.
 
 ## Deployment
 
@@ -79,7 +79,7 @@ Copy `.env.example` to `.env`. Set `SECRET_KEY`, an existing host `LIBRARY_PATH`
 docker compose up -d --build
 ```
 
-Docker mounts media read-only at `/media` and metadata at `/app/sqlite`. Add `/media` (or a child directory) as the library path in the administrator dashboard. The dashboard is available at `http://localhost:9088/web/` by default. Use `docker compose logs -f orchestrator` to view startup output and `docker compose down` to stop the service without deleting the host directories.
+Docker mounts media read-only at `/media` and metadata at `/app/sqlite`. Add `/media` (or a child directory) as the library path in the administrator dashboard. The dashboard is available at `http://localhost:9088/admin/` by default. Use `docker compose logs -f orchestrator` to view startup output and `docker compose down` to stop the service without deleting the host directories.
 
 ### Native
 
@@ -99,7 +99,7 @@ The Windows x64 launcher starts the Orchestrator and administrator dashboard. To
 
 On a new Windows profile, complete setup in the launcher. Confirm the data folder and connection settings, start the server, create your root administrator or enter the existing administrator sign-in, then connect your first media folder. The launcher queues a library scan and offers to open the dashboard when setup finishes. The installer's **Open first-run configuration** option opens this guide for new profiles and the Configuration tab for existing profiles.
 
-Use the launcher's Configuration tab to set the server host and port, public web URL, metadata path, and secret key. The dashboard opens at `http://127.0.0.1:9088/web/` by default. Use the Logs tab when the backend needs attention.
+Use the launcher's Configuration tab to set the server host and port, public web URL, metadata path, and secret key. The launcher opens `http://127.0.0.1:9088/web/` by default. Sign-in leads to the central dashboard. Use the Logs tab when the backend needs attention.
 
 Use **Configuration → Media tools and playback → NetEase lyrics** to change the lyrics fallback, then save and restart the backend.
 

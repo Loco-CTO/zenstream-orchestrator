@@ -8,6 +8,12 @@ Keep the same `METADATA_PATH`, library mounts and public server address. The exi
 
 For a stronger check, read `SELECT instance_id FROM offline_server WHERE id=1` on the stopped original installation (revision 0064 or later) and pin that value in the deployment as `ZENSTREAM_EXPECTED_INSTANCE_ID`. A pinned deployment refuses to create a new database or accept a different server. Do not set the pin before the first installation. An entirely empty replacement mount is indistinguishable from a new installation without an external pin.
 
+## Administrator dashboard
+
+Open `/admin/` on the Orchestrator origin. The existing dashboard pages under `/web/dashboard/` use the same administrator cookie. Keep both prefixes, `/_next/` and `/api/` forwarded to the Orchestrator when configuring a reverse proxy. Deploy the complete frontend export alongside the server.
+
+Root administrators can open **Server settings** at `/admin/settings/`. Edit the public web URL, allowed browser origins or metadata preferences, then select **Review changes** and **Save changes**. Changes to network settings require a server restart. Environment overrides appear read-only. If another administrator saves first, copy your edits before discarding and reloading. The server rejects stale revisions.
+
 ## First-run setup
 
 A new installation opens the wizard at `/web/setup/`. The `/admin/setup/` shortcut redirects there. The existing `/web/` entry point continues to serve sign-in for configured servers. Use a trusted local connection or HTTPS. Restrict the metadata directory to the server operator, including its Windows ACLs and Docker host permissions.

@@ -67,7 +67,7 @@ python -m pip install -r requirements.txt
 python orchestrator/init.py
 ```
 
-With the port from `.env.example`, open the dashboard at `http://127.0.0.1:9088/admin/`. Existing `/web/` links remain available. Root administrators can review and save [server settings](docs/server-settings.md) at `/admin/settings/`. The backend can run without the frontend build, but `/web/` will return 503 until the dashboard assets are built and the backend is restarted.
+With the port from `.env.example`, open the dashboard at `http://127.0.0.1:9088/admin/`. Existing `/web/` links remain available. Administrators can manage [metadata provider keys](METADATA.md#bundled-metadata-plugins) at `/admin/providers/`. Root administrators can review and save [server settings](docs/server-settings.md) at `/admin/settings/`. The backend can run without the frontend build, but `/web/` will return 503 until the dashboard assets are built and the backend is restarted.
 
 ## Deployment
 

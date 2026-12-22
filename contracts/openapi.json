@@ -10476,6 +10476,19 @@
       "ProviderCredentialRequest": {
         "additionalProperties": true,
         "properties": {
+          "apiKey": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Apikey",
+            "writeOnly": true
+          },
           "clear": {
             "anyOf": [
               {
@@ -10504,6 +10517,55 @@
             "description": "Provider API key or credential. It is never returned.",
             "title": "Credential",
             "writeOnly": true
+          },
+          "credentialType": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Credentialtype"
+          },
+          "pin": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Pin",
+            "writeOnly": true
+          },
+          "useStored": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Usestored"
+          },
+          "validate": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Validate"
           }
         },
         "title": "ProviderCredentialRequest",
@@ -22294,6 +22356,124 @@
         ]
       }
     },
+    "/api/admin/metadata/plugins": {
+      "get": {
+        "description": "List bundled metadata plugins. This administrator operation manages provider, locale, refresh, or calendar integration state. Method: `GET`; path: `/api/admin/metadata/plugins`.",
+        "operationId": "get_api_admin_metadata_plugins",
+        "parameters": [
+          {
+            "description": "Legacy administrator identity header retained for dashboard compatibility.",
+            "in": "header",
+            "name": "Username",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Username"
+            }
+          },
+          {
+            "description": "Sensitive legacy administrator credential; never log this value.",
+            "in": "header",
+            "name": "TOKEN",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Token",
+              "writeOnly": true
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MetadataPlugins"
+                }
+              }
+            },
+            "description": "The operation completed successfully."
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is malformed or contains an unsupported value."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Authentication is required or the supplied credential has expired."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The authenticated principal is not allowed to perform this operation."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The requested resource is not available to this principal."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The resource is in conflict or the supplied revision is stale."
+          }
+        },
+        "security": [
+          {
+            "AdminSessionCookie": []
+          },
+          {
+            "AdminTokenHeader": [],
+            "AdminUsernameHeader": []
+          }
+        ],
+        "summary": "List bundled metadata plugins",
+        "tags": [
+          "Admin · Metadata & Integrations"
+        ]
+      }
+    },
     "/api/admin/metadata/providers": {
       "get": {
         "description": "Get metadata provider status. This administrator operation manages provider, locale, refresh, or calendar integration state. Method: `GET`; path: `/api/admin/metadata/providers`.",
@@ -22431,6 +22611,18 @@
               ],
               "title": "Provider",
               "type": "string"
+            }
+          },
+          {
+            "description": "redact value supplied in the query component.",
+            "example": false,
+            "in": "query",
+            "name": "redact",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Redact",
+              "type": "boolean"
             }
           },
           {

@@ -10,11 +10,12 @@ from datetime import datetime, timedelta, timezone
 from app.config import Config
 from app.language_registry import normalize_metadata_locale
 from app.metadata_domain import ARTWORK_CATEGORY_SET
+from app.metadata_plugins import PLUGINS, invalidate
 from cryptography.fernet import Fernet, InvalidToken
 
 IMAGE_LANGUAGE_SCHEMA = 3
 
-PROVIDERS = {"tmdb", "tvdb", "lastfm"}
+PROVIDERS = {key for key, plugin in PLUGINS.items() if plugin.types}
 DEFAULT_METADATA_LOCALES = ["en"]
 PREFER_NO_LANGUAGE_FOR_BACKDROP_KEY = "prefer_no_language_for_backdrop"
 DEFAULT_PREFER_NO_LANGUAGE_FOR_BACKDROP = False
@@ -385,13 +386,12 @@ class MetadataCredentials:
     def __init__(self):
         self.db = Config().database
 
-    def configured(self) -> dict:
+    def configured(self, *, redact=False) -> dict:
         rows = self.db.execute(
             "SELECT provider, credential_type, validated_at, updated_at FROM metadata_credentials ORDER BY provider"
         )
         values = {}
         for provider, credential_type, validated_at, updated_at in rows:
-            credential = self.get(provider) or {}
             values[provider] = {
                 "configured": True,
                 "credentialType": credential_type,
@@ -401,22 +401,28 @@ class MetadataCredentials:
             # API keys are write-only in the administrator dashboard. Keep
             # the existing TMDB/TVDB response shape for compatibility, but do
             # not expose a Last.fm key after it has been saved.
-            if provider != "lastfm":
+            if not redact and provider in PLUGINS and PLUGINS[provider].legacy_readback:
+                credential = self.get(provider) or {}
                 values[provider]["credential"] = (
                     credential.get("value") or credential.get("apiKey") or ""
                 )
         for provider in sorted(PROVIDERS):
             values.setdefault(provider, {"configured": False, "validatedAt": None})
-        values["musicbrainz"] = {
-            "configured": True,
-            "credentialType": "built_in",
-            "validatedAt": None,
-        }
+        for key, plugin in PLUGINS.items():
+            if not plugin.types:
+                values[key] = {
+                    "configured": True,
+                    "credentialType": "built_in",
+                    "validatedAt": None,
+                }
         return values
 
     def get(self, provider: str) -> dict | None:
-        if provider == "musicbrainz":
-            return {}
+        return self.read_with_type(provider)[0]
+
+    def read_with_type(self, provider):
+        if provider in PLUGINS and not PLUGINS[provider].types:
+            return {}, "built_in"
         if provider not in PROVIDERS:
             raise ValueError("Unsupported metadata provider")
         rows = self.db.execute(
@@ -424,11 +430,11 @@ class MetadataCredentials:
             (provider,),
         )
         if not rows:
-            return None
+            return None, "api_key"
         try:
             return json.loads(
                 _fernet().decrypt(rows[0][0].encode("ascii")).decode("utf-8")
-            )
+            ), rows[0][1]
         except (InvalidToken, ValueError, json.JSONDecodeError) as error:
             raise ValueError(
                 "Stored provider credential cannot be decrypted; enter it again."
@@ -451,6 +457,7 @@ class MetadataCredentials:
             "validated_at=excluded.validated_at, updated_at=excluded.updated_at",
             (provider, ciphertext, credential_type, now, now),
         )
+        invalidate(provider)
 
     def clear(self, provider: str) -> None:
         if provider not in PROVIDERS:
@@ -458,6 +465,7 @@ class MetadataCredentials:
         self.db.execute(
             "DELETE FROM metadata_credentials WHERE provider = ?", (provider,)
         )
+        invalidate(provider)
 
     def mark_validated(self, provider: str) -> None:
         self.db.execute(

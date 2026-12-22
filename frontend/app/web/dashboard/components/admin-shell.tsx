@@ -36,6 +36,7 @@ const links = [
 	["Calendar", "/web/dashboard/calendar", IconCalendar],
 	["Bazarr", "/web/dashboard/bazarr", IconLanguage],
 	["Webhooks", "/web/dashboard/webhooks", IconWebhook],
+	["Providers", "/admin/providers", IconKey],
 	["Metadata", "/web/dashboard/metadata", IconDatabase],
 	["Playback", "/web/dashboard/playback", IconPlayerPlay],
 	["Lumi", "/web/dashboard/lumi", IconBrain],

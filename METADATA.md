@@ -199,3 +199,17 @@ releases read their own directory-level artwork.
 Local artwork takes precedence over provider artwork for the served image, and
 the previous provider selection is retained as a fallback if the local file is
 removed.
+
+## Bundled metadata plugins
+
+Open **Providers** at `/admin/providers/` or use the existing Metadata page. Both use the same administrator session and credential store. TMDB accepts a v3 key or v4 read token. TheTVDB accepts a key and optional subscriber PIN. Last.fm accepts an API key. MusicBrainz and Cover Art Archive need no credentials. Language, local artwork, refresh and fallback rules remain on the Metadata page.
+
+Use **Test new key** before replacing a credential or **Test saved key** to verify an existing one without retrieving it. **Validate and save** validates before writing. Supply the PIN again when replacing a TheTVDB key. Saving Last.fm retains the existing missing-metadata backfill. Clearing a credential leaves provider IDs, cached documents, artwork and local metadata intact. A running request may finish with the old key. The next client lookup in the same server process picks up the change.
+
+Preserve the database and original `SECRET_KEY` together. The upgrade uses existing encrypted rows in place. No import, rescan or key rotation is required.
+
+### Adapter and API compatibility
+
+The trusted registry in `orchestrator/app/metadata_plugins.py` binds stable provider IDs to client factories, credential formats and optional PIN support. New adapters ship with the server and implement the operations used by their media types. The dashboard cannot upload executable plugins or redirect keys to arbitrary endpoints.
+
+Authenticated administrators can read `GET /api/admin/metadata/plugins` for redacted descriptors. The dashboard sends `PUT /api/admin/metadata/providers/{provider}?redact=true` and uses `POST /api/admin/metadata/providers/{provider}/test` with `{"useStored":true}` for a saved credential. Test calls do not save credentials. Keep the legacy administrator GET and default PUT responses private. They retain TMDB and TheTVDB credential readback for older clients. Never log credential request bodies or legacy responses.

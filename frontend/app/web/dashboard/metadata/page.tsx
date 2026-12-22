@@ -1,25 +1,12 @@
 "use client";
 
-import { FormEvent, useEffect, useState } from "react";
-import {
-	IconCheck,
-	IconKey,
-	IconMusic,
-	IconPlus,
-	IconRefresh,
-	IconX,
-} from "@tabler/icons-react";
+import { useEffect, useState } from "react";
+import { IconMusic, IconPlus, IconRefresh, IconX } from "@tabler/icons-react";
 import { adminFetch, readSession, Session } from "../components/admin-client";
 import { PageHeader, StatusMessage } from "../components/dashboard-surface";
 import { ArtistArtworkSettings } from "./artist-artwork-settings";
 
-type ProviderState = {
-	configured: boolean;
-	credential?: string;
-	credentialType?: string;
-	validatedAt?: string | null;
-};
-type ProviderMap = Record<string, ProviderState>;
+import { ProviderCards } from "../../../admin/providers/provider-cards";
 type LanguageOption = { value: string; label: string };
 type ArtworkSetting = { enabled: boolean; maxAgeDays: number };
 type RefreshItemSetting = {
@@ -137,13 +124,8 @@ const defaultRefreshSettings: RefreshSettings = {
 };
 
 export default function MetadataPage() {
+	const [providerRefresh, refreshProviders] = useState(0);
 	const [session, setSession] = useState<Session | null>(null);
-	const [providers, setProviders] = useState<ProviderMap>({});
-	const [tmdb, setTmdb] = useState("");
-	const [tmdbType, setTmdbType] = useState("api_key");
-	const [tvdb, setTvdb] = useState("");
-	const [pin, setPin] = useState("");
-	const [lastfm, setLastfm] = useState("");
 	const [message, setMessage] = useState("");
 	const [locales, setLocales] = useState<string[]>(["en"]);
 	const [preferNoLanguageForBackdrop, setPreferNoLanguageForBackdrop] =
@@ -155,14 +137,6 @@ export default function MetadataPage() {
 	);
 
 	async function load(current: Session) {
-		const response = await adminFetch("/api/admin/metadata/providers", current);
-		if (response.ok) {
-			const nextProviders = await response.json();
-			setProviders(nextProviders);
-			setTmdb(nextProviders.tmdb?.credential || "");
-			setTmdbType(nextProviders.tmdb?.credentialType || "api_key");
-			setTvdb(nextProviders.tvdb?.credential || "");
-		}
 		const languageResponse = await adminFetch(
 			"/api/admin/metadata/languages",
 			current,
@@ -250,51 +224,6 @@ export default function MetadataPage() {
 		}
 	}, []);
 
-	async function save(event: FormEvent, provider: "tmdb" | "tvdb" | "lastfm") {
-		event.preventDefault();
-		if (!session) return;
-		const body =
-			provider === "tmdb"
-				? { credential: tmdb, credentialType: tmdbType, validate: true }
-				: provider === "tvdb"
-					? { apiKey: tvdb, pin, validate: true }
-					: { apiKey: lastfm, validate: true };
-		const response = await adminFetch(
-			`/api/admin/metadata/providers/${provider}`,
-			session,
-			{
-				method: "PUT",
-				headers: { "Content-Type": "application/json" },
-				body: JSON.stringify(body),
-			},
-		);
-		setMessage(
-			response.ok
-				? `${provider.toUpperCase()} credentials saved.`
-				: (await response.json().catch(() => null))?.detail ||
-						"Provider validation failed.",
-		);
-		if (response.ok) {
-			if (provider === "tmdb") setTmdb("");
-			else if (provider === "tvdb") {
-				setTvdb("");
-				setPin("");
-			} else setLastfm("");
-			load(session);
-		}
-	}
-
-	async function clear(provider: "tmdb" | "tvdb" | "lastfm") {
-		if (!session) return;
-		await adminFetch(`/api/admin/metadata/providers/${provider}`, session, {
-			method: "PUT",
-			headers: { "Content-Type": "application/json" },
-			body: JSON.stringify({ clear: true }),
-		});
-		setMessage(`${provider.toUpperCase()} credentials cleared.`);
-		load(session);
-	}
-
 	return (
 		<div className="max-w-6xl">
 			<PageHeader
@@ -302,7 +231,12 @@ export default function MetadataPage() {
 				description="Choose the metadata languages and services used while library content is indexed."
 				actions={
 					<button
-						onClick={() => session && load(session)}
+						onClick={() => {
+							if (session) {
+								refreshProviders((n) => n + 1);
+								load(session);
+							}
+						}}
 						className="material-icon-button"
 						aria-label="Refresh metadata providers"
 						title="Refresh metadata providers"
@@ -711,177 +645,7 @@ export default function MetadataPage() {
 						</div>
 					</div>
 				</details>
-				<form
-					onSubmit={(event) => save(event, "tmdb")}
-					className="console-card rounded-2xl p-6"
-				>
-					<div className="flex items-start justify-between">
-						<div>
-							<h2 className="text-xl font-bold">TMDB</h2>
-						</div>
-						<IconKey className="text-[#5ee3d8]" size={22} />
-					</div>
-					<p className="mt-3 text-sm console-muted">
-						Use a TMDB v3 API key or v4 read access token.
-					</p>
-					<select
-						value={tmdbType}
-						onChange={(event) => setTmdbType(event.target.value)}
-						className="console-input mt-5 h-11 w-full rounded-xl px-4 text-sm outline-none"
-					>
-						<option value="api_key">v3 API key</option>
-						<option value="read_access_token">v4 read access token</option>
-					</select>
-					<input
-						value={tmdb}
-						onChange={(event) => setTmdb(event.target.value)}
-						required={!providers.tmdb?.configured}
-						placeholder="Credential"
-						type="text"
-						className="console-input mt-3 h-11 w-full rounded-xl px-4 text-sm outline-none placeholder:text-white/30"
-					/>
-					<ProviderStatus state={providers.tmdb} />
-					<div className="mt-5 flex gap-3">
-						<button className="console-button rounded-xl px-4 py-3 text-sm font-semibold">
-							Save and validate
-						</button>
-						{providers.tmdb?.configured && (
-							<button
-								type="button"
-								onClick={() => clear("tmdb")}
-								className="rounded-xl border console-divider px-4 py-3 text-sm console-muted"
-							>
-								Clear
-							</button>
-						)}
-					</div>
-				</form>
-				<form
-					onSubmit={(event) => save(event, "tvdb")}
-					autoComplete="off"
-					className="console-card rounded-2xl p-6"
-				>
-					<div className="flex items-start justify-between">
-						<div>
-							<h2 className="text-xl font-bold">TheTVDB</h2>
-						</div>
-						<IconKey className="text-[#5ee3d8]" size={22} />
-					</div>
-					<p className="mt-3 text-sm console-muted">
-						A subscriber PIN is optional for licensed keys and required for some
-						user-supported keys.
-					</p>
-					<input
-						name="tvdb-api-key"
-						autoComplete="off"
-						value={tvdb}
-						onChange={(event) => setTvdb(event.target.value)}
-						required={!providers.tvdb?.configured}
-						placeholder="v4 API key"
-						type="text"
-						className="console-input mt-5 h-11 w-full rounded-xl px-4 text-sm outline-none placeholder:text-white/30"
-					/>
-					<input
-						name="tvdb-subscriber-pin"
-						autoComplete="one-time-code"
-						value={pin}
-						onChange={(event) => setPin(event.target.value)}
-						placeholder="Subscriber PIN (optional)"
-						type="password"
-						className="console-input mt-3 h-11 w-full rounded-xl px-4 text-sm outline-none placeholder:text-white/30"
-					/>
-					<ProviderStatus state={providers.tvdb} />
-					<div className="mt-5 flex gap-3">
-						<button className="console-button rounded-xl px-4 py-3 text-sm font-semibold">
-							Save and validate
-						</button>
-						{providers.tvdb?.configured && (
-							<button
-								type="button"
-								onClick={() => clear("tvdb")}
-								className="rounded-xl border console-divider px-4 py-3 text-sm console-muted"
-							>
-								Clear
-							</button>
-						)}
-					</div>
-				</form>
-				<form
-					onSubmit={(event) => save(event, "lastfm")}
-					autoComplete="off"
-					className="console-card rounded-2xl p-6"
-				>
-					<div className="flex items-start justify-between">
-						<div>
-							<h2 className="text-xl font-bold">Last.fm</h2>
-						</div>
-						<IconKey className="text-[#5ee3d8]" size={22} />
-					</div>
-					<p className="mt-3 text-sm leading-6 text-[var(--text-2)]">
-						Optional music enrichment for artist, album, and track biographies, tags,
-						and artwork. MusicBrainz and local tags keep working without Last.fm. Your
-						key is stored encrypted and never shown again.
-					</p>
-					<p
-						id="lastfm-api-notice"
-						className="mt-3 text-sm leading-6 text-[var(--text-2)]"
-					>
-						<strong className="font-semibold text-[var(--warning)]">
-							Last.fm Pro is required from 1 December 2026.
-						</strong>{" "}
-						The account that owns the key needs an active Pro subscription to create
-						new keys or fetch metadata with an existing key. The scrobbling exception
-						does not cover ZenStream’s metadata lookups.{" "}
-						<a
-							className="text-[var(--primary)] underline underline-offset-2"
-							href="https://support.last.fm/t/api-update-pro-will-not-be-required-to-use-scrobbling-methods/121188"
-							target="_blank"
-							rel="noreferrer"
-						>
-							Read the Last.fm API announcement
-						</a>
-						.
-					</p>
-					<p className="mt-3 text-xs console-muted">
-						Create a key in the{" "}
-						<a
-							className="text-[#5ee3d8]"
-							href="https://www.last.fm/api/account/create"
-							target="_blank"
-							rel="noreferrer"
-						>
-							Last.fm API account
-						</a>
-						.
-					</p>
-					<input
-						name="lastfm-api-key"
-						aria-label="Last.fm API key"
-						aria-describedby="lastfm-api-notice"
-						autoComplete="off"
-						value={lastfm}
-						onChange={(event) => setLastfm(event.target.value)}
-						required={!providers.lastfm?.configured}
-						placeholder="API key"
-						type="password"
-						className="console-input mt-5 h-11 w-full rounded-xl px-4 text-sm outline-none placeholder:text-white/30"
-					/>
-					<ProviderStatus state={providers.lastfm} />
-					<div className="mt-5 flex gap-3">
-						<button className="console-button rounded-xl px-4 py-3 text-sm font-semibold">
-							Save and validate
-						</button>
-						{providers.lastfm?.configured && (
-							<button
-								type="button"
-								onClick={() => clear("lastfm")}
-								className="rounded-xl border console-divider px-4 py-3 text-sm console-muted"
-							>
-								Clear
-							</button>
-						)}
-					</div>
-				</form>
+				<ProviderCards key={providerRefresh} keyedOnly />
 				<div className="console-card rounded-2xl p-6 lg:col-span-2">
 					<div className="flex items-start gap-4">
 						<span className="rounded-xl bg-[#5ee3d8]/10 p-3 text-[#5ee3d8]">
@@ -947,26 +711,5 @@ function NumberSetting({
 			/>
 			<span className="mt-1 block console-muted">{help}</span>
 		</label>
-	);
-}
-
-function ProviderStatus({ state }: { state?: ProviderState }) {
-	return (
-		<p className="mt-4 flex items-center gap-2 text-xs console-muted">
-			{state?.configured ? (
-				<>
-					<IconCheck size={15} className="text-[#5ee3d8]" />
-					Configured
-					{state.validatedAt
-						? ` · validated ${new Date(state.validatedAt).toLocaleString()}`
-						: ""}
-				</>
-			) : (
-				<>
-					<IconX size={15} />
-					Not configured
-				</>
-			)}
-		</p>
 	);
 }

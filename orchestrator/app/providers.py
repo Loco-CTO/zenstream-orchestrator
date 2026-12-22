@@ -27,6 +27,7 @@ from app.metadata_domain import (
     choose_artwork,
     is_language_code_placeholder,
 )
+from app.metadata_plugins import PLUGINS, generations
 from app.models.artist_artwork import ArtistArtworkSettings
 from app.models.metadata import MetadataCache, MetadataCredentials
 from version import __version__
@@ -1451,6 +1452,9 @@ class MusicBrainzClient(ProviderClient):
     _lock = threading.Lock()
     _last_request = 0.0
 
+    def test(self) -> None:
+        self._request("/artist/00000000-0000-0000-0000-000000000000")
+
     @classmethod
     def _wait_for_request_slot(cls, minimum_delay: float = 0.0) -> None:
         """Throttle every MusicBrainz attempt, including retries.
@@ -2620,7 +2624,6 @@ class LastFmClient(ProviderClient):
             }
         tags, tag_details = cls._tags(record)
         wiki = cls._wiki(record)
-        artist = cls._person(record.get("artist"))
         album = record.get("album") if isinstance(record.get("album"), dict) else {}
         album_name = cls._clean_text(album.get("title") or album.get("name"))
         artist_name = cls._artist_name(record.get("artist"))
@@ -2981,28 +2984,25 @@ class MetadataService:
             clients = self._clients = {}
             self._clients_lock = threading.Lock()
         with self._clients_lock:
-            if provider in clients:
+            plugin = PLUGINS.get(provider)
+            if not plugin:
+                raise ProviderError("Unsupported metadata provider")
+            generation = generations[provider]
+            if not hasattr(self, "_versions"):
+                self._versions = {}
+            if provider in clients and self._versions.get(provider, 0) == generation:
                 return clients[provider]
-            if provider == "musicbrainz":
-                client = MusicBrainzClient()
-            else:
-                credential = self.credentials.get(provider)
-                if not credential:
-                    raise ProviderError(f"{provider.upper()} is not configured")
-                if provider == "tmdb":
-                    client = TMDBClient(
-                        credential,
-                        self.credentials.configured()[provider].get(
-                            "credentialType", "api_key"
-                        ),
-                    )
-                elif provider == "tvdb":
-                    client = TVDBClient(credential)
-                elif provider == "lastfm":
-                    client = LastFmClient(credential)
-                else:
-                    raise ProviderError(f"Unsupported metadata provider '{provider}'")
+            credential, kind = (
+                self.credentials.read_with_type(provider)
+                if plugin.types
+                else ({}, "built_in")
+            )
+            if plugin.types and not credential:
+                clients.pop(provider, None)
+                raise ProviderError(f"{provider.upper()} is not configured")
+            client = plugin.factory(credential, kind)
             clients[provider] = client
+            self._versions[provider] = generation
             return client
 
     def test(
@@ -3011,18 +3011,15 @@ class MetadataService:
         credential: dict | None = None,
         credential_type: str = "api_key",
     ) -> None:
-        if provider == "tmdb":
-            TMDBClient(
-                credential or self.credentials.get(provider) or {}, credential_type
-            ).test()
-        elif provider == "tvdb":
-            TVDBClient(credential or self.credentials.get(provider) or {}).test()
-        elif provider == "musicbrainz":
-            MusicBrainzClient()._request("/artist/00000000-0000-0000-0000-000000000000")
-        elif provider == "lastfm":
-            LastFmClient(credential or self.credentials.get(provider) or {}).test()
-        else:
+        plugin = PLUGINS.get(provider)
+        if not plugin:
             raise ProviderError("Unsupported provider")
+        client = (
+            plugin.factory(credential, credential_type)
+            if credential
+            else self.client(provider)
+        )
+        client.test()
 
     def fetch(
         self,

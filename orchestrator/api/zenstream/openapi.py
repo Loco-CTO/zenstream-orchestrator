@@ -871,6 +871,21 @@ class IntroOutroInspection(DocsModel):
     fingerprints: list[Any] = Field(default_factory=list)
 
 
+class MetadataPluginStatus(DocsModel):
+    id: str
+    name: str
+    credentialTypes: list[str]
+    supportsPin: bool
+    configured: bool
+    credentialType: str | None = None
+    validatedAt: str | None = None
+    updatedAt: str | None = None
+
+
+class MetadataPlugins(DocsModel):
+    plugins: list[MetadataPluginStatus]
+
+
 class ProviderTestResponse(DocsModel):
     ok: bool = Field(default=True, examples=[True])
 
@@ -1396,6 +1411,11 @@ class MetadataRefreshRequest(DocsModel):
 
 
 class ProviderCredentialRequest(DocsModel):
+    apiKey: str | None = Field(default=None, json_schema_extra={"writeOnly": True})
+    pin: str | None = Field(default=None, json_schema_extra={"writeOnly": True})
+    credentialType: str | None = None
+    useStored: bool | None = None
+    validate_key: bool | None = Field(default=None, alias="validate")
     credential: str | None = Field(
         default=None,
         description="Provider API key or credential. It is never returned.",
@@ -2512,6 +2532,7 @@ _SUMMARY_OVERRIDES = {
     ("DELETE", "/api/notifications/{notification_id}"): "Delete a notification",
     ("POST", "/api/notifications/read-all"): "Mark all notifications read",
     ("GET", "/api/notifications/summary"): "Get the notification summary",
+    ("GET", "/api/admin/metadata/plugins"): "List bundled metadata plugins",
     ("GET", "/api/admin/metadata/providers"): "Get metadata provider status",
     ("GET", "/api/admin/metadata/languages"): "Get metadata language settings",
     ("PUT", "/api/admin/metadata/languages"): "Update metadata language settings",
@@ -3091,6 +3112,7 @@ _RESPONSE_MODELS: dict[tuple[str, str], type[BaseModel]] = {
     ("DELETE", "/api/notifications/{notification_id}"): NotificationDeleteResponse,
     ("POST", "/api/notifications/read-all"): NotificationSummary,
     ("GET", "/api/notifications/summary"): NotificationSummary,
+    ("GET", "/api/admin/metadata/plugins"): MetadataPlugins,
     ("GET", "/api/admin/metadata/providers"): MetadataProviderSettings,
     ("GET", "/api/admin/metadata/languages"): MetadataLanguageSettingsResponse,
     ("PUT", "/api/admin/metadata/languages"): MetadataLanguageSettingsResponse,

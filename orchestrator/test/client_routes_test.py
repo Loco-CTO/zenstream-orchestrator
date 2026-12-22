@@ -565,6 +565,7 @@ class ClientCatalogPerformanceRouteTest(unittest.TestCase):
         with (
             patch.object(client_routes, "_require_account", return_value=({"id": "u"}, "t")),
             patch.object(client_routes, "_preferred", return_value="en"),
+            patch.object(client_routes, "run_foreground", wraps=client_routes.run_foreground) as jobs,
             patch.object(client_routes.catalog, "detail") as detail,
             patch.object(client_routes.media, "stored_detail_source", return_value=source) as read,
         ):
@@ -580,6 +581,7 @@ class ClientCatalogPerformanceRouteTest(unittest.TestCase):
                 ))
                 self.assertEqual(result.get("playbackSource"), source if expected else None)
             self.assertEqual(read.call_count, 2)
+            self.assertEqual(jobs.await_count, 4)
 
     def test_card_view_is_additive_and_does_not_mutate_legacy_payload(self):
         item = {

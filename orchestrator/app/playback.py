@@ -681,11 +681,9 @@ class PlaybackManager:
         rows = self._source_rows(entity_id, first_only=True)
         if not rows:
             return None
-        source = self._describe_sources(entity_id, rows)[0]
+        source = self._describe_sources(entity_id, rows, tracks_only=True)[0]
         streams = []
         for stream in source["streams"]:
-            if stream.get("codec_type") not in {"audio", "subtitle"}:
-                continue
             descriptor = {
                 key: stream[key]
                 for key in ("index", "codec_type", "codec_name", "channels", "fileId", "kind")
@@ -702,7 +700,9 @@ class PlaybackManager:
             streams.append(descriptor)
         return {"id": source["id"], "streams": streams} if streams else None
 
-    def _describe_sources(self, entity_id: str, rows) -> list[dict]:
+    def _describe_sources(
+        self, entity_id: str, rows, *, tracks_only: bool = False
+    ) -> list[dict]:
         if not rows:
             return []
 
@@ -766,6 +766,7 @@ class PlaybackManager:
                 "streams": [
                     normalize_stream(stream)
                     for stream in (json.loads(row[9]).get("streams") or [])
+                    if not tracks_only or stream.get("codec_type") in {"audio", "subtitle"}
                 ]
                 + sidecars_for_media(media_paths_by_id.get(row[1], "")),
             }

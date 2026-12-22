@@ -1925,12 +1925,18 @@ async def item_detail(
     limit: int | None = Query(None, ge=1, le=100),
 ):
     account, _ = await _require_account(request)
-    preferred = await run_foreground(_preferred, account, language)
     effective_page_size = min(pageSize, limit) if limit is not None else pageSize
 
     def load_detail():
+        # Resolve the locale in the same foreground job as the catalog reads.
         result = catalog.detail(
-            account["id"], entity_id, preferred, seasonId, section, page, effective_page_size
+            account["id"],
+            entity_id,
+            _preferred(account, language),
+            seasonId,
+            section,
+            page,
+            effective_page_size,
         )
         if (
             section in {None, "header"}

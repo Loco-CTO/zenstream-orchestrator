@@ -88,16 +88,16 @@ Use the Quick start setup to run the Orchestrator directly on the host. Native l
 ### First run
 
 1. Start the Orchestrator with Docker or the native Quick start setup.
-2. Open the administrator dashboard at `/web/`.
-3. Save the root administrator credentials printed during the first startup; they are shown only once.
-4. Add a library. Use `/media` for Docker and the actual host path for a native run.
+2. Open `/web/` locally or over HTTPS. Fresh servers open the setup guide.
+3. Read `.zenstream-setup-code` from the server metadata directory (the host `METADATA_PATH` for Docker). Enter the code and choose your root administrator name and password. The code expires after 15 minutes. Restart the unclaimed server to replace an expired code.
+4. Add a library and select **Finish setup**. Use `/media` for Docker and the actual host path for a native run.
 5. Connect Web, Mobile and Desktop to the same Orchestrator server. In Desktop, enter the server address and select **Connect**.
 
 ### Windows launcher
 
 The Windows x64 launcher starts the Orchestrator and administrator dashboard. To watch videos or listen to music on Windows, use the separate [Desktop player](https://github.com/Loco-CTO/zenstream-desktop#quick-start). Download the installer or portable executable from [GitHub Releases](https://github.com/Loco-CTO/zenstream-orchestrator/releases/latest).
 
-On a new Windows profile, complete setup in the launcher. Confirm the data folder and connection settings, start the server, save or enter the administrator sign-in, then connect your first media folder. The launcher queues a library scan and offers to open the dashboard when setup finishes. The installer's **Open first-run configuration** option opens this guide for new profiles and the Configuration tab for existing profiles.
+On a new Windows profile, complete setup in the launcher. Confirm the data folder and connection settings, start the server, create your root administrator or enter the existing administrator sign-in, then connect your first media folder. The launcher queues a library scan and offers to open the dashboard when setup finishes. The installer's **Open first-run configuration** option opens this guide for new profiles and the Configuration tab for existing profiles.
 
 Use the launcher's Configuration tab to set the server host and port, public web URL, metadata path, and secret key. The dashboard opens at `http://127.0.0.1:9088/web/` by default. Use the Logs tab when the backend needs attention.
 

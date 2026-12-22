@@ -11071,6 +11071,51 @@
       }
     },
     {
+      "operationId": "post_api_setup_claim",
+      "request": {
+        "body": {
+          "contentType": "application/json",
+          "value": {
+            "code": "x",
+            "password": "<redacted>",
+            "username": "fixture-user"
+          }
+        },
+        "method": "POST",
+        "parameters": {},
+        "path": "/api/setup/claim",
+        "pathTemplate": "/api/setup/claim"
+      },
+      "response": {
+        "body": {
+          "disabled": true,
+          "username": "fixture-user"
+        },
+        "contentType": "application/json",
+        "schemaRef": "#/components/schemas/AdminProfile",
+        "status": 200
+      }
+    },
+    {
+      "operationId": "get_api_setup_status",
+      "request": {
+        "method": "GET",
+        "parameters": {},
+        "path": "/api/setup/status",
+        "pathTemplate": "/api/setup/status"
+      },
+      "response": {
+        "body": {
+          "claimRequired": true,
+          "setupRequired": true,
+          "state": "unclaimed"
+        },
+        "contentType": "application/json",
+        "schemaRef": "#/components/schemas/SetupStatus",
+        "status": 200
+      }
+    },
+    {
       "operationId": "get_api_shared_playlists_by_share_token",
       "request": {
         "method": "GET",

@@ -46,16 +46,11 @@ class Config:
         }
 
         previous = self.create_database()
-        from app.models.admin import Admin
+        from app import setup
 
         server_settings.initialize(self._database)
         self.instance_id = installation.confirm_identity(self._database, previous)
-        credentials = Admin.bootstrap()
-        if credentials:
-            print("\n=== ZENSTREAM ORCHESTRATOR ROOT ADMIN ===")
-            print(f"Username: {credentials[0]}")
-            print(f"Password: {credentials[1]}")
-            print("Save these credentials now; they are shown only once.\n")
+        setup.initialize(self._database)
 
     def create_database(self):
         """Create the database handler."""
@@ -67,6 +62,7 @@ class Config:
         previous = installation.preflight(
             database_file, self.SCHEMA_GENERATION, scripts
         )
+        alembic.attributes["fresh_installation"] = not database_file.exists()
         command.upgrade(alembic, "head")
         self._database = DatabaseHandler(
             db_type="sqlite", create_query={}, db_file=str(database_file)

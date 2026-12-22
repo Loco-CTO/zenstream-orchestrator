@@ -111,9 +111,15 @@ def preflight(path: Path, generation, scripts):
             revision >= "0064_" and not identity
         ):
             raise RuntimeError("Installation identity mismatch. Check METADATA_PATH.")
-        if (
-            "admins" in tables
-            and not source.execute("SELECT 1 FROM admins LIMIT 1").fetchone()
+        unclaimed = (
+            "server_setup" in tables
+            and source.execute(
+                "SELECT 1 FROM server_setup WHERE id=1 AND state='unclaimed'"
+            ).fetchone()
+        )
+        if not unclaimed and (
+            "admins" not in tables
+            or not source.execute("SELECT 1 FROM admins LIMIT 1").fetchone()
         ):
             raise RuntimeError(
                 "Existing installation has no administrator. Restore administrator data."

@@ -134,8 +134,10 @@ export interface LauncherBridge {
   clearLogs(): Promise<void>;
   exportLogs(): Promise<boolean>;
   copyAndAcknowledgeCredentials(): Promise<void>;
+  setupState(): Promise<"unclaimed" | "configuring" | "ready">;
   signInForSetup(
     credentials?: BootstrapCredentials,
+    create?: boolean,
   ): Promise<SetupLibrary | null>;
   chooseSetupLibraryFolder(): Promise<string | null>;
   addSetupLibrary(input: SetupLibraryInput): Promise<SetupLibrary>;

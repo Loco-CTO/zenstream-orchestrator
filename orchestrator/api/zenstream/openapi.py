@@ -21,6 +21,7 @@ from app.offline_reconcile import OfflineReconcileRequest, OfflineReconcileRespo
 from app.offline_selections import OfflineSelectionRequest, OfflineSelectionResponse
 from app.offline_sync import AccountSyncRequest, AccountSyncResponse
 from app.server_settings import SettingsChange
+from app.setup import Claim, Progress
 from app.storage_overview import StorageOverview
 from app.video_streaming import MobileStreamingProfile, VideoStreamingProfile
 from fastapi import FastAPI
@@ -1567,6 +1568,18 @@ class AdminDeviceMutationResponse(DocsModel):
     removed: bool | None = Field(default=None, examples=[True])
 
 
+class SetupStatus(DocsModel):
+    state: Literal["unclaimed", "configuring", "ready"]
+    setupRequired: bool
+    claimRequired: bool
+
+
+class SetupProgress(DocsModel):
+    state: Literal["configuring", "ready"]
+    step: Literal["library", "review", "complete"]
+    library: str | None
+
+
 class ServerSetting(DocsModel):
     value: bool | str | list[str]
     source: str
@@ -1860,6 +1873,10 @@ DOC_MODELS: tuple[type[BaseModel], ...] = (
     AdminSessionsResponse,
     AdminDevicesResponse,
     AdminDeviceMutationResponse,
+    Claim,
+    Progress,
+    SetupStatus,
+    SetupProgress,
     SettingsChange,
     ServerSetting,
     ServerSettingsResponse,
@@ -2310,6 +2327,14 @@ _PARAMETER_ENUMS = {
 
 _SUMMARY_OVERRIDES = {
     ("GET", "/"): "Check API health",
+    ("GET", "/api/setup/status"): "Check first-run setup state",
+    (
+        "POST",
+        "/api/setup/claim",
+    ): "Create the first root administrator with a one-time code",
+    ("GET", "/api/admin/setup"): "Read root administrator setup progress",
+    ("PATCH", "/api/admin/setup"): "Save root administrator setup progress",
+    ("POST", "/api/admin/setup/complete"): "Finish setup after connecting a library",
     ("GET", "/health/ready"): "Check database readiness",
     ("POST", "/api/auth/login"): "Create a bearer session",
     ("GET", "/api/auth/me"): "Get the current user",
@@ -2617,6 +2642,8 @@ def _tag_for_path(path: str) -> str:
         return "Lumi"
     if path == "/" or path in {
         "/health/ready",
+        "/api/setup/status",
+        "/api/setup/claim",
         "/api/version",
         "/api/config",
         "/api/config/public-web-url",
@@ -2844,6 +2871,8 @@ _REQUEST_MODELS: dict[tuple[str, str], type[BaseModel]] = {
     ("POST", "/api/admin/jobs/{job_id}/run"): FlexibleObject,
     ("POST", "/api/admin/library-items/{entity_id}/match"): FlexibleObject,
     ("POST", "/api/admin/sessions/{viewer_id}/command"): FlexibleObject,
+    ("POST", "/api/setup/claim"): Claim,
+    ("PATCH", "/api/admin/setup"): Progress,
     ("PATCH", "/api/admin/settings"): SettingsChange,
     ("POST", "/api/admin/settings/validate"): SettingsChange,
     ("PUT", "/api/admin/playback/settings"): AdminPlaybackSettings,
@@ -2884,6 +2913,7 @@ _NO_REQUEST_BODY = frozenset(
         ("DELETE", "/api/playback/viewers/{viewer_id}"),
         ("DELETE", "/api/playback/sessions/{session_id}"),
         ("DELETE", "/api/notifications/{notification_id}"),
+        ("POST", "/api/admin/setup/complete"),
         ("POST", "/api/admin/login"),
         ("POST", "/api/admin/logout"),
         ("POST", "/api/admin/lumi/models/{model_id}/download"),
@@ -2936,6 +2966,11 @@ _RESPONSE_MODELS: dict[tuple[str, str], type[BaseModel]] = {
     ("POST", "/api/account/sync"): AccountSyncResponse,
     ("GET", "/api/offline/capabilities"): OfflineCapabilities,
     ("GET", "/"): HealthResponse,
+    ("GET", "/api/setup/status"): SetupStatus,
+    ("POST", "/api/setup/claim"): AdminProfile,
+    ("GET", "/api/admin/setup"): SetupProgress,
+    ("PATCH", "/api/admin/setup"): SetupProgress,
+    ("POST", "/api/admin/setup/complete"): SetupProgress,
     ("GET", "/health/ready"): HealthResponse,
     ("POST", "/api/auth/login"): SessionResponse,
     ("GET", "/api/auth/me"): UserResponse,
@@ -3658,6 +3693,8 @@ def _security_for(path: str, method: str) -> list[dict[str, list[Any]]] | list[A
     if path in {
         "/",
         "/health/ready",
+        "/api/setup/status",
+        "/api/setup/claim",
         "/api/version",
         "/api/config",
         "/api/config/public-web-url",
@@ -3967,6 +4004,12 @@ def _response_for(path: str, method: str) -> dict[str, Any]:
 def _error_statuses(path: str, method: str) -> tuple[int, ...]:
     if path.startswith("/api/admin/settings"):
         return (401, 403) if method == "GET" else (401, 403, 409, 422)
+    if path == "/api/setup/status":
+        return ()
+    if path == "/api/setup/claim":
+        return (400, 403, 409, 413, 429)
+    if path.startswith("/api/admin/setup"):
+        return (401, 403, 409, 422) if method == "PATCH" else (401, 403, 409)
     if path == "/health/ready":
         return (503,)
     if path == "/api/admin/storage":
@@ -3986,7 +4029,7 @@ def _error_statuses(path: str, method: str) -> tuple[int, ...]:
     if path == "/api/user/register":
         return (403, 409, 429)
     if path == "/api/admin/login":
-        return (403,)
+        return (403, 429)
     if path.endswith("/stream") and method in {"GET", "HEAD"}:
         return (401, 403, 404)
     if (
@@ -4032,7 +4075,7 @@ def _apply_operation_contract(
     ):
         model = _REQUEST_MODELS.get((method, path), FlexibleObject)
         body: dict[str, Any] = {
-            "required": model is SettingsChange,
+            "required": model in (SettingsChange, Claim, Progress),
             "content": _json_content(model, _REQUEST_EXAMPLES.get(model)),
         }
         if (method, path) == ("PATCH", "/api/admin/metadata/artist-artwork"):

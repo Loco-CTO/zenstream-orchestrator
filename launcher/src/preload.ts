@@ -45,8 +45,9 @@ const bridge: LauncherBridge = {
   exportLogs: () => ipcRenderer.invoke("launcher:export-logs"),
   copyAndAcknowledgeCredentials: () =>
     ipcRenderer.invoke("launcher:copy-and-acknowledge-credentials"),
-  signInForSetup: (credentials) =>
-    ipcRenderer.invoke("launcher:sign-in-for-setup", credentials),
+  setupState: () => ipcRenderer.invoke("launcher:setup-state"),
+  signInForSetup: (credentials, create) =>
+    ipcRenderer.invoke("launcher:sign-in-for-setup", credentials, create),
   chooseSetupLibraryFolder: () =>
     ipcRenderer.invoke("launcher:choose-setup-library-folder"),
   addSetupLibrary: (input) =>

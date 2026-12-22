@@ -355,14 +355,27 @@ function registerIpc(): void {
     }
     pendingCredentials = null;
   });
+  registerHandler("launcher:setup-state", () =>
+    firstRunAdmin.state(requireRunningFirstSetup()),
+  );
   registerHandler(
     "launcher:sign-in-for-setup",
-    async (_event, credentials?: BootstrapCredentials) => {
+    async (_event, credentials?: BootstrapCredentials, create = false) => {
       const origin = requireRunningFirstSetup();
       const generated = pendingCredentials;
       const signIn = generated ?? credentials;
       if (!signIn) throw new Error("Enter your administrator sign-in.");
-      const library = await firstRunAdmin.signIn(origin, signIn);
+      const state = await firstRunAdmin.state(origin);
+      if (create !== (state === "unclaimed") || (create && generated)) {
+        throw new Error(
+          "Server setup has changed. Reopen the launcher to continue.",
+        );
+      }
+      const library = await firstRunAdmin.signIn(
+        origin,
+        signIn,
+        create ? configStore.environment().METADATA_PATH : undefined,
+      );
       if (generated) {
         clipboard.writeText(
           `Username: ${generated.username}\nPassword: ${generated.password}`,
@@ -398,6 +411,7 @@ function registerIpc(): void {
     if (!(await firstRunAdmin.firstLibrary(origin))) {
       throw new Error("Add your first media library before finishing setup.");
     }
+    await firstRunAdmin.complete(origin);
     await configStore.completeFirstRun();
     rebuildTray();
     firstRunAdmin.signOut(origin).catch(() => {

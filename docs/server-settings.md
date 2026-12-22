@@ -8,6 +8,28 @@ Keep the same `METADATA_PATH`, library mounts and public server address. The exi
 
 For a stronger check, read `SELECT instance_id FROM offline_server WHERE id=1` on the stopped original installation (revision 0064 or later) and pin that value in the deployment as `ZENSTREAM_EXPECTED_INSTANCE_ID`. A pinned deployment refuses to create a new database or accept a different server. Do not set the pin before the first installation. An entirely empty replacement mount is indistinguishable from a new installation without an external pin.
 
+## First-run setup
+
+A new installation opens the wizard at `/web/setup/`. The `/admin/setup/` shortcut redirects there. The existing `/web/` entry point continues to serve sign-in for configured servers. Use a trusted local connection or HTTPS. Restrict the metadata directory to the server operator, including its Windows ACLs and Docker host permissions.
+
+For Docker or a native install, open the hidden `.zenstream-setup-code` file inside the metadata directory on the host. Paste the one-time code into the setup form. The server stores a digest in SQLite, accepts the code for 15 minutes and invalidates it atomically with administrator creation. A restart retains an unexpired code and replaces an expired one. Keep the file out of support reports. No generated administrator password is printed.
+
+Choose a name of 1–64 ASCII letters, digits, dots, underscores or hyphens. Use a password of 12–128 printable ASCII characters with no outer spaces. These limits apply only to newly claimed accounts and keep the sign-in compatible with the existing HTTP headers. Save the password before continuing.
+
+The Windows launcher uses its local metadata path to read the code in the main process. The renderer never receives it. The launcher uses a temporary session restricted to the loopback server, confirms setup on the server before saving local completion and signs out. A pending older launcher profile can still use its protected bootstrap credentials. Existing completed launcher profiles retain normal startup.
+
+After claiming, sign in with the chosen administrator to resume on another device or after closing the wizard. Connect an existing physical media folder and confirm the library. The scan runs asynchronously. Configure provider credentials and viewer accounts from the dashboard when ready.
+
+| Endpoint | Purpose |
+| --- | --- |
+| `GET /api/setup/status` | Public state and flags only |
+| `POST /api/setup/claim` | Exchange a local code and chosen credentials for the first root session |
+| `GET /api/admin/setup` | Read progress and first library as root |
+| `PATCH /api/admin/setup` | Save the library or review step as root |
+| `POST /api/admin/setup/complete` | Finish after connecting a library, safe to retry |
+
+The claim endpoint requires an accepted origin and allows eight attempts per client address per minute. Administrator sign-in allows 30 attempts per address per minute. Both respond with HTTP 429 when limited. A completed installation cannot return to the claim flow through the API.
+
 ## Startup and rollback
 
 The server checks the deployment secret, serializes initialization, inspects the schema and offline identity and tries to decrypt existing metadata credentials before migration. It never generates a replacement secret. With no saved provider credentials there is no legacy ciphertext against which to check the key. Keep the original key even then.
@@ -16,7 +38,7 @@ Before upgrading an existing database, SQLite creates a consistent snapshot unde
 
 Revision `0077_server_settings` adds singleton installation metadata and a key/value settings table. It keeps the existing `offline_server.instance_id` and records it in `.zenstream-instance` for subsequent mount checks. Existing administrator and media accounts, access grants, encrypted provider records, library IDs, download reservations and playback settings retain their existing owners. Startup does not schedule a forced rematch or reset device data.
 
-If startup rejects the installation, stop the service and verify the original database, secret, marker and mount together. Do not delete the marker, remove the pin or initialize a blank database to bypass recovery. A partially completed first install without an administrator requires operator recovery. Before any new writes, rollback can restore the stopped pre-upgrade directory, matching key, previous configuration and matching application version together. Keep the failed installation separately. After new writes, reconcile them before restoring any older snapshot.
+If startup rejects the installation, stop the service and verify the original database, secret, marker and mount together. Do not delete the marker, remove the pin or initialize a blank database to bypass recovery. Revision `0078_server_setup` marks existing installations ready. Only a verified fresh database receives an unclaimed setup record. A database missing its administrator without that explicit record requires operator recovery. Before any new writes, rollback can restore the stopped pre-upgrade directory, matching key, previous configuration and matching application version together. Keep the failed installation separately. After new writes, reconcile them before restoring any older snapshot.
 
 ## Server preferences
 

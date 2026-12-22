@@ -17,7 +17,6 @@ class EpisodeMoveNfoTest(unittest.TestCase):
             with (
                 patch.object(Config, "_instance", None),
                 patch.dict("os.environ", {"METADATA_PATH": str(scratch / "data")}),
-                patch("app.models.admin.Admin.bootstrap", return_value=None),
                 patch(
                     "requests.sessions.Session.request",
                     side_effect=AssertionError("External requests are not allowed"),

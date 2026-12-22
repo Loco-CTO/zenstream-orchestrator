@@ -13,7 +13,24 @@ export default function AdminLogin() {
 	const [loading, setLoading] = useState(false);
 	const usernameRef = useRef<HTMLInputElement>(null);
 
-	useEffect(() => usernameRef.current?.focus(), []);
+	useEffect(() => {
+		usernameRef.current?.focus();
+		if (new URLSearchParams(window.location.search).has("signin")) return;
+		const controller = new AbortController();
+		fetch(apiUrl("/api/setup/status"), {
+			cache: "no-store",
+			signal: controller.signal,
+		})
+			.then((response) => (response.ok ? response.json() : null))
+			.then((status) => {
+				if (status?.setupRequired && !controller.signal.aborted)
+					router.replace("/web/setup/");
+			})
+			.catch(() => {
+				/* Legacy servers can still sign in. */
+			});
+		return () => controller.abort();
+	}, [router]);
 
 	async function submit(event?: FormEvent) {
 		event?.preventDefault();
@@ -30,12 +47,21 @@ export default function AdminLogin() {
 				headers: { Username: username, Password: password },
 			});
 			if (!response.ok) {
-				setError("Invalid administrator credentials.");
+				setError(
+					response.status === 429
+						? "Too many attempts. Wait a minute and try again."
+						: "Invalid administrator credentials.",
+				);
 				return;
 			}
 			const profile = (await response.json()) as { username: string };
 			saveSession({ username: profile.username });
-			router.push("/web/dashboard/");
+			const setup = await fetch(apiUrl("/api/setup/status"), { cache: "no-store" })
+				.then((response) => (response.ok ? response.json() : null))
+				.catch(() => null);
+			router.push(
+				setup?.state === "configuring" ? "/web/setup/" : "/web/dashboard/",
+			);
 		} catch {
 			setError("Unable to reach the Orchestrator.");
 		} finally {

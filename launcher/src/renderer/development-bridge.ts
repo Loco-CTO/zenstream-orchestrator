@@ -125,6 +125,7 @@ export function createDevelopmentBridge(): LauncherBridge {
     clearLogs: async () => undefined,
     exportLogs: async () => false,
     copyAndAcknowledgeCredentials: async () => undefined,
+    setupState: () => Promise.resolve("ready"),
     signInForSetup: () => Promise.resolve(null),
     chooseSetupLibraryFolder: () => Promise.resolve(null),
     addSetupLibrary: ({ name, directory }) =>

@@ -27,21 +27,6 @@ class Admin:
     def hash_password(password: str) -> str:
         return password_hasher.hash(password)
 
-    @classmethod
-    def bootstrap(cls) -> tuple[str, str] | None:
-        db = Config().database
-        if db.execute("SELECT username FROM admins LIMIT 1"):
-            return None
-        username = "root"
-        while db.execute("SELECT username FROM admins WHERE username = ?", (username,)):
-            username = f"root-{secrets.token_hex(2)}"
-        password = secrets.token_urlsafe(18)
-        db.execute(
-            "INSERT INTO admins (username, password, is_root, disabled, password_scheme) VALUES (?, ?, 1, 0, 'argon2id')",
-            (username, cls.hash_password(password)),
-        )
-        return username, password
-
     def login(self, password: str) -> str | bool:
         rows = self._db.execute(
             "SELECT password,password_scheme FROM admins WHERE username=? AND disabled=0",

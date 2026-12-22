@@ -8882,6 +8882,28 @@
         "title": "PasswordResetRequest",
         "type": "object"
       },
+      "PendingServerSettings": {
+        "additionalProperties": true,
+        "properties": {
+          "revision": {
+            "title": "Revision",
+            "type": "integer"
+          },
+          "settings": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Settings",
+            "type": "array"
+          }
+        },
+        "required": [
+          "revision",
+          "settings"
+        ],
+        "title": "PendingServerSettings",
+        "type": "object"
+      },
       "PlayStartRequest": {
         "additionalProperties": true,
         "properties": {
@@ -10996,6 +11018,70 @@
         "title": "RegisterRequest",
         "type": "object"
       },
+      "ServerSetting": {
+        "additionalProperties": true,
+        "properties": {
+          "editable": {
+            "title": "Editable",
+            "type": "boolean"
+          },
+          "restartRequired": {
+            "title": "Restartrequired",
+            "type": "boolean"
+          },
+          "source": {
+            "title": "Source",
+            "type": "string"
+          },
+          "value": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "string"
+              },
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              }
+            ],
+            "title": "Value"
+          }
+        },
+        "required": [
+          "value",
+          "source",
+          "editable",
+          "restartRequired"
+        ],
+        "title": "ServerSetting",
+        "type": "object"
+      },
+      "ServerSettingsResponse": {
+        "additionalProperties": true,
+        "properties": {
+          "revision": {
+            "title": "Revision",
+            "type": "integer"
+          },
+          "settings": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/ServerSetting"
+            },
+            "title": "Settings",
+            "type": "object"
+          }
+        },
+        "required": [
+          "revision",
+          "settings"
+        ],
+        "title": "ServerSettingsResponse",
+        "type": "object"
+      },
       "SessionResponse": {
         "additionalProperties": true,
         "properties": {
@@ -11119,6 +11205,52 @@
           }
         },
         "title": "SessionResponse",
+        "type": "object"
+      },
+      "SettingsChange": {
+        "additionalProperties": false,
+        "properties": {
+          "revision": {
+            "minimum": 0,
+            "title": "Revision",
+            "type": "integer"
+          },
+          "settings": {
+            "additionalProperties": {
+              "anyOf": [
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "string"
+                },
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                }
+              ]
+            },
+            "maxProperties": 4,
+            "minProperties": 1,
+            "propertyNames": {
+              "enum": [
+                "publicWebUrl",
+                "corsOrigins",
+                "neteaseLyrics",
+                "utaiteMetadata"
+              ]
+            },
+            "title": "Settings",
+            "type": "object"
+          }
+        },
+        "required": [
+          "revision",
+          "settings"
+        ],
+        "title": "SettingsChange",
         "type": "object"
       },
       "SonarrCalendarConnectionStatus": {
@@ -23853,6 +23985,440 @@
         "summary": "Send a playback command",
         "tags": [
           "Admin · Playback & Maintenance"
+        ]
+      }
+    },
+    "/api/admin/settings": {
+      "get": {
+        "description": "Get server settings and deployment overrides. Root administrator access is required. Supply the current revision when saving or validating. Network changes take effect after restart. Environment overrides cannot be edited.",
+        "operationId": "get_api_admin_settings",
+        "parameters": [
+          {
+            "description": "Legacy administrator identity header retained for dashboard compatibility.",
+            "in": "header",
+            "name": "Username",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Username"
+            }
+          },
+          {
+            "description": "Sensitive legacy administrator credential; never log this value.",
+            "in": "header",
+            "name": "TOKEN",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Token",
+              "writeOnly": true
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ServerSettingsResponse"
+                }
+              }
+            },
+            "description": "The operation completed successfully."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Authentication is required or the supplied credential has expired."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The authenticated principal is not allowed to perform this operation."
+          }
+        },
+        "security": [
+          {
+            "AdminSessionCookie": []
+          },
+          {
+            "AdminTokenHeader": [],
+            "AdminUsernameHeader": []
+          }
+        ],
+        "summary": "Get server settings and deployment overrides",
+        "tags": [
+          "Admin · Identity & Access"
+        ]
+      },
+      "patch": {
+        "description": "Update server settings at the current revision. Root administrator access is required. Supply the current revision when saving or validating. Network changes take effect after restart. Environment overrides cannot be edited.",
+        "operationId": "patch_api_admin_settings",
+        "parameters": [
+          {
+            "description": "Legacy administrator identity header retained for dashboard compatibility.",
+            "in": "header",
+            "name": "Username",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Username"
+            }
+          },
+          {
+            "description": "Sensitive legacy administrator credential; never log this value.",
+            "in": "header",
+            "name": "TOKEN",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Token",
+              "writeOnly": true
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SettingsChange"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ServerSettingsResponse"
+                }
+              }
+            },
+            "description": "The operation completed successfully."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Authentication is required or the supplied credential has expired."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The authenticated principal is not allowed to perform this operation."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The resource is in conflict or the supplied revision is stale."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "example": {
+                  "detail": [
+                    {
+                      "loc": [
+                        "query",
+                        "page"
+                      ],
+                      "msg": "Input should be greater than or equal to 1",
+                      "type": "greater_than_equal"
+                    }
+                  ]
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ValidationErrorResponse"
+                }
+              }
+            },
+            "description": "Request validation failed."
+          }
+        },
+        "security": [
+          {
+            "AdminSessionCookie": []
+          },
+          {
+            "AdminTokenHeader": [],
+            "AdminUsernameHeader": []
+          }
+        ],
+        "summary": "Update server settings at the current revision",
+        "tags": [
+          "Admin · Identity & Access"
+        ]
+      }
+    },
+    "/api/admin/settings/restart-required": {
+      "get": {
+        "description": "List pending server settings. Root administrator access is required. Supply the current revision when saving or validating. Network changes take effect after restart. Environment overrides cannot be edited.",
+        "operationId": "get_api_admin_settings_restart_required",
+        "parameters": [
+          {
+            "description": "Legacy administrator identity header retained for dashboard compatibility.",
+            "in": "header",
+            "name": "Username",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Username"
+            }
+          },
+          {
+            "description": "Sensitive legacy administrator credential; never log this value.",
+            "in": "header",
+            "name": "TOKEN",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Token",
+              "writeOnly": true
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PendingServerSettings"
+                }
+              }
+            },
+            "description": "The operation completed successfully."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Authentication is required or the supplied credential has expired."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The authenticated principal is not allowed to perform this operation."
+          }
+        },
+        "security": [
+          {
+            "AdminSessionCookie": []
+          },
+          {
+            "AdminTokenHeader": [],
+            "AdminUsernameHeader": []
+          }
+        ],
+        "summary": "List pending server settings",
+        "tags": [
+          "Admin · Identity & Access"
+        ]
+      }
+    },
+    "/api/admin/settings/validate": {
+      "post": {
+        "description": "Preview server settings without saving. Root administrator access is required. Supply the current revision when saving or validating. Network changes take effect after restart. Environment overrides cannot be edited.",
+        "operationId": "post_api_admin_settings_validate",
+        "parameters": [
+          {
+            "description": "Legacy administrator identity header retained for dashboard compatibility.",
+            "in": "header",
+            "name": "Username",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Username"
+            }
+          },
+          {
+            "description": "Sensitive legacy administrator credential; never log this value.",
+            "in": "header",
+            "name": "TOKEN",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Token",
+              "writeOnly": true
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SettingsChange"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ServerSettingsResponse"
+                }
+              }
+            },
+            "description": "The operation completed successfully."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Authentication is required or the supplied credential has expired."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The authenticated principal is not allowed to perform this operation."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The resource is in conflict or the supplied revision is stale."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "example": {
+                  "detail": [
+                    {
+                      "loc": [
+                        "query",
+                        "page"
+                      ],
+                      "msg": "Input should be greater than or equal to 1",
+                      "type": "greater_than_equal"
+                    }
+                  ]
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ValidationErrorResponse"
+                }
+              }
+            },
+            "description": "Request validation failed."
+          }
+        },
+        "security": [
+          {
+            "AdminSessionCookie": []
+          },
+          {
+            "AdminTokenHeader": [],
+            "AdminUsernameHeader": []
+          }
+        ],
+        "summary": "Preview server settings without saving",
+        "tags": [
+          "Admin · Identity & Access"
         ]
       }
     },

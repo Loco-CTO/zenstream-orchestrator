@@ -20,6 +20,7 @@ from app.offline_bundle import OfflineBundleResponse, OfflineItemBundleResponse
 from app.offline_reconcile import OfflineReconcileRequest, OfflineReconcileResponse
 from app.offline_selections import OfflineSelectionRequest, OfflineSelectionResponse
 from app.offline_sync import AccountSyncRequest, AccountSyncResponse
+from app.server_settings import SettingsChange
 from app.storage_overview import StorageOverview
 from app.video_streaming import MobileStreamingProfile, VideoStreamingProfile
 from fastapi import FastAPI
@@ -1566,6 +1567,23 @@ class AdminDeviceMutationResponse(DocsModel):
     removed: bool | None = Field(default=None, examples=[True])
 
 
+class ServerSetting(DocsModel):
+    value: bool | str | list[str]
+    source: str
+    editable: bool
+    restartRequired: bool
+
+
+class ServerSettingsResponse(DocsModel):
+    revision: int
+    settings: dict[str, ServerSetting]
+
+
+class PendingServerSettings(DocsModel):
+    revision: int
+    settings: list[str]
+
+
 class AdminPlaybackSettings(DocsModel):
     maxTranscodes: int | None = Field(default=None, examples=[2])
     maxTranscodesPerUser: int | None = Field(default=None, examples=[1])
@@ -1842,6 +1860,10 @@ DOC_MODELS: tuple[type[BaseModel], ...] = (
     AdminSessionsResponse,
     AdminDevicesResponse,
     AdminDeviceMutationResponse,
+    SettingsChange,
+    ServerSetting,
+    ServerSettingsResponse,
+    PendingServerSettings,
     AdminPlaybackSettings,
     AdminIntroOutroSettings,
     ClearMaintenanceResponse,
@@ -2532,6 +2554,10 @@ _SUMMARY_OVERRIDES = {
     ("POST", "/api/admin/logout"): "End an administrator session",
     ("GET", "/api/admin/profile"): "Get the administrator profile",
     ("PATCH", "/api/admin/profile"): "Update the administrator profile",
+    ("GET", "/api/admin/settings"): "Get server settings and deployment overrides",
+    ("PATCH", "/api/admin/settings"): "Update server settings at the current revision",
+    ("POST", "/api/admin/settings/validate"): "Preview server settings without saving",
+    ("GET", "/api/admin/settings/restart-required"): "List pending server settings",
     ("GET", "/api/admin/overview"): "Get administrator overview counts",
     ("GET", "/api/admin/sessions"): "List active playback sessions",
     ("GET", "/api/admin/sessions/{viewer_id}"): "Get an active playback session",
@@ -2644,6 +2670,12 @@ def _tag_for_path(path: str) -> str:
 
 
 def _description_for(tag: str, method: str, path: str, summary: str) -> str:
+    if path.startswith("/api/admin/settings"):
+        return (
+            f"{summary}. Root administrator access is required. Supply the current revision "
+            "when saving or validating. Network changes take effect after restart. "
+            "Environment overrides cannot be edited."
+        )
     if path == "/api/offline/assets/{asset_id}" and method == "GET":
         return "Download preparation status and immutable output manifest, including video color metadata and HDR recovery restrictions."
     details = {
@@ -2812,6 +2844,8 @@ _REQUEST_MODELS: dict[tuple[str, str], type[BaseModel]] = {
     ("POST", "/api/admin/jobs/{job_id}/run"): FlexibleObject,
     ("POST", "/api/admin/library-items/{entity_id}/match"): FlexibleObject,
     ("POST", "/api/admin/sessions/{viewer_id}/command"): FlexibleObject,
+    ("PATCH", "/api/admin/settings"): SettingsChange,
+    ("POST", "/api/admin/settings/validate"): SettingsChange,
     ("PUT", "/api/admin/playback/settings"): AdminPlaybackSettings,
     ("PUT", "/api/admin/intro-outro/settings"): AdminIntroOutroSettings,
     ("POST", "/api/admin/intro-outro/clear"): FlexibleObject,
@@ -3056,6 +3090,10 @@ _RESPONSE_MODELS: dict[tuple[str, str], type[BaseModel]] = {
     ("POST", "/api/admin/login"): AdminProfile,
     ("GET", "/api/admin/profile"): AdminProfile,
     ("PATCH", "/api/admin/profile"): AdminProfile,
+    ("GET", "/api/admin/settings"): ServerSettingsResponse,
+    ("PATCH", "/api/admin/settings"): ServerSettingsResponse,
+    ("POST", "/api/admin/settings/validate"): ServerSettingsResponse,
+    ("GET", "/api/admin/settings/restart-required"): PendingServerSettings,
     ("GET", "/api/admin/overview"): AdminOverview,
     ("GET", "/api/admin/storage"): StorageOverview,
     ("GET", "/api/admin/sessions"): AdminSessionsResponse,
@@ -3927,6 +3965,8 @@ def _response_for(path: str, method: str) -> dict[str, Any]:
 
 
 def _error_statuses(path: str, method: str) -> tuple[int, ...]:
+    if path.startswith("/api/admin/settings"):
+        return (401, 403) if method == "GET" else (401, 403, 409, 422)
     if path == "/health/ready":
         return (503,)
     if path == "/api/admin/storage":
@@ -3992,7 +4032,7 @@ def _apply_operation_contract(
     ):
         model = _REQUEST_MODELS.get((method, path), FlexibleObject)
         body: dict[str, Any] = {
-            "required": False,
+            "required": model is SettingsChange,
             "content": _json_content(model, _REQUEST_EXAMPLES.get(model)),
         }
         if (method, path) == ("PATCH", "/api/admin/metadata/artist-artwork"):

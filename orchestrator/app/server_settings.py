@@ -1,0 +1,177 @@
+"""Typed server preferences. Secrets, media mounts and device settings never enter this store."""
+
+import json
+import os
+from threading import Lock
+from typing import Literal
+from urllib.parse import urlsplit
+
+from pydantic import BaseModel, ConfigDict, Field
+
+_updates = Lock()
+ENV = {
+    "publicWebUrl": "ZENSTREAM_PUBLIC_WEB_URL",
+    "corsOrigins": "CORS_ORIGINS",
+    "neteaseLyrics": "ZENSTREAM_NETEASE_LYRICS",
+    "utaiteMetadata": "ZENSTREAM_UTAITE_METADATA",
+}
+DEFAULTS = {
+    "publicWebUrl": "",
+    "corsOrigins": [],
+    "neteaseLyrics": True,
+    "utaiteMetadata": False,
+}
+NETWORK = {"publicWebUrl", "corsOrigins"}
+_active = {}
+
+
+class SettingsChange(BaseModel):
+    model_config = ConfigDict(strict=True, extra="forbid")
+    revision: int = Field(ge=0)
+    settings: dict[
+        Literal["publicWebUrl", "corsOrigins", "neteaseLyrics", "utaiteMetadata"],
+        bool | str | list[str],
+    ] = Field(min_length=1, max_length=len(ENV))
+
+
+class Conflict(Exception):
+    pass
+
+
+def _url(value, origin=False):
+    if not isinstance(value, str) or len(value) > 2048:
+        raise ValueError
+    parsed = urlsplit(value)
+    if (
+        parsed.scheme not in ("http", "https")
+        or not parsed.hostname
+        or parsed.username is not None
+        or parsed.port == 0
+        or any(c in value for c in "\\?#*%")
+        or any(ord(c) < 33 or c.isspace() for c in value)
+        or (origin and parsed.path not in ("", "/"))
+    ):
+        raise ValueError
+    return value.rstrip("/")
+
+
+def validate(key, value):
+    if key == "publicWebUrl":
+        return "" if value == "" else _url(value)
+    if key == "corsOrigins" and isinstance(value, list) and len(value) <= 100:
+        return list(dict.fromkeys(_url(item, True) for item in value))
+    if key in ("neteaseLyrics", "utaiteMetadata") and type(value) is bool:
+        return value
+    raise ValueError
+
+
+def override(key):
+    raw = os.getenv(ENV[key])
+    if raw is None:
+        return None
+    raw = raw.strip()
+    if key == "neteaseLyrics":
+        return raw.lower() in {"1", "true", "yes", "on"}
+    if key == "utaiteMetadata":
+        return raw == "1"
+    if key == "corsOrigins":
+        return [item.strip() for item in raw.split(",") if item.strip()]
+    return raw.rstrip("/")
+
+
+def current(key):
+    value = override(key)
+    return _active.get(key, DEFAULTS[key]) if value is None else value
+
+
+def _read(cursor):
+    return {
+        key: validate(key, json.loads(value))
+        for key, value in cursor.execute("SELECT key,value_json FROM server_settings")
+        if key in ENV
+    }
+
+
+def initialize(db):
+    global _active
+    with db.transaction() as cursor:
+        row = cursor.execute(
+            "SELECT imported_at FROM server_installation WHERE id=1"
+        ).fetchone()
+        if not row:
+            raise RuntimeError("Missing server installation record")
+        if row[0] is None:
+            for key in ENV:
+                value = override(key)
+                if value is not None:
+                    try:
+                        value = validate(key, value)
+                    except ValueError:
+                        # Legacy deployments may supply formats outside the editor's schema.
+                        # Keep honoring the live override without copying it into SQLite.
+                        continue
+                    cursor.execute(
+                        "INSERT OR IGNORE INTO server_settings VALUES (?,?)",
+                        (key, json.dumps(value)),
+                    )
+            cursor.execute(
+                "UPDATE server_installation SET imported_at=CURRENT_TIMESTAMP WHERE id=1"
+            )
+        values = _read(cursor)
+    _active = values
+
+
+def _response(revision, values):
+    settings = {}
+    for key, default in DEFAULTS.items():
+        forced = override(key)
+        value = forced if forced is not None else values.get(key, default)
+        settings[key] = {
+            "value": value,
+            "source": "environment"
+            if forced is not None
+            else "database"
+            if key in values
+            else "default",
+            "editable": forced is None,
+            "restartRequired": key in NETWORK and value != current(key),
+        }
+    return {"revision": revision, "settings": settings}
+
+
+def settings(db, change=None, actor=None, *, preview=False):
+    with _updates:
+        return _settings(db, change, actor, preview)
+
+
+def _settings(db, change, actor, preview):
+    global _active
+    with db.transaction() as cursor:
+        revision = cursor.execute(
+            "SELECT revision FROM server_installation WHERE id=1"
+        ).fetchone()[0]
+        values = _read(cursor)
+        if change is not None:
+            if change.revision != revision:
+                raise Conflict("Settings changed. Reload before saving.")
+            for key, value in change.settings.items():
+                if key not in ENV or override(key) is not None:
+                    raise ValueError
+                values[key] = validate(key, value)
+            if not preview:
+                cursor.executemany(
+                    "INSERT INTO server_settings(key,value_json) VALUES (?,?) "
+                    "ON CONFLICT(key) DO UPDATE SET value_json=excluded.value_json",
+                    [(key, json.dumps(values[key])) for key in change.settings],
+                )
+                revision += 1
+                cursor.execute(
+                    "UPDATE server_installation SET revision=?,updated_at=CURRENT_TIMESTAMP,updated_by=? WHERE id=1",
+                    (revision, actor),
+                )
+    if change is not None and not preview:
+        _active = {
+            **_active,
+            **{key: value for key, value in values.items() if key not in NETWORK},
+        }
+    return _response(revision, values)

@@ -2,12 +2,12 @@ from __future__ import annotations
 
 import asyncio
 import json
-import os
 import unicodedata
 from typing import Literal
 
 import httpx
 from app.lyrics import parse_lyrics_text
+from app.server_settings import current
 
 LyricsFallback = Literal["netease"]
 _NETEASE_URL = "https://music.163.com"
@@ -20,12 +20,7 @@ class NetEaseUnavailable(Exception):
 
 
 def netease_enabled() -> bool:
-    return os.getenv("ZENSTREAM_NETEASE_LYRICS", "1").strip().lower() in {
-        "1",
-        "true",
-        "yes",
-        "on",
-    }
+    return current("neteaseLyrics")
 
 
 def _name(value: object) -> str:

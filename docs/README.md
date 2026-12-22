@@ -4,6 +4,7 @@ Use this index to find the service or interface guide for a change. Current impl
 
 ## Architecture
 
+- [Server settings and installation recovery](server-settings.md)
 - [Architecture and ownership](architecture.md)
 
 ## Interface design

@@ -43,6 +43,8 @@ Copy `.env.example` to `.env`. The main settings are:
 - [Deezer and UtaiteDB artist artwork](METADATA.md#optional-artist-artwork) is off by default and configured in the administrator Metadata dashboard.
 - `ZENSTREAM_UTAITE_METADATA=1` enables optional [UtaiteDB artist aliases and profile links](METADATA.md#optional-utaitedb-artist-enrichment). It is off by default.
 
+Before upgrading, follow [server settings and installation recovery](docs/server-settings.md) to preserve the database, deployment secret and offline identity.
+
 Do not commit `.env` files or credentials. See `.env.example` for the complete list of settings.
 
 ## Quick start

@@ -24,8 +24,7 @@ def render_openapi() -> str:
         os.environ["METADATA_PATH"] = metadata_path
         sys.path.insert(0, str(ORCHESTRATOR_ROOT))
         try:
-            # Importing the app initializes its metadata database and bootstraps
-            # a root admin on a fresh database. Keep that isolated and silent.
+            # Keep schema rendering isolated even if an import starts logging.
             with (
                 contextlib.redirect_stdout(io.StringIO()),
                 contextlib.redirect_stderr(io.StringIO()),
@@ -34,10 +33,6 @@ def render_openapi() -> str:
 
                 schema = app.openapi()
         finally:
-            config = sys.modules.get("app.config")
-            config_type = getattr(config, "Config", None)
-            if config_type is not None and config_type._instance is not None:
-                config_type._instance.database.close()
             logger = logging.getLogger("zenstream")
             for handler in logger.handlers[:]:
                 logger.removeHandler(handler)

@@ -1,12 +1,12 @@
 import asyncio
 import contextlib
 import math
-import os
 import threading
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from app import server_settings
 from app.client_auth import (
     DEV_CLIENT_SESSION_COOKIE,
     administrator_origin_allowed,
@@ -1284,11 +1284,7 @@ async def version():
 
 @router.get("/api/config/public-web-url")
 async def public_web_url():
-    return {
-        "publicWebUrl": os.environ.get("ZENSTREAM_PUBLIC_WEB_URL", "")
-        .strip()
-        .rstrip("/")
-    }
+    return {"publicWebUrl": server_settings.current("publicWebUrl")}
 
 
 @router.get("/api/config")
@@ -1938,3 +1934,64 @@ async def syncplay_socket(websocket: WebSocket):
         await _close_syncplay_socket_busy(websocket)
     finally:
         await _finish_syncplay_socket(websocket)
+
+
+async def _server_settings(request, username, token, change=None, *, preview=False):
+    actor, _ = await _root_admin_request_async(request, username, token)
+    try:
+        result = await run_control(
+            lambda: server_settings.settings(
+                Config().database, change, actor, preview=preview
+            )
+        )
+    except server_settings.Conflict as error:
+        raise HTTPException(409, str(error)) from None
+    except ValueError:
+        raise HTTPException(
+            422, "Invalid or externally managed server setting."
+        ) from None
+    return result
+
+
+@router.get("/api/admin/settings")
+async def read_server_settings(
+    request: Request,
+    Username: str | None = Header(None),
+    TOKEN: str | None = Header(None),
+):
+    return await _server_settings(request, Username, TOKEN)
+
+
+@router.patch("/api/admin/settings")
+async def change_server_settings(
+    request: Request,
+    change: server_settings.SettingsChange,
+    Username: str | None = Header(None),
+    TOKEN: str | None = Header(None),
+):
+    return await _server_settings(request, Username, TOKEN, change)
+
+
+@router.post("/api/admin/settings/validate")
+async def validate_server_settings(
+    request: Request,
+    change: server_settings.SettingsChange,
+    Username: str | None = Header(None),
+    TOKEN: str | None = Header(None),
+):
+    return await _server_settings(request, Username, TOKEN, change, preview=True)
+
+
+@router.get("/api/admin/settings/restart-required")
+async def settings_restart_required(
+    request: Request,
+    Username: str | None = Header(None),
+    TOKEN: str | None = Header(None),
+):
+    result = await _server_settings(request, Username, TOKEN)
+    return {
+        "revision": result["revision"],
+        "settings": [
+            key for key, value in result["settings"].items() if value["restartRequired"]
+        ],
+    }

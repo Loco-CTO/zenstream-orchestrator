@@ -193,9 +193,8 @@ class PlaybackManager:
         self.db = db if db is not None else Config().database
         self.catalog = catalog if catalog is not None else Catalog()
         self.access_leases = PlaybackAccessLeaseStore(self.db)
-        self._start_cleanup_thread()
 
-    def _start_cleanup_thread(self) -> None:
+    def start_cleanup(self) -> None:
         manager_type = type(self)
         with manager_type._cleanup_thread_lock:
             if manager_type._cleanup_thread and manager_type._cleanup_thread.is_alive():

@@ -4,12 +4,12 @@ from __future__ import annotations
 
 import copy
 import json
-import os
 import re
 import threading
 import time
 
 import httpx
+from app.server_settings import current
 from version import __version__
 
 _BASE_URL = "https://utaitedb.net"
@@ -22,7 +22,7 @@ _MAX_RESPONSE_BYTES = 128 * 1024
 
 
 def enabled() -> bool:
-    return os.getenv("ZENSTREAM_UTAITE_METADATA", "").strip() == "1"
+    return current("utaiteMetadata")
 
 
 def linked_artist_id(payload: dict, musicbrainz_id: str) -> int | None:

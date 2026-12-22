@@ -86,6 +86,7 @@ class ServerSetupTest(unittest.TestCase):
                 folder.mkdir(parents=True)
                 (folder / "index.html").write_text(route)
                 self.assertEqual(self.client.get(f"/{route}/").text, route)
+                self.assertEqual(self.client.head(f"/{route}/").status_code, 200)
             self.assertEqual(self.client.get("/admin").text, "admin")
             self.assertEqual(self.client.get("/admin/unknown/").status_code, 404)
             (self.root / "private.txt").write_text("private")

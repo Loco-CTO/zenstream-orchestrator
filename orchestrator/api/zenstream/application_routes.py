@@ -792,6 +792,7 @@ async def favicon():
     return FileResponse(path)
 
 
+@router.head("/web/{path:path}", include_in_schema=False)
 @router.get("/web/{path:path}", include_in_schema=False)
 async def dashboard(path: str = ""):
     requested, page, fallback = await run_control(_dashboard_files, path)
@@ -812,6 +813,7 @@ async def setup_alias():
     return RedirectResponse("/web/setup/")
 
 
+@router.head("/admin/{path:path}", include_in_schema=False)
 @router.get("/admin/{path:path}", include_in_schema=False)
 async def central_dashboard(path: str = ""):
     root = web_root / "admin"

@@ -1,0 +1,16 @@
+{
+    admin off
+    auto_https off
+}
+
+:8080 {
+    redir /admin /admin/ 308
+    redir /web /web/ 308
+    @backend path /api /api/* /admin /admin/* /web /web/* /health/* /assets/* /icons/*
+    handle @backend {
+        reverse_proxy orchestrator:9088
+    }
+    handle {
+        reverse_proxy player:9086
+    }
+}

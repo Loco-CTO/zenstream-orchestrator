@@ -10,7 +10,7 @@ For a stronger check, read `SELECT instance_id FROM offline_server WHERE id=1` o
 
 ## Administrator dashboard
 
-Open `/admin/` on the Orchestrator origin. The existing dashboard pages under `/web/dashboard/` use the same administrator cookie. Keep both prefixes, `/_next/` and `/api/` forwarded to the Orchestrator when configuring a reverse proxy. Deploy the complete frontend export alongside the server.
+Open `/admin/` on the Orchestrator origin. The existing dashboard pages under `/web/dashboard/` use the same administrator cookie. Forward both prefixes, `/icons/` and `/api/` to Orchestrator. The new dashboard loads chunks from `/web/_next/`. Standalone Orchestrator retains `/_next/` for older dashboards. On the [unified gateway](unified-server.md) the player owns `/_next/`. Deploy the complete frontend export alongside the server.
 
 Root administrators can open **Server settings** at `/admin/settings/`. Edit the public web URL, allowed browser origins or metadata preferences, then select **Review changes** and **Save changes**. Changes to network settings require a server restart. Environment overrides appear read-only. If another administrator saves first, copy your edits before discarding and reloading. The server rejects stale revisions.
 

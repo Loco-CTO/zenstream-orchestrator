@@ -16,3 +16,6 @@ orchestrator/sqlite
 tests
 .git
 .gitignore
+/metadata
+/library
+.worktrees

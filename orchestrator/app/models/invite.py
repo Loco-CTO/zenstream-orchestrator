@@ -4,7 +4,7 @@ import hashlib
 import secrets
 import sqlite3
 import uuid
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 
 from app.config import Config
 from argon2 import PasswordHasher
@@ -13,7 +13,7 @@ _hasher = PasswordHasher()
 
 
 def _now() -> datetime:
-    return datetime.now(timezone.utc)
+    return datetime.now(UTC)
 
 
 def _iso(value: datetime | None = None) -> str:
@@ -226,6 +226,16 @@ class Invite:
                     _iso(),
                 ),
             )
+            # Registration issues a non-refreshing session. Match migration 0058
+            # without changing older installations or any previously issued token.
+            if any(
+                column[1] == "access_expires_at"
+                for column in cursor.execute("PRAGMA table_info(user_sessions)")
+            ):
+                cursor.execute(
+                    "UPDATE user_sessions SET access_expires_at=expires_at WHERE id=?",
+                    (session_id,),
+                )
             cursor.execute(
                 "UPDATE invites SET used_uses=? WHERE id=?",
                 (used_uses + 1, invite_id),

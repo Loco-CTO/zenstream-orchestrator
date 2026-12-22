@@ -71,6 +71,8 @@ With the port from `.env.example`, open the dashboard at `http://127.0.0.1:9088/
 
 ## Deployment
 
+For the player, API and dashboard on one origin, use the [unified Compose deployment and upgrade guide](docs/unified-server.md). Existing standalone deployments remain supported.
+
 ### Docker
 
 Copy `.env.example` to `.env`. Set `SECRET_KEY`, an existing host `LIBRARY_PATH`, and a writable `METADATA_PATH`, then run:

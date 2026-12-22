@@ -1418,7 +1418,7 @@ class ProviderCredentialRequest(DocsModel):
     validate_key: bool | None = Field(default=None, alias="validate")
     credential: str | None = Field(
         default=None,
-        description="Provider API key or credential. It is never returned.",
+        description="Provider key or token. Use redact=true on updates to suppress legacy credential readback.",
         json_schema_extra={"writeOnly": True},
     )
     clear: bool | None = Field(default=None, examples=[False])
@@ -1814,6 +1814,8 @@ DOC_MODELS: tuple[type[BaseModel], ...] = (
     AdminUserUpdateRequest,
     MatchesResponse,
     IntroOutroInspection,
+    MetadataPluginStatus,
+    MetadataPlugins,
     ProviderTestResponse,
     RefreshQueueResponse,
     MetadataResponse,

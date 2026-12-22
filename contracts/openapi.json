@@ -7006,6 +7006,96 @@
         "title": "MetadataLanguagesResponse",
         "type": "object"
       },
+      "MetadataPluginStatus": {
+        "additionalProperties": true,
+        "properties": {
+          "configured": {
+            "title": "Configured",
+            "type": "boolean"
+          },
+          "credentialType": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Credentialtype"
+          },
+          "credentialTypes": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Credentialtypes",
+            "type": "array"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "supportsPin": {
+            "title": "Supportspin",
+            "type": "boolean"
+          },
+          "updatedAt": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Updatedat"
+          },
+          "validatedAt": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Validatedat"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "credentialTypes",
+          "supportsPin",
+          "configured"
+        ],
+        "title": "MetadataPluginStatus",
+        "type": "object"
+      },
+      "MetadataPlugins": {
+        "additionalProperties": true,
+        "properties": {
+          "plugins": {
+            "items": {
+              "$ref": "#/components/schemas/MetadataPluginStatus"
+            },
+            "title": "Plugins",
+            "type": "array"
+          }
+        },
+        "required": [
+          "plugins"
+        ],
+        "title": "MetadataPlugins",
+        "type": "object"
+      },
       "MetadataProviderSettings": {
         "additionalProperties": true,
         "properties": {
@@ -10514,7 +10604,7 @@
               }
             ],
             "default": null,
-            "description": "Provider API key or credential. It is never returned.",
+            "description": "Provider key or token. Use redact=true on updates to suppress legacy credential readback.",
             "title": "Credential",
             "writeOnly": true
           },

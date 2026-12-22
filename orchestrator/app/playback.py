@@ -686,7 +686,14 @@ class PlaybackManager:
         for stream in source["streams"]:
             descriptor = {
                 key: stream[key]
-                for key in ("index", "codec_type", "codec_name", "channels", "fileId", "kind")
+                for key in (
+                    "index",
+                    "codec_type",
+                    "codec_name",
+                    "channels",
+                    "fileId",
+                    "kind",
+                )
                 if key in stream
             }
             descriptor["tags"] = {
@@ -766,7 +773,8 @@ class PlaybackManager:
                 "streams": [
                     normalize_stream(stream)
                     for stream in (json.loads(row[9]).get("streams") or [])
-                    if not tracks_only or stream.get("codec_type") in {"audio", "subtitle"}
+                    if not tracks_only
+                    or stream.get("codec_type") in {"audio", "subtitle"}
                 ]
                 + sidecars_for_media(media_paths_by_id.get(row[1], "")),
             }

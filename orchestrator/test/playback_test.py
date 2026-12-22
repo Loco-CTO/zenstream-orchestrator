@@ -884,10 +884,16 @@ class PlaybackTest(unittest.TestCase):
         manager.db = MagicMock()
         manager.probe_entity = MagicMock()
         files = [("f", "Film.mkv", None, "media")]
-        payload = {"streams": [
-            {"index": 0, "codec_type": "video"},
-            {"index": 2, "codec_type": "audio", "tags": {"language": "eng", "private": "x"}},
-        ]}
+        payload = {
+            "streams": [
+                {"index": 0, "codec_type": "video"},
+                {
+                    "index": 2,
+                    "codec_type": "audio",
+                    "tags": {"language": "eng", "private": "x"},
+                },
+            ]
+        }
         rows = [("src", "f", *([None] * 7), json.dumps(payload))]
         manager.db.execute.side_effect = [[], rows, files, rows, files]
         self.assertIsNone(manager.stored_detail_source("item"))

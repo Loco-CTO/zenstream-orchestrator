@@ -869,7 +869,10 @@ class LibraryMetadataTest(unittest.TestCase):
                     )
                     playback.return_value.probe_entity.assert_not_called()
 
-                    self.assertEqual(db.execute("SELECT probe_payload FROM media_sources"), [("old tracks",)])
+                    self.assertEqual(
+                        db.execute("SELECT probe_payload FROM media_sources"),
+                        [("old tracks",)],
+                    )
                     video.write_bytes(b"changed content")
                     self._prepare_incremental_scan(scanner)
                     scanner._scan_movies("library-1", root, "job-1", lambda: False)
@@ -879,7 +882,9 @@ class LibraryMetadataTest(unittest.TestCase):
                     )
                     playback.return_value.probe_entity.assert_called_once()
                     self.assertEqual(
-                        db.execute("SELECT media_file_id,probe_payload,probed_at FROM media_sources"),
+                        db.execute(
+                            "SELECT media_file_id,probe_payload,probed_at FROM media_sources"
+                        ),
                         [(file_id, "{}", "")],
                     )
         finally:

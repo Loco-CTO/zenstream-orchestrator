@@ -6240,16 +6240,21 @@ class LibraryScanner:
                     # the new probe is deferred or fails.
                     # Keep the source ID referenced by active playback sessions.
                     if self._has_table("media_sources"):
-                        pending_writes.append((
-                            "UPDATE media_sources SET probe_payload='{}',probed_at='',"
-                            "container=NULL,duration_seconds=NULL,bitrate=NULL,width=NULL,"
-                            "height=NULL,video_codec=NULL,audio_codec=NULL WHERE media_file_id=?",
-                            (old[0],),
-                        ))
+                        pending_writes.append(
+                            (
+                                "UPDATE media_sources SET probe_payload='{}',probed_at='',"
+                                "container=NULL,duration_seconds=NULL,bitrate=NULL,width=NULL,"
+                                "height=NULL,video_codec=NULL,audio_codec=NULL WHERE media_file_id=?",
+                                (old[0],),
+                            )
+                        )
                     if self._has_table("media_track_languages"):
-                        pending_writes.append((
-                            "DELETE FROM media_track_languages WHERE media_file_id=?", (old[0],)
-                        ))
+                        pending_writes.append(
+                            (
+                                "DELETE FROM media_track_languages WHERE media_file_id=?",
+                                (old[0],),
+                            )
+                        )
                     probe_media_rows.append((old[0], str(root), relative_path))
                 if (
                     role == "media"

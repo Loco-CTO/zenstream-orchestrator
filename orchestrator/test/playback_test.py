@@ -879,6 +879,27 @@ class PlaybackTest(unittest.TestCase):
         )
         manager.sources.assert_called_once_with("user-1", "entity-1")
 
+    def test_detail_source_reads_current_sidecars_without_probing(self):
+        manager = object.__new__(PlaybackManager)
+        manager.db = MagicMock()
+        manager.probe_entity = MagicMock()
+        files = [("f", "Film.mkv", None, "media")]
+        payload = {"streams": [
+            {"index": 0, "codec_type": "video"},
+            {"index": 2, "codec_type": "audio", "tags": {"language": "eng", "private": "x"}},
+        ]}
+        rows = [("src", "f", *([None] * 7), json.dumps(payload))]
+        manager.db.execute.side_effect = [[], rows, files, rows, files]
+        self.assertIsNone(manager.stored_detail_source("item"))
+        source = manager.stored_detail_source("item")
+        self.assertEqual(source["id"], "src")
+        self.assertEqual([s["index"] for s in source["streams"]], [2])
+        self.assertNotIn("private", source["streams"][0]["tags"])
+        files.append(("sub", "Film.en.srt", "en", "subtitle"))
+        updated = manager.stored_detail_source("item")
+        self.assertEqual(updated["streams"][1]["fileId"], "sub")
+        manager.probe_entity.assert_not_called()
+
     def test_source_metadata_reports_unready_media(self):
         manager = object.__new__(PlaybackManager)
         manager.sources = MagicMock(return_value=[])

@@ -662,16 +662,49 @@ class PlaybackManager:
 
     def sources(self, user_id: str, entity_id: str) -> list[dict]:
         self.catalog.require_entity(user_id, entity_id)
-        rows = self.db.execute(
-            "SELECT id,media_file_id,container,duration_seconds,bitrate,width,height,video_codec,audio_codec,probe_payload FROM media_sources WHERE entity_id=? ORDER BY id",
-            (entity_id,),
-        )
+        rows = self._source_rows(entity_id)
         if not rows:
             self.probe_entity(entity_id)
-            rows = self.db.execute(
-                "SELECT id,media_file_id,container,duration_seconds,bitrate,width,height,video_codec,audio_codec,probe_payload FROM media_sources WHERE entity_id=? ORDER BY id",
-                (entity_id,),
-            )
+            rows = self._source_rows(entity_id)
+        return self._describe_sources(entity_id, rows)
+
+    def _source_rows(self, entity_id: str, *, first_only: bool = False):
+        query = (
+            "SELECT id,media_file_id,container,duration_seconds,bitrate,width,height,"
+            "video_codec,audio_codec,probe_payload FROM media_sources "
+            "WHERE entity_id=? AND probed_at <> '' ORDER BY id"
+        )
+        return self.db.execute(query + (" LIMIT 1" if first_only else ""), (entity_id,))
+
+    def stored_detail_source(self, entity_id: str) -> dict | None:
+        """Describe the first source for an already authorized detail, without probing."""
+        rows = self._source_rows(entity_id, first_only=True)
+        if not rows:
+            return None
+        source = self._describe_sources(entity_id, rows)[0]
+        streams = []
+        for stream in source["streams"]:
+            if stream.get("codec_type") not in {"audio", "subtitle"}:
+                continue
+            descriptor = {
+                key: stream[key]
+                for key in ("index", "codec_type", "codec_name", "channels", "fileId", "kind")
+                if key in stream
+            }
+            descriptor["tags"] = {
+                key: stream["tags"][key]
+                for key in ("language", "title")
+                if key in stream["tags"]
+            }
+            descriptor["disposition"] = {
+                "default": (stream.get("disposition") or {}).get("default", 0)
+            }
+            streams.append(descriptor)
+        return {"id": source["id"], "streams": streams} if streams else None
+
+    def _describe_sources(self, entity_id: str, rows) -> list[dict]:
+        if not rows:
+            return []
 
         def normalize_stream(stream: dict) -> dict:
             value = dict(stream)

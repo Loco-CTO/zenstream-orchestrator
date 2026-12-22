@@ -1927,16 +1927,26 @@ async def item_detail(
     account, _ = await _require_account(request)
     preferred = await run_foreground(_preferred, account, language)
     effective_page_size = min(pageSize, limit) if limit is not None else pageSize
-    result = await run_foreground(
-        catalog.detail,
-        account["id"],
-        entity_id,
-        preferred,
-        seasonId,
-        section,
-        page,
-        effective_page_size,
-    )
+
+    def load_detail():
+        result = catalog.detail(
+            account["id"], entity_id, preferred, seasonId, section, page, effective_page_size
+        )
+        if (
+            section in {None, "header"}
+            and view != "card"
+            and result.get("item", {}).get("type") in {"movie", "episode"}
+        ):
+            try:
+                source = media.stored_detail_source(entity_id)
+            except (ValueError, TypeError, AttributeError, KeyError):
+                logger.warning("Invalid stored track data for %s", entity_id)
+            else:
+                if source:
+                    result["playbackSource"] = source
+        return result
+
+    result = await run_foreground(load_detail)
     return _catalog_response(result, view)
 
 

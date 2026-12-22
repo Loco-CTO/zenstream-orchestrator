@@ -11076,8 +11076,8 @@
         "body": {
           "contentType": "application/json",
           "value": {
-            "code": "x",
-            "password": "<redacted>",
+            "code": "<redacted>",
+            "password": "<redacted>**",
             "username": "fixture-user"
           }
         },

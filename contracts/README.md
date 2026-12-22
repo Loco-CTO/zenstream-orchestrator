@@ -7,7 +7,7 @@ clients a superset of their consumed operations while keeping Orchestrator-only
 admin routes in the OpenAPI breaking-change gate.
 
 Fixtures contain deterministic synthetic values. Credential-shaped values are
-`<redacted>`, user identifiers are fixture IDs, URLs use `example.invalid`, and
+`<redacted>` (padded with asterisks when required by a minimum length), user identifiers are fixture IDs, URLs use `example.invalid`, and
 media paths are relative fixture names. The fixtures must not contain real
 credentials, account data, or absolute media paths.
 

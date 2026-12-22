@@ -36,6 +36,27 @@ class OfflineAssetQueueTest(unittest.TestCase):
             "SELECT state FROM offline_assets WHERE id=?", (identity,)
         )[0][0]
 
+    def test_admin_retry_preserves_reservations_and_ignores_expired_work(self):
+        identity = self.enqueue()
+        self.db.execute("UPDATE offline_assets SET state='failed'")
+        before = self.db.execute("SELECT * FROM offline_asset_reservations")
+        result = self.queue.overview()
+        self.assertEqual(result["counts"], {"failed": 1})
+        self.assertEqual(result["jobs"][0]["reservations"], 1)
+        self.assertNotIn("sourceId", str(result))
+        self.assertEqual(self.queue.retry_failed(identity), {"queued": True})
+        self.assertEqual(
+            self.db.execute("SELECT * FROM offline_asset_reservations"), before
+        )
+        with self.assertRaises(HTTPException):
+            self.queue.retry_failed(identity)
+        self.db.execute("UPDATE offline_assets SET state='failed'")
+        self.db.execute("UPDATE offline_asset_reservations SET expires_ms=0")
+        with self.assertRaises(HTTPException):
+            self.queue.retry_failed(identity)
+        self.assertEqual(self.state(identity), "failed")
+        self.assertEqual(self.queue.overview()["jobs"][0]["reservations"], 0)
+
     def test_duplicate_requests_share_one_preparation(self):
         identity = self.enqueue()
         self.assertEqual(self.enqueue(), identity)

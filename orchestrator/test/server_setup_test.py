@@ -257,6 +257,24 @@ class ServerSetupTest(unittest.TestCase):
         db.execute("DROP TRIGGER reject_first_admin")
         self.assertEqual(setup.claim(db, data), data.username)
 
+    def test_downloads_require_root_and_same_origin(self):
+        db = self.fresh()
+        path = "/api/admin/downloads"
+        retry = path + "/missing/retry"
+        self.assertEqual(self.client.get(path).status_code, 401)
+        self.client.post("/api/setup/claim", json=self.payload())
+        self.assertEqual(self.client.get(path).json()["jobs"], [])
+        self.assertEqual(self.client.post(retry).status_code, 409)
+        self.assertEqual(
+            self.client.post(
+                retry, headers={"Origin": "https://invalid.example"}
+            ).status_code,
+            403,
+        )
+        db.execute("UPDATE admins SET is_root=0")
+        self.assertEqual(self.client.get(path).status_code, 403)
+        self.assertEqual(self.client.post(retry).status_code, 403)
+
     def test_nonroot_and_cross_origin_cannot_finish(self):
         db = self.fresh()
         self.assertEqual(

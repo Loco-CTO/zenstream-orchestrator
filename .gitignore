@@ -12,6 +12,7 @@ build/
 develop-eggs/
 dist/
 downloads/
+!frontend/app/admin/downloads/
 eggs/
 .eggs/
 lib/

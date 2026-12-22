@@ -33,6 +33,7 @@ from app.models.syncplay import (
     pause,
     schedule,
 )
+from app.offline_asset_queue import OfflineAssetQueue
 from app.offline_assets import OfflineAssets
 from app.paths import PROJECT_ROOT
 from app.playback import (
@@ -978,6 +979,31 @@ async def admin_update_profile(
     except ValueError as error:
         raise HTTPException(400, str(error)) from error
     return {"username": result["username"]}
+
+
+@router.get("/api/admin/downloads")
+async def download_preparations(
+    request: Request,
+    offset: int = Query(0, ge=0),
+    Username: str | None = Header(None),
+    TOKEN: str | None = Header(None),
+):
+    await _root_admin_request_async(request, Username, TOKEN)
+    result = await run_control(OfflineAssetQueue(Config().database).overview, offset)
+    return JSONResponse(result, headers={"Cache-Control": "no-store"})
+
+
+@router.post("/api/admin/downloads/{asset_id}/retry")
+async def retry_download(
+    request: Request,
+    asset_id: str,
+    Username: str | None = Header(None),
+    TOKEN: str | None = Header(None),
+):
+    await _root_admin_request_async(request, Username, TOKEN)
+    return await run_control(
+        OfflineAssetQueue(Config().database).retry_failed, asset_id
+    )
 
 
 @router.get("/api/admin/storage", response_model=StorageOverview)

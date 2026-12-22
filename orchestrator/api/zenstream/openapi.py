@@ -1594,6 +1594,25 @@ class SetupStatus(DocsModel):
     claimRequired: bool
 
 
+class DownloadPreparation(DocsModel):
+    id: str
+    item: str
+    state: str
+    updatedMs: int
+    profile: str
+    reservations: int
+
+
+class DownloadOverview(DocsModel):
+    counts: dict[str, int]
+    jobs: list[DownloadPreparation]
+    more: bool
+
+
+class DownloadRetry(DocsModel):
+    queued: bool
+
+
 class SetupProgress(DocsModel):
     state: Literal["configuring", "ready"]
     step: Literal["library", "review", "complete"]
@@ -1898,6 +1917,9 @@ DOC_MODELS: tuple[type[BaseModel], ...] = (
     Claim,
     Progress,
     SetupStatus,
+    DownloadPreparation,
+    DownloadOverview,
+    DownloadRetry,
     SetupProgress,
     SettingsChange,
     ServerSetting,
@@ -2354,6 +2376,11 @@ _SUMMARY_OVERRIDES = {
         "POST",
         "/api/setup/claim",
     ): "Create the first root administrator with a one-time code",
+    ("GET", "/api/admin/downloads"): "List download preparations",
+    (
+        "POST",
+        "/api/admin/downloads/{asset_id}/retry",
+    ): "Retry a reserved failed preparation",
     ("GET", "/api/admin/setup"): "Read root administrator setup progress",
     ("PATCH", "/api/admin/setup"): "Save root administrator setup progress",
     ("POST", "/api/admin/setup/complete"): "Finish setup after connecting a library",
@@ -2936,6 +2963,7 @@ _NO_REQUEST_BODY = frozenset(
         ("DELETE", "/api/playback/viewers/{viewer_id}"),
         ("DELETE", "/api/playback/sessions/{session_id}"),
         ("DELETE", "/api/notifications/{notification_id}"),
+        ("POST", "/api/admin/downloads/{asset_id}/retry"),
         ("POST", "/api/admin/setup/complete"),
         ("POST", "/api/admin/login"),
         ("POST", "/api/admin/logout"),
@@ -2991,6 +3019,8 @@ _RESPONSE_MODELS: dict[tuple[str, str], type[BaseModel]] = {
     ("GET", "/"): HealthResponse,
     ("GET", "/api/setup/status"): SetupStatus,
     ("POST", "/api/setup/claim"): AdminProfile,
+    ("GET", "/api/admin/downloads"): DownloadOverview,
+    ("POST", "/api/admin/downloads/{asset_id}/retry"): DownloadRetry,
     ("GET", "/api/admin/setup"): SetupProgress,
     ("PATCH", "/api/admin/setup"): SetupProgress,
     ("POST", "/api/admin/setup/complete"): SetupProgress,

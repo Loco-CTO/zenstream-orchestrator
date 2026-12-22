@@ -78,3 +78,9 @@ test.offline_bundle_test test.offline_reconcile_test` from `orchestrator/`.
 Run the OpenAPI exporter and fixture generator with `--check` at repository root.
 Rendered synthetic frames and decoded audio are checked on the host running the
 tests; Windows results alone do not establish Linux or physical-device acceptance.
+
+## Managing preparations
+
+At /admin/downloads/ root administrators can inspect shared server preparations. Counts represent server assets, not device copies. GET /api/admin/downloads?offset=0 returns up to 50 queued, preparing or failed assets. POST /api/admin/downloads/{asset_id}/retry only requeues failed work with an unexpired reservation on a ready selection and available queue capacity. Retry does not extend reservations, remove downloads or change account sync state.
+
+Use Desktop Downloads to search saved media, resume playback and manage transfers. Pending playback updates remain local until acknowledged. Older Desktop builds omit the pending count.

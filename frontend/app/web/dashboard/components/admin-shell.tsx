@@ -6,6 +6,7 @@ import { useEffect, useRef, useState } from "react";
 import {
 	IconAdjustments,
 	IconChartDonut,
+	IconDownload,
 	IconCalendar,
 	IconClock,
 	IconBrain,
@@ -32,6 +33,7 @@ const links = [
 	["Server settings", "/admin/settings", IconAdjustments],
 	["Tasks", "/web/dashboard/jobs", IconClock],
 	["Libraries", "/web/dashboard/libraries", IconLibrary],
+	["Downloads", "/admin/downloads", IconDownload],
 	["Storage", "/web/dashboard/storage", IconServer],
 	["Calendar", "/web/dashboard/calendar", IconCalendar],
 	["Bazarr", "/web/dashboard/bazarr", IconLanguage],
@@ -168,7 +170,10 @@ export default function AdminShell({
 
 	const renderLinks = (mobile = false) =>
 		links
-			.filter(([, href]) => root || href !== "/admin/settings")
+			.filter(
+				([, href]) =>
+					root || (href !== "/admin/settings" && href !== "/admin/downloads"),
+			)
 			.map(([label, href, Icon]) => {
 				const active = current(pathname, href);
 				return (

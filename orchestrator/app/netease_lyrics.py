@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import time
 import unicodedata
 from typing import Literal
 
@@ -96,8 +97,23 @@ def _select_song(
     return ranked[0]
 
 
+_retry_at = 0.0
+
+
 async def _get_json(client: httpx.AsyncClient, path: str, params: dict) -> dict:
+    global _retry_at
+    from app.metadata_plugins import observe
+
+    if not netease_enabled() or time.monotonic() < _retry_at:
+        raise NetEaseUnavailable
     async with client.stream("GET", path, params=params) as response:
+        observe("netease", response.status_code)
+        if response.status_code == 429:
+            try:
+                delay = int(response.headers.get("retry-after", "60"))
+            except ValueError:
+                delay = 60
+            _retry_at = time.monotonic() + min(86400, max(60, delay))
         response.raise_for_status()
         body = bytearray()
         async for chunk in response.aiter_bytes(chunk_size=8192):
@@ -111,7 +127,7 @@ async def _get_json(client: httpx.AsyncClient, path: str, params: dict) -> dict:
 
 
 async def fetch_netease_lyrics(track: dict) -> dict | None:
-    if track.get("type") != "track":
+    if not netease_enabled() or track.get("type") != "track":
         return None
     metadata = track.get("metadata") or {}
     title = _name(track.get("name"))
@@ -149,8 +165,11 @@ async def fetch_netease_lyrics(track: dict) -> dict | None:
             response = await _get_json(
                 client, "/api/song/lyric", {"id": song_id, "kv": -1, "lv": -1}
             )
-    except (TimeoutError, httpx.HTTPError, ValueError) as exc:
-        raise NetEaseUnavailable from exc
+    except (TimeoutError, httpx.HTTPError, ValueError, RecursionError) as exc:
+        from app.metadata_plugins import observe
+
+        observe("netease", getattr(getattr(exc, "response", None), "status_code", 0))
+        raise NetEaseUnavailable from None
     if response.get("nolyric") or response.get("uncollected"):
         return None
     original = response.get("lrc")

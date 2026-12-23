@@ -15,7 +15,7 @@ from app.library import LibraryStore, runtime
 from app.local_metadata import local_artwork_type
 from app.logging_config import get_logger
 from app.metadata_domain import choose_artwork
-from app.metadata_plugins import PLUGINS
+from app.metadata_plugins import PLUGINS, set_enabled
 from app.metadata_services import MetadataIngestService, MetadataReadService
 from app.models.admin import ADMIN_SESSION_COOKIE, Admin
 from app.models.artist_artwork import ArtistArtworkSettings
@@ -701,9 +701,7 @@ async def metadata_plugins(
 ):
     require_admin(Username, TOKEN)
     status = await run_control(lambda: credentials.configured(redact=True))
-    return {
-        "plugins": [plugin.describe(status[key]) for key, plugin in PLUGINS.items()]
-    }
+    return await run_control(lambda: {"plugins": [plugin.describe(status[key]) for key, plugin in PLUGINS.items()]})
 
 
 def _credential_plugin(provider):
@@ -846,8 +844,13 @@ async def update_provider(
 ):
     require_admin(Username, TOKEN)
     provider = provider.lower()
-    plugin = _credential_plugin(provider)
     data = await _provider_payload(request)
+    if "enabled" in data:
+        if set(data) != {"enabled"} or type(data["enabled"]) is not bool or provider not in PLUGINS or not PLUGINS[provider].toggle:
+            raise HTTPException(400, "Invalid provider switch.")
+        await run_control(set_enabled,provider,data["enabled"])
+        return await run_control(lambda: PLUGINS[provider].describe(credentials.configured(redact=True)[provider]))
+    plugin = _credential_plugin(provider)
     if data.get("clear") is True:
 
         def clear_provider():
@@ -872,11 +875,6 @@ async def update_provider(
         return credentials.configured(redact=redact)[provider]
 
     saved = await run_control(save_provider)
-    if provider == "lastfm":
-        saved = {
-            **saved,
-            "backfill": await run_control(scheduler.enqueue_metadata_missing),
-        }
     return saved
 
 

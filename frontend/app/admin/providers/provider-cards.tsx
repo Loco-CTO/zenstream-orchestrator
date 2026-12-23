@@ -10,10 +10,15 @@ type Plugin = {
 	credentialTypes: string[];
 	supportsPin: boolean;
 	configured: boolean;
+	enabled: boolean;
+	toggle: boolean;
+	capabilities: string[];
+	health: string;
 	credentialType?: string;
 	updatedAt?: string;
 };
 export function ProviderCards({ keyedOnly = false }: { keyedOnly?: boolean }) {
+	const [options, setOptions] = useState<Options>({});
 	const [plugins, setPlugins] = useState<Plugin[]>();
 	const [failed, setFailed] = useState(false);
 	const [attempt, retry] = useState(0);
@@ -25,6 +30,17 @@ export function ProviderCards({ keyedOnly = false }: { keyedOnly?: boolean }) {
 			.then(async (r) => {
 				if (!r.ok) throw new Error();
 				const body = await r.json();
+				if (!keyedOnly) {
+					const get = async (path: string) => {
+						const r = await adminFetch(path, session, { cache: "no-store" });
+						return r.ok ? r.json() : undefined;
+					};
+					const [settings, art] = await Promise.all([
+						get("/api/admin/settings"),
+						get("/api/admin/metadata/artist-artwork"),
+					]);
+					if (active) setOptions({ settings, art });
+				}
 				if (active) setPlugins(body.plugins);
 			})
 			.catch(() => {
@@ -33,7 +49,7 @@ export function ProviderCards({ keyedOnly = false }: { keyedOnly?: boolean }) {
 		return () => {
 			active = false;
 		};
-	}, [attempt]);
+	}, [attempt, keyedOnly]);
 	if (failed)
 		return (
 			<button
@@ -51,12 +67,32 @@ export function ProviderCards({ keyedOnly = false }: { keyedOnly?: boolean }) {
 			{plugins
 				.filter((p) => !keyedOnly || p.credentialTypes.length > 0)
 				.map((plugin) => (
-					<Card key={plugin.id} initial={plugin} />
+					<Card
+						key={plugin.id + "-" + attempt}
+						initial={plugin}
+						options={options}
+						refresh={() => retry((v) => v + 1)}
+					/>
 				))}
 		</>
 	);
 }
-function Card({ initial }: { initial: Plugin }) {
+type Options = {
+	settings?: {
+		revision: number;
+		settings: Record<string, { value: boolean; editable: boolean }>;
+	};
+	art?: Record<string, boolean>;
+};
+function Card({
+	initial,
+	options,
+	refresh,
+}: {
+	initial: Plugin;
+	options: Options;
+	refresh: () => void;
+}) {
 	const [plugin, setPlugin] = useState(initial);
 	const [kind, setKind] = useState(initial.credentialType || "api_key");
 	const [key, setKey] = useState("");
@@ -64,6 +100,58 @@ function Card({ initial }: { initial: Plugin }) {
 	const [busy, setBusy] = useState(false);
 	const [message, setMessage] = useState("");
 	const builtIn = !plugin.credentialTypes.length;
+	const setting =
+		plugin.id === "netease"
+			? "neteaseLyrics"
+			: plugin.id === "utaitedb"
+				? "utaiteMetadata"
+				: undefined;
+	const feature = setting ? options.settings?.settings[setting] : undefined;
+	async function toggle(
+		target: "provider" | "text" | "portrait",
+		enabled: boolean,
+	) {
+		const session = readSession();
+		if (!session || busy) return;
+		if (
+			target === "portrait" &&
+			enabled &&
+			!window.confirm(
+				"Enable only if you have separate permission for " +
+					plugin.name +
+					" artist images, server storage and client caching. Provider consent alone does not grant these rights.",
+			)
+		)
+			return;
+		setBusy(true);
+		try {
+			const [path, body] =
+				target === "text"
+					? [
+							"settings",
+							{
+								revision: options.settings?.revision,
+								settings: { [setting!]: enabled },
+							},
+						]
+					: target === "portrait"
+						? ["metadata/artist-artwork", { [plugin.id]: enabled }]
+						: ["metadata/providers/" + encodeURIComponent(plugin.id), { enabled }];
+			const result = await adminFetch("/api/admin/" + path, session, {
+				method: target === "provider" ? "PUT" : "PATCH",
+				headers: { "Content-Type": "application/json" },
+				body: JSON.stringify(body),
+			});
+			if (!result.ok) throw Error();
+			refresh();
+		} catch {
+			setMessage(
+				"Could not update this provider. Check administrator permissions and reload for current settings.",
+			);
+		} finally {
+			setBusy(false);
+		}
+	}
 	async function run(action: "save" | "clear" | "test" | "stored") {
 		const session = readSession();
 		if (!session || busy) return;
@@ -109,7 +197,8 @@ function Card({ initial }: { initial: Plugin }) {
 			}
 			const result = await response.json();
 			setPlugin({
-				...initial,
+				...plugin,
+				health: action === "save" ? "ok" : "missing_credentials",
 				configured: result.configured,
 				credentialType: result.credentialType,
 				updatedAt: result.updatedAt,
@@ -120,7 +209,7 @@ function Card({ initial }: { initial: Plugin }) {
 		} catch {
 			setMessage(
 				test
-					? "Connection failed. Check the credential and provider availability."
+					? "Connection failed. Check for an invalid or expired key, subscriber PIN or provider outage."
 					: "Could not confirm the update. Check the credential and reload to verify its status.",
 			);
 		} finally {
@@ -137,57 +226,101 @@ function Card({ initial }: { initial: Plugin }) {
 						plugin.configured ? "text-teal-300 text-sm" : "console-muted text-sm"
 					}
 				>
-					{builtIn ? "Built in" : plugin.configured ? "Configured" : "No key"}
+					{!plugin.enabled
+						? "Disabled"
+						: builtIn
+							? "Enabled"
+							: plugin.configured
+								? "Configured"
+								: "Key required"}
 				</span>
 			</div>
+			<p className="mt-3 text-sm console-muted">
+				{plugin.capabilities.join(" · ")}
+			</p>
+			{plugin.enabled && plugin.configured && plugin.health !== "local" && (
+				<p className="mt-2 text-sm console-muted">
+					{
+						(
+							{
+								ok: "Last request succeeded.",
+								untested: "No request observed since startup or configuration change.",
+								credential_rejected:
+									"Credential rejected. Check expiry, key type and PIN.",
+								rate_limited: "Rate limited. Wait before trying again.",
+								unavailable:
+									"Provider unavailable. Check connectivity and retry later.",
+							} as Record<string, string>
+						)[plugin.health]
+					}
+				</p>
+			)}
+			{plugin.toggle && (
+				<label className="mt-3 flex gap-3">
+					<input
+						type="checkbox"
+						checked={plugin.enabled}
+						disabled={busy}
+						onChange={(e) => toggle("provider", e.target.checked)}
+					/>
+					Allow requests to {plugin.name}
+				</label>
+			)}
+			{setting &&
+				(feature ? (
+					<label className="mt-3 flex gap-3">
+						<input
+							type="checkbox"
+							checked={feature.value}
+							disabled={busy || !feature.editable}
+							onChange={(e) => toggle("text", e.target.checked)}
+						/>
+						{plugin.id === "netease"
+							? "Send artist and title when lyrics are missing"
+							: "Look up aliases for exact MusicBrainz artist links"}
+						{!feature.editable ? " (environment override)" : ""}
+					</label>
+				) : (
+					<p>Root administrator access required for this setting.</p>
+				))}
+			{["deezer", "utaitedb"].includes(plugin.id) && (
+				<>
+					<label className="mt-3 flex gap-3">
+						<input
+							type="checkbox"
+							checked={options.art?.[plugin.id] === true}
+							disabled={busy || !options.art}
+							onChange={(e) => toggle("portrait", e.target.checked)}
+						/>
+						Use licensed portraits for linked artists missing local artwork
+					</label>
+					<p className="mt-2 text-sm console-muted">
+						Requires independent permission for server storage and client caching.
+						Excluded from new offline exports.{" "}
+						<a
+							className="underline"
+							href={
+								plugin.id === "deezer"
+									? "https://developers.deezer.com/termsofuse"
+									: "https://wiki.vocadb.net/docs/license"
+							}
+							rel="noreferrer"
+							target="_blank"
+						>
+							Review image rights
+						</a>
+					</p>
+				</>
+			)}
 			{builtIn ? (
 				<p className="mt-3 console-muted">
-					No API key required. Local artwork takes priority over the Cover Art
-					Archive.
+					No API key required.{" "}
+					{plugin.id === "coverartarchive"
+						? "Requires MusicBrainz release lookup. Local artwork takes priority."
+						: ""}
 				</p>
 			) : (
 				<>
-					{plugin.id === "lastfm" && (
-						<>
-							<p className="mt-3 text-sm leading-6 text-[var(--text-2)]">
-								Optional music enrichment for artist, album, and track biographies,
-								tags, and artwork. MusicBrainz and local tags keep working without
-								Last.fm. Your key is stored encrypted and never shown again.
-							</p>
-							<p
-								id="lastfm-api-notice"
-								className="mt-3 text-sm leading-6 text-[var(--text-2)]"
-							>
-								<strong className="font-semibold text-[var(--warning)]">
-									Last.fm Pro is required from 1 December 2026.
-								</strong>{" "}
-								The account that owns the key needs an active Pro subscription to create
-								new keys or fetch metadata with an existing key. The scrobbling
-								exception does not cover ZenStream’s metadata lookups.{" "}
-								<a
-									className="text-[var(--primary)] underline underline-offset-2"
-									href="https://support.last.fm/t/api-update-pro-will-not-be-required-to-use-scrobbling-methods/121188"
-									target="_blank"
-									rel="noreferrer"
-								>
-									Read the Last.fm API announcement
-								</a>
-								.
-							</p>
-							<p className="mt-3 text-xs console-muted">
-								Create a key in the{" "}
-								<a
-									className="text-[#5ee3d8]"
-									href="https://www.last.fm/api/account/create"
-									target="_blank"
-									rel="noreferrer"
-								>
-									Last.fm API account
-								</a>
-								.
-							</p>
-						</>
-					)}
 					{plugin.supportsPin && (
 						<p className="mt-3 console-muted">
 							Enter the subscriber PIN with the new key if your account requires one.
@@ -250,17 +383,25 @@ function Card({ initial }: { initial: Plugin }) {
 							<button
 								type="button"
 								className="rounded-xl bg-teal-300 px-4 py-3 font-semibold text-black disabled:opacity-50"
-								disabled={!key.trim()}
+								disabled={!plugin.enabled || !key.trim()}
 								onClick={() => run("save")}
 							>
 								Validate and save
 							</button>
-							<button type="button" disabled={!key.trim()} onClick={() => run("test")}>
+							<button
+								type="button"
+								disabled={!plugin.enabled || !key.trim()}
+								onClick={() => run("test")}
+							>
 								Test new key
 							</button>
 							{plugin.configured && (
 								<>
-									<button type="button" onClick={() => run("stored")}>
+									<button
+										type="button"
+										disabled={!plugin.enabled}
+										onClick={() => run("stored")}
+									>
 										Test saved key
 									</button>
 									<button
@@ -274,11 +415,11 @@ function Card({ initial }: { initial: Plugin }) {
 							)}
 						</div>
 					</fieldset>
-					<p className="mt-3 text-sm" role="status">
-						{busy ? "Contacting server…" : message}
-					</p>
 				</>
 			)}
+			<p className="mt-3 text-sm" role="status">
+				{busy ? "Contacting server…" : message}
+			</p>
 		</section>
 	);
 }

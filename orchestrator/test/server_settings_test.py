@@ -194,7 +194,7 @@ class ServerSettingsTest(unittest.TestCase):
         )
         preview = settings.settings(db, change, preview=True)
         self.assertEqual(preview["revision"], 0)
-        self.assertTrue(settings.current("neteaseLyrics"))
+        self.assertFalse(settings.current("neteaseLyrics"))
         result = settings.settings(db, change, "owner")
         self.assertEqual(result["revision"], 1)
         self.assertTrue(result["settings"]["publicWebUrl"]["restartRequired"])

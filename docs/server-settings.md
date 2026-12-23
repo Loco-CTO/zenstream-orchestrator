@@ -75,7 +75,7 @@ Use the revision from the latest read. A stale revision returns HTTP 409. Unknow
 | --- | --- | --- | --- |
 | `publicWebUrl` | `ZENSTREAM_PUBLIC_WEB_URL` | Empty | Restart |
 | `corsOrigins` | `CORS_ORIGINS` | No extra origins in native mode | Restart |
-| `neteaseLyrics` | `ZENSTREAM_NETEASE_LYRICS` | Enabled | Next lookup |
+| `neteaseLyrics` | `ZENSTREAM_NETEASE_LYRICS` | Disabled | Next lookup |
 | `utaiteMetadata` | `ZENSTREAM_UTAITE_METADATA` | Disabled | Next lookup |
 
 The first successful import seeds missing values from valid environment settings. Explicit overrides remain authoritative while present. Removing an override restores the stored value, including the original import. The settings API reports the desired network configuration. Browser authorization and the public URL switch together at restart. Existing development origins still apply. Compose retains its historical localhost CORS override. Remove the corresponding environment entry from an independently managed deployment to delegate it to SQLite. Values supplied by the Windows launcher remain launcher-managed.

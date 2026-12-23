@@ -10,11 +10,13 @@ from types import MappingProxyType
 class Plugin:
     id: str
     name: str
-    factory: Callable
+    factory: Callable | None
     types: tuple[str, ...] = ("api_key",)
     pin: bool = False
     storage_key: str = "apiKey"
-    legacy_readback: bool = False
+    capabilities: tuple[str, ...] = ()
+    primary: bool = True
+    toggle: bool = True
 
     def parse(self, data):
         if not self.types:
@@ -39,11 +41,25 @@ class Plugin:
         return credential, kind
 
     def describe(self, status):
+        enabled = permitted(self.id)
+        state = (
+            "disabled"
+            if not enabled
+            else "missing_credentials"
+            if not status["configured"]
+            else "local"
+            if self.id == "local"
+            else _health.get(self.id, "untested")
+        )
         return {
+            "health": state,
             "id": self.id,
             "name": self.name,
             "credentialTypes": list(self.types),
             "supportsPin": self.pin,
+            "capabilities": list(self.capabilities),
+            "enabled": enabled,
+            "toggle": self.toggle,
             **status,
         }
 
@@ -60,16 +76,89 @@ def tvdb(key, kind):
     return TVDBClient(key)
 
 
-def lastfm(key, kind):
-    from app.providers import LastFmClient
-
-    return LastFmClient(key)
-
-
 def musicbrainz(key, kind):
     from app.providers import MusicBrainzClient
 
     return MusicBrainzClient()
+
+
+def permitted(provider):
+    from app.models.artist_artwork import ArtistArtworkSettings
+    from app.server_settings import current
+
+    if provider == "local":
+        return True
+    if provider == "netease":
+        return current("neteaseLyrics")
+    if provider in ("deezer", "utaitedb"):
+        return ArtistArtworkSettings().get()[provider] or (
+            provider == "utaitedb" and current("utaiteMetadata")
+        )
+    if provider not in PLUGINS:
+        return False
+    from app.config import Config
+
+    rows = Config().database.read_execute(
+        "SELECT value FROM metadata_settings WHERE key=?",
+        ("provider.enabled." + provider,),
+    )
+    return not rows or rows[0][0] == "true"
+
+
+def set_enabled(provider, enabled):
+    from app.config import Config
+    from app.models.metadata import iso_now
+
+    if not PLUGINS[provider].toggle or type(enabled) is not bool:
+        raise ValueError
+    Config().database.execute(
+        "INSERT INTO metadata_settings(key,value,updated_at) VALUES(?,?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value,updated_at=excluded.updated_at",
+        ("provider.enabled." + provider, "true" if enabled else "false", iso_now()),
+    )
+    invalidate(provider)
+
+
+def needs_links():
+    return any(permitted(p) for p in ("utaitedb", "deezer"))
+
+
+def utaite(payload, mbid, result):
+    from app import utaite_artwork, utaite_metadata
+    from app.models.artist_artwork import ArtistArtworkSettings
+
+    identity = utaite_metadata.linked_artist_id(payload, mbid)
+    if not identity:
+        return
+    if ArtistArtworkSettings().get()["utaitedb"]:
+        result[utaite_artwork.RELATION_ID_FIELD] = identity
+    if utaite_metadata.enabled():
+        info = utaite_metadata.artist_lookup.get(identity)
+        if info:
+            # Retain the historical namespace consumed by projections and old clients.
+            result.setdefault("providers", {}).setdefault("musicbrainz", {})[
+                "utaitedb"
+            ] = info
+
+
+def deezer(payload, mbid, result):
+    from app import deezer_artwork
+
+    identity = deezer_artwork.linked_artist_id(payload, mbid)
+    if identity:
+        result[deezer_artwork.RELATION_ID_FIELD] = identity
+
+
+def enrich_artist(payload, mbid, result):
+    import logging
+
+    for key in ("utaitedb", "deezer"):
+        try:
+            if permitted(key):
+                PLUGINS[key].factory(payload, mbid, result)
+        except Exception as exc:  # noqa: BLE001 - isolate optional adapters from primary results
+            logging.getLogger(__name__).warning(
+                "Optional artist provider %s unavailable (%s)", key, type(exc).__name__
+            )
 
 
 PLUGINS = MappingProxyType(
@@ -82,11 +171,66 @@ PLUGINS = MappingProxyType(
                 tmdb,
                 ("api_key", "read_access_token", "bearer", "v4"),
                 storage_key="value",
-                legacy_readback=True,
+                capabilities=("Movies", "Series", "Episodes", "Artwork"),
             ),
-            Plugin("tvdb", "TheTVDB", tvdb, pin=True, legacy_readback=True),
-            Plugin("lastfm", "Last.fm", lastfm),
-            Plugin("musicbrainz", "MusicBrainz and Cover Art Archive", musicbrainz, ()),
+            Plugin(
+                "tvdb",
+                "TheTVDB",
+                tvdb,
+                pin=True,
+                capabilities=("Series", "Episodes", "Movies", "Artwork"),
+            ),
+            Plugin(
+                "musicbrainz",
+                "MusicBrainz",
+                musicbrainz,
+                (),
+                capabilities=("Artists", "Releases", "Recordings", "Relationships"),
+            ),
+            Plugin(
+                "coverartarchive",
+                "Cover Art Archive",
+                None,
+                (),
+                capabilities=("Release artwork via MusicBrainz",),
+                primary=False,
+            ),
+            Plugin(
+                "utaitedb",
+                "UtaiteDB",
+                utaite,
+                (),
+                capabilities=("Linked Japanese artist aliases", "Artist portraits"),
+                primary=False,
+                toggle=False,
+            ),
+            Plugin(
+                "deezer",
+                "Deezer",
+                deezer,
+                (),
+                capabilities=("Linked artist portraits",),
+                primary=False,
+                toggle=False,
+            ),
+            Plugin(
+                "netease",
+                "NetEase",
+                None,
+                (),
+                capabilities=("Missing lyrics on request",),
+                primary=False,
+                toggle=False,
+            ),
+            Plugin(
+                "local",
+                "Local files",
+                None,
+                (),
+                capabilities=("Embedded tags", "Sidecars", "Artwork", "Lyrics"),
+                primary=False,
+                toggle=False,
+            ),
         )
     }
 )
@@ -96,5 +240,23 @@ _sequence = count(1)
 generations = {key: 0 for key in PLUGINS}
 
 
+# Keep only categorical observations. Never retain requests, exceptions or credentials.
+_health: dict[str, str] = {}
+
+
+def observe(provider, status):
+    if provider in PLUGINS:
+        _health[provider] = (
+            "ok"
+            if status == 200
+            else "credential_rejected"
+            if status in (401, 403)
+            else "rate_limited"
+            if status == 429
+            else "unavailable"
+        )
+
+
 def invalidate(provider):
+    _health.pop(provider, None)
     generations[provider] = next(_sequence)

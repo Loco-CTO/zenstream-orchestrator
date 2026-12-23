@@ -1483,7 +1483,6 @@ class LibraryScanner:
             "removed": set(),
         }
         self._scan_provider_identity_changed: set[str] = set()
-        self._scan_lastfm_attempted_ids: set[str] = set()
         self._scan_rejected_ids: set[str] = set()
         self._scan_reconciled_ids: set[str] = set()
         self._scan_deferred_roots: set[str] = set()
@@ -1502,8 +1501,6 @@ class LibraryScanner:
         self._music_file_stats: dict[str, os.stat_result] = {}
         self._music_artist_assets_processed: set[str] = set()
         self._music_state_lock = threading.RLock()
-        self._music_lastfm_lock = threading.Lock()
-        self._music_lastfm_reservation_set: set[str] | None = None
         self._music_scan_stats: MusicScanStats | dict[str, int] = {}
         self._force_metadata_scan = False
         self._scan_complete = False
@@ -2018,8 +2015,6 @@ class LibraryScanner:
             "removed": set(),
         }
         self._scan_provider_identity_changed = set()
-        self._scan_lastfm_attempted_ids = set()
-        self._music_lastfm_reservation_set = self._scan_lastfm_attempted_ids
         self._scan_rejected_ids = set()
         self._scan_reconciled_ids = set()
         self._scan_deferred_roots = set()
@@ -3682,7 +3677,7 @@ class LibraryScanner:
         *,
         base_document: dict | None = None,
     ) -> bool:
-        """Project sidecar metadata or the local title of an unmatched track."""
+        """Project sidecar metadata or the local title of an unmatched release or track."""
         file_values = list(files)
         sources = getattr(self, "_local_nfo_sources", {})
         self._local_nfo_sources = sources
@@ -3713,7 +3708,32 @@ class LibraryScanner:
                         "candidates": sorted(str(path.name) for path in nfo_candidates),
                     },
                 )
-            if entity_type == "track" and base_document and base_document.get("title"):
+            if entity_type == "release" and base_document and base_document.get("title"):
+                # A local release must be readable even without a remote match.
+                # Do not replace existing corrected or provider-backed identities.
+                if not previous and self.db.execute(
+                    "SELECT 1 FROM entity_provider_ids WHERE entity_id=? AND provider!='local' LIMIT 1",
+                    (entity_id,),
+                ):
+                    return False
+                if (
+                    previous
+                    and not previous.get("_localNfo")
+                    and (
+                        not previous.get("_embeddedRelease")
+                        or previous.get("title") == base_document["title"]
+                    )
+                ):
+                    return False
+                base_document = {**base_document, "_embeddedRelease": True}
+                self.db.execute(
+                    "INSERT OR IGNORE INTO entity_provider_ids"
+                    "(entity_id,provider,identifier_type,provider_id,is_primary) "
+                    "VALUES(?,'local','release',?,0)",
+                    (entity_id, entity_id),
+                )
+                self._mark_changed(entity_id, metadata_changed=True)
+            elif entity_type == "track" and base_document and base_document.get("title"):
                 # Only the track title belongs here. Album fields and artwork
                 # still come from the parent release.
                 if previous is None and self.db.execute(
@@ -3878,14 +3898,8 @@ class LibraryScanner:
         locales = ingest.locales()
         tasks = {}
         for entity_id, entity_type, provider, identifier_type, provider_id in rows:
-            if provider not in {"tmdb", "tvdb", "musicbrainz", "lastfm"}:
+            if provider not in {"tmdb", "tvdb", "musicbrainz"}:
                 continue
-            if provider == "lastfm":
-                try:
-                    if not ingest.metadata_service.credentials.get("lastfm"):
-                        continue
-                except (AttributeError, RuntimeError, ValueError):
-                    continue
             if provider == "musicbrainz":
                 expected_identifier = {
                     "artist": "artist",
@@ -5758,13 +5772,13 @@ class LibraryScanner:
     ) -> None:
         from app.metadata_services import MetadataIngestService
 
-        if provider not in {"tmdb", "tvdb", "musicbrainz", "lastfm"}:
+        if provider not in {"tmdb", "tvdb", "musicbrainz"}:
             return
 
         ingest = MetadataIngestService(service, background_assets=background_assets)
         locales = (
             ingest.provider_locales(provider, entity_type)
-            if provider in {"musicbrainz", "lastfm"}
+            if provider in {"musicbrainz"}
             else ingest.locales()
         )
         if progress:
@@ -8763,261 +8777,6 @@ class LibraryScanner:
                 event.set()
         return value
 
-    def _enrich_music_lastfm_group(
-        self,
-        library_id: str,
-        album_artist_id: str,
-        release_id: str,
-        tracks: list[dict],
-        service,
-        ingest,
-        job_id: str,
-        should_terminate: Callable[[], bool],
-    ) -> None:
-        """Best-effort Last.fm enrichment after local/MB music identity work."""
-        from app.providers import ProviderError
-
-        try:
-            client = service.client("lastfm")
-        except (AttributeError, ProviderError, RuntimeError, ValueError):
-            # Last.fm is optional. An absent or unreadable key must never make
-            # a playable music unit fail admission.
-            return
-
-        locales = ingest.locales()
-        if not locales:
-            return
-        attempted = getattr(self, "_scan_lastfm_attempted_ids", set())
-        self._scan_lastfm_attempted_ids = attempted
-        reservation_set = getattr(self, "_music_lastfm_reservation_set", None)
-        reservation_lock = getattr(self, "_music_lastfm_lock", None)
-
-        def provider_id(entity_id: str, identifier_type: str) -> str | None:
-            rows = self.db.execute(
-                "SELECT provider_id FROM entity_provider_ids WHERE entity_id=? "
-                "AND provider='lastfm' AND identifier_type=? ORDER BY provider_id LIMIT 1",
-                (entity_id, identifier_type),
-            )
-            return str(rows[0][0]) if rows else None
-
-        def musicbrainz_id(entity_id: str, identifier_type: str) -> str | None:
-            rows = self.db.execute(
-                "SELECT provider_id FROM entity_provider_ids WHERE entity_id=? "
-                "AND provider='musicbrainz' AND identifier_type=? "
-                "ORDER BY is_primary DESC,provider_id LIMIT 1",
-                (entity_id, identifier_type),
-            )
-            return str(rows[0][0]) if rows else None
-
-        def attach(entity_id: str, identifier_type: str, value: str) -> None:
-            current = provider_id(entity_id, identifier_type)
-            if current == value:
-                return
-            if current:
-                self.db.execute(
-                    "DELETE FROM entity_provider_ids WHERE entity_id=? AND provider='lastfm' AND identifier_type=?",
-                    (entity_id, identifier_type),
-                )
-            self.db.execute(
-                "INSERT OR REPLACE INTO entity_provider_ids(entity_id,provider,identifier_type,provider_id,is_primary) VALUES(?,?,?,?,0)",
-                (entity_id, "lastfm", identifier_type, value),
-            )
-            if current:
-                self._music_mark_identity_changed(entity_id)
-                self._mark_changed(entity_id)
-
-        def enrich(
-            entity_id: str,
-            entity_type: str,
-            *,
-            artist_name: str | None,
-            album_name: str | None = None,
-            track_name: str | None = None,
-            year: str | None = None,
-            duration_seconds: float | None = None,
-        ) -> None:
-            if entity_type == "artist" and not artist_name:
-                return
-            if entity_type == "release" and not (artist_name and album_name):
-                return
-            if entity_type == "track" and not (track_name and artist_name):
-                return
-            if reservation_set is not None and reservation_lock is not None:
-                with reservation_lock:
-                    if entity_id in attempted or entity_id in reservation_set:
-                        return
-                    attempted.add(entity_id)
-                    reservation_set.add(entity_id)
-            else:
-                if entity_id in attempted:
-                    return
-                attempted.add(entity_id)
-            current = provider_id(entity_id, entity_type)
-            changed = (
-                entity_id in self._scan_created_ids
-                or entity_id in self._scan_provider_identity_changed
-                or entity_id in self._scan_delta.get("content_changed", set())
-            )
-            try:
-                if current and not changed:
-                    lookup = current
-                else:
-                    lookup, _payload = self._music_provider_cached(
-                        (
-                            "lastfm",
-                            "resolve",
-                            entity_type,
-                            artist_name,
-                            album_name,
-                            track_name,
-                            year,
-                            duration_seconds,
-                            musicbrainz_id(
-                                entity_id,
-                                "recording" if entity_type == "track" else entity_type,
-                            ),
-                            locales[0],
-                        ),
-                        lambda: client.resolve_lookup(
-                            entity_type,
-                            artist_name=artist_name,
-                            album_name=album_name,
-                            track_name=track_name,
-                            year=year,
-                            duration_seconds=duration_seconds,
-                            mbid=musicbrainz_id(
-                                entity_id,
-                                "recording" if entity_type == "track" else entity_type,
-                            ),
-                            locale=locales[0],
-                        ),
-                    )
-                attach(entity_id, entity_type, lookup)
-                ingest.ingest_locales(
-                    "lastfm",
-                    entity_type,
-                    lookup,
-                    locales,
-                    force=False,
-                    target_entity_id=entity_id,
-                )
-            except ProviderError as error:
-                # Keep the identity when a resolved document fails during
-                # ingestion; the existing metadata repair job can retry it.
-                if current:
-                    self._queue_metadata_repair(
-                        entity_id,
-                        library_id,
-                        job_id,
-                        f"Last.fm metadata unavailable: {error}",
-                        locales,
-                    )
-                logger.info(
-                    "Last.fm enrichment skipped entity_id=%s type=%s error=%s",
-                    entity_id,
-                    entity_type,
-                    error,
-                )
-            except JobTerminated:
-                raise
-            except Exception as error:
-                if current:
-                    self._queue_metadata_repair(
-                        entity_id,
-                        library_id,
-                        job_id,
-                        f"Last.fm metadata unavailable: {error}",
-                        locales,
-                    )
-                logger.info(
-                    "Last.fm enrichment skipped entity_id=%s type=%s error=%s",
-                    entity_id,
-                    entity_type,
-                    error,
-                )
-
-        release_local = self._music_local_metadata.get(
-            release_id
-        ) or self._music_document(release_id, "release")
-        artist_local = self._music_local_metadata.get(
-            album_artist_id
-        ) or self._music_document(album_artist_id, "artist")
-        album_name = _music_display_value(
-            release_local.get("title") or release_local.get("album")
-        )
-        artist_name = _music_display_value(
-            release_local.get("albumArtist")
-            or artist_local.get("title")
-            or artist_local.get("albumArtist")
-        )
-        year = str(release_local.get("year") or "")[:4] or None
-
-        enrich(
-            album_artist_id,
-            "artist",
-            artist_name=artist_name,
-        )
-        enrich(
-            release_id,
-            "release",
-            artist_name=artist_name,
-            album_name=album_name,
-            year=year,
-        )
-
-        artist_ids = [album_artist_id]
-        track_ids = [
-            str(track.get("entity_id"))
-            for track in tracks
-            if isinstance(track, dict) and track.get("entity_id")
-        ]
-        if track_ids and self._has_table("music_artist_credits"):
-            placeholders = ",".join("?" for _ in track_ids)
-            artist_ids.extend(
-                str(row[0])
-                for row in self.db.execute(
-                    "SELECT DISTINCT artist_id FROM music_artist_credits "
-                    f"WHERE track_id IN ({placeholders}) ORDER BY artist_id",
-                    track_ids,
-                )
-                if str(row[0]) not in artist_ids
-            )
-        for entity_id in artist_ids:
-            self._check_termination(should_terminate)
-            document = self._music_local_metadata.get(
-                entity_id
-            ) or self._music_document(entity_id, "artist")
-            name = _music_display_value(
-                document.get("title") or document.get("albumArtist")
-            )
-            enrich(entity_id, "artist", artist_name=name)
-
-        for track in tracks:
-            self._check_termination(should_terminate)
-            if not isinstance(track, dict) or not track.get("entity_id"):
-                continue
-            local = track.get("local") or self._music_local_metadata.get(
-                str(track["entity_id"]), {}
-            )
-            track_artists = local.get("artists") if isinstance(local, dict) else []
-            track_artist = next(
-                (
-                    _music_display_value(value.get("name"))
-                    for value in track_artists or []
-                    if isinstance(value, dict) and value.get("name")
-                ),
-                None,
-            )
-            enrich(
-                str(track["entity_id"]),
-                "track",
-                artist_name=track_artist or artist_name,
-                album_name=_music_display_value(local.get("album")) or album_name,
-                track_name=_music_display_value(local.get("title")),
-                year=str(local.get("year") or year or "")[:4] or None,
-                duration_seconds=local.get("durationSeconds"),
-            )
-
     def _resolve_music_group(
         self,
         library_id: str,
@@ -9430,16 +9189,6 @@ class LibraryScanner:
             parent_id=release,
             release_documents={release: release_documents},
             background_assets=True,
-        )
-        self._enrich_music_lastfm_group(
-            library_id,
-            artist,
-            release,
-            tracks,
-            service,
-            ingest,
-            job_id,
-            should_terminate,
         )
         self._extract_and_reproject(artist, "artist", should_terminate)
 
@@ -10335,11 +10084,6 @@ class LibraryScanner:
                 if entity_ids is None
                 else scoped(self._scan_provider_identity_changed)
             ),
-            "_scan_lastfm_attempted_ids": (
-                set(self._scan_lastfm_attempted_ids)
-                if entity_ids is None
-                else scoped(self._scan_lastfm_attempted_ids)
-            ),
             "_scan_rejected_ids": (
                 set(self._scan_rejected_ids)
                 if entity_ids is None
@@ -10401,7 +10145,6 @@ class LibraryScanner:
         set_fields = (
             "_scan_seen_ids",
             "_scan_provider_identity_changed",
-            "_scan_lastfm_attempted_ids",
             "_scan_rejected_ids",
             "_scan_reconciled_ids",
             "_scan_deferred_roots",
@@ -10460,9 +10203,6 @@ class LibraryScanner:
         self._scan_provider_identity_changed.update(
             delta.get("_scan_provider_identity_changed", set())
         )
-        self._scan_lastfm_attempted_ids.update(
-            delta.get("_scan_lastfm_attempted_ids", set())
-        )
         self._scan_rejected_ids.update(delta.get("_scan_rejected_ids", set()))
         self._scan_reconciled_ids.update(delta.get("_scan_reconciled_ids", set()))
         self._scan_deferred_roots.update(delta.get("_scan_deferred_roots", set()))
@@ -10490,7 +10230,6 @@ class LibraryScanner:
             name in self.__dict__
             for name in (
                 "_resolve_music_group",
-                "_enrich_music_lastfm_group",
                 "_seed_all_children",
             )
         )
@@ -10525,8 +10264,10 @@ class LibraryScanner:
             or _music_ids(tags, "track")
             for _, tags in group_entries
         )
+        from app.metadata_plugins import permitted
+
         try:
-            if has_metadata_context:
+            if has_metadata_context and permitted("musicbrainz"):
                 self._set_stage(
                     job_id,
                     f"Resolving music album {group_number}",
@@ -10567,16 +10308,6 @@ class LibraryScanner:
                     should_terminate,
                     parent_id=release,
                     background_assets=True,
-                )
-                self._enrich_music_lastfm_group(
-                    library_id,
-                    artist,
-                    release,
-                    tracks,
-                    service,
-                    ingest,
-                    job_id,
-                    should_terminate,
                 )
                 self._extract_and_reproject(release, "release", should_terminate)
                 self._extract_and_reproject(artist, "artist", should_terminate)
@@ -10627,24 +10358,12 @@ class LibraryScanner:
                 parent_id=release,
                 background_assets=True,
             )
-            self._enrich_music_lastfm_group(
-                library_id,
-                artist,
-                release,
-                tracks,
-                service,
-                ingest,
-                job_id,
-                should_terminate,
-            )
             self._extract_and_reproject(release, "release", should_terminate)
             self._extract_and_reproject(artist, "artist", should_terminate)
 
     @staticmethod
     def _run_music_metadata_worker(
         store: LibraryStore,
-        lastfm_reservation_set: set[str] | None,
-        lastfm_lock: threading.Lock,
         provider_cache: dict | None,
         provider_cache_lock: threading.Lock | None,
         provider_inflight: dict | None,
@@ -10668,8 +10387,6 @@ class LibraryScanner:
         worker._restore_music_metadata_state(state)
         worker._music_metadata_worker_mode = True
         worker._music_metadata_progress = progress_updates
-        worker._music_lastfm_reservation_set = lastfm_reservation_set
-        worker._music_lastfm_lock = lastfm_lock
         worker._music_provider_cache = provider_cache
         worker._music_provider_cache_lock = provider_cache_lock
         worker._music_provider_inflight = provider_inflight
@@ -10770,9 +10487,6 @@ class LibraryScanner:
         self._local_nfo_sources = {}
         if not hasattr(self, "_music_state_lock"):
             self._music_state_lock = threading.RLock()
-        self._music_lastfm_reservation_set = self._scan_lastfm_attempted_ids
-        if not hasattr(self, "_music_lastfm_lock"):
-            self._music_lastfm_lock = threading.Lock()
         self._music_artist_entities: dict[str, str] = {}
         self._music_release_entities: dict[tuple[str, ...], str] = {}
         self._music_file_observations = {}
@@ -11182,8 +10896,6 @@ class LibraryScanner:
                     library_id,
                     self._run_music_metadata_worker,
                     self.store,
-                    self._music_lastfm_reservation_set,
-                    self._music_lastfm_lock,
                     self._music_provider_cache,
                     self._music_provider_cache_lock,
                     self._music_provider_inflight,

@@ -1,8 +1,6 @@
 from __future__ import annotations
 
 import copy
-import html
-import json
 import os
 import random
 import re
@@ -12,13 +10,11 @@ import time
 import unicodedata
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from contextlib import ExitStack
-from html.parser import HTMLParser
 from typing import Any
-from urllib.parse import quote, unquote, urljoin, urlsplit, urlunsplit
+from urllib.parse import quote, urlsplit
 
 import httpx
 import pycountry
-from app import deezer_artwork, utaite_artwork, utaite_metadata
 from app.language_registry import language_options as registry_language_options
 from app.language_registry import normalize_language
 from app.logging_config import get_logger
@@ -27,8 +23,14 @@ from app.metadata_domain import (
     choose_artwork,
     is_language_code_placeholder,
 )
-from app.metadata_plugins import PLUGINS, generations
-from app.models.artist_artwork import ArtistArtworkSettings
+from app.metadata_plugins import (
+    PLUGINS,
+    enrich_artist,
+    generations,
+    needs_links,
+    observe,
+    permitted,
+)
 from app.models.metadata import MetadataCache, MetadataCredentials
 from version import __version__
 
@@ -42,17 +44,6 @@ class ProviderNotFoundError(ProviderError):
 
 
 logger = get_logger("providers")
-
-_LASTFM_READ_MORE_PATTERN = re.compile(
-    r"\s*\bread\s+more\s+on\s+last\.fm\b\s*[.!…]?",
-    re.IGNORECASE,
-)
-_LASTFM_ATTRIBUTION_PATTERN = re.compile(
-    r"\s*\buser[-\s]+contributed\s+text\s+is\s+available\s+under\s+the\s+"
-    r"creative\s+commons\s+by[-\s]+sa\s+license\s*;\s*"
-    r"additional\s+terms\s+may\s+apply\s*[.!…]?",
-    re.IGNORECASE,
-)
 
 
 _MUSICBRAINZ_RELATIONSHIP_ID_PATTERNS = {
@@ -332,6 +323,11 @@ class ProviderClient:
     def _request_response(self, url: str, **kwargs) -> httpx.Response:
         started = time.monotonic()
         client_name = type(self).__name__
+        request_provider = (
+            "coverartarchive"
+            if url.startswith("https://coverartarchive.org/")
+            else getattr(self, "plugin_id", None)
+        )
         request_params = dict(kwargs.get("params") or {})
         request_params.pop("api_key", None)
         logger.info(
@@ -350,6 +346,15 @@ class ProviderClient:
             response = None
             for attempt in range(3):
                 try:
+                    if getattr(self, "plugin_id", None) and (
+                        not permitted(self.plugin_id)
+                        or self.plugin_generation != generations[self.plugin_id]
+                    ):
+                        raise ProviderError("Provider disabled")
+                    if request_provider == "coverartarchive" and not permitted(
+                        request_provider
+                    ):
+                        raise ProviderError("Cover Art Archive disabled")
                     response = client.get(
                         url,
                         timeout=self.timeout,
@@ -366,7 +371,7 @@ class ProviderClient:
                         url,
                         delay,
                         attempt + 1,
-                        error,
+                        type(error).__name__,
                     )
                     if retry_wait is not None:
                         retry_wait(delay)
@@ -407,6 +412,7 @@ class ProviderClient:
                 )
                 raise ProviderNotFoundError("provider resource not found")
             response.raise_for_status()
+            observe(request_provider, 200)
             logger.info(
                 "metadata provider request complete client=%s url=%s status=%s duration_seconds=%.1f",
                 client_name,
@@ -416,19 +422,20 @@ class ProviderClient:
             )
             return response
         except (httpx.HTTPError, ValueError) as error:
+            observe(
+                request_provider,
+                getattr(getattr(error, "response", None), "status_code", 0),
+            )
             logger.warning(
                 "metadata provider request failed client=%s url=%s duration_seconds=%.1f error=%s",
                 client_name,
                 url,
                 time.monotonic() - started,
-                error,
-            )
-            logger.debug(
-                "provider request failed url=%s error=%s", url, error, exc_info=True
+                type(error).__name__,
             )
             raise ProviderError(
-                f"provider request failed: {type(error).__name__}: {error}"
-            ) from error
+                f"provider request failed: {type(error).__name__}"
+            ) from None
         finally:
             with self._diagnostic_lock:
                 self._request_count += 1
@@ -443,11 +450,11 @@ class ProviderClient:
                 "metadata provider response was not JSON client=%s url=%s error=%s",
                 type(self).__name__,
                 url,
-                error,
+                type(error).__name__,
             )
             raise ProviderError(
-                f"provider request failed: {type(error).__name__}: {error}"
-            ) from error
+                f"provider request failed: {type(error).__name__}"
+            ) from None
         logger.debug(
             "provider response url=%s status=%s payload=%s",
             url,
@@ -710,7 +717,7 @@ class TMDBClient(ProviderClient):
                             "TMDB localized video request failed provider_id=%s language=%s error=%s",
                             provider_id,
                             current,
-                            error,
+                            type(error).__name__,
                         )
                         return []
 
@@ -1010,6 +1017,8 @@ class TVDBClient(ProviderClient):
             self.timeout,
         )
         try:
+            if not permitted("tvdb"):
+                raise ProviderError("Provider disabled")
             response = httpx.post(
                 f"{self.base_url}/login",
                 json=body,
@@ -1025,6 +1034,7 @@ class TVDBClient(ProviderClient):
                 time.monotonic() - started,
             )
         except httpx.HTTPStatusError as error:
+            observe("tvdb", error.response.status_code)
             logger.warning(
                 "metadata provider login failed client=%s duration_seconds=%.1f status=%s",
                 type(self).__name__,
@@ -1035,15 +1045,15 @@ class TVDBClient(ProviderClient):
                 raise ProviderError(
                     "TheTVDB rejected the API key or subscriber PIN. Use a v4 project API key; user-supported keys also require the matching subscriber PIN."
                 ) from error
-            raise ProviderError(str(error)) from error
+            raise ProviderError(type(error).__name__) from None
         except (httpx.HTTPError, KeyError, ValueError) as error:
             logger.warning(
                 "metadata provider login failed client=%s duration_seconds=%.1f error=%s",
                 type(self).__name__,
                 time.monotonic() - started,
-                error,
+                type(error).__name__,
             )
-            raise ProviderError(str(error)) from error
+            raise ProviderError(type(error).__name__) from None
         with self._lock:
             self._tokens[cache_key] = (token, time.time() + 30 * 24 * 60 * 60)
         return token
@@ -1238,7 +1248,7 @@ class TVDBClient(ProviderClient):
                         provider_id,
                         entity_type,
                         locale,
-                        error,
+                        type(error).__name__,
                     )
         return values
 
@@ -1509,24 +1519,14 @@ class MusicBrainzClient(ProviderClient):
             "recording": "recording",
             "work": "work",
         }.get(entity_type, "release")
-        use_utaite = endpoint == "artist" and utaite_metadata.enabled()
         includes = self._lookup_includes(entity_type)
-        if endpoint == "artist" and (
-            use_utaite or any(ArtistArtworkSettings().get().values())
-        ):
+        if endpoint == "artist" and (needs_links()):
             includes += "+url-rels"
         payload = self._request(
             f"/{endpoint}/{quote(provider_id)}",
             {"inc": includes},
         )
-        if endpoint == "artist":
-            payload.pop("_utaiteDB", None)
-        if use_utaite and (
-            utaite_id := utaite_metadata.linked_artist_id(payload, provider_id)
-        ):
-            if enrichment := utaite_metadata.artist_lookup.get(utaite_id):
-                payload["_utaiteDB"] = enrichment
-        if endpoint in {"release", "release-group"}:
+        if endpoint in {"release", "release-group"} and permitted("coverartarchive"):
             try:
                 payload["_coverArt"] = self._get(
                     f"https://coverartarchive.org/{endpoint}/{quote(provider_id)}",
@@ -1938,758 +1938,7 @@ class MusicBrainzClient(ProviderClient):
             "images": images,
             "extraImages": extra_images,
         }
-        if entity_type == "artist":
-            if enrichment := payload.get("_utaiteDB"):
-                result["providers"] = {"musicbrainz": {"utaitedb": enrichment}}
-            artwork = ArtistArtworkSettings().get()
-            if artwork["deezer"] and (
-                deezer_id := deezer_artwork.linked_artist_id(payload, provider_id)
-            ):
-                result[deezer_artwork.RELATION_ID_FIELD] = deezer_id
-            if artwork["utaitedb"] and (
-                utaite_id := utaite_metadata.linked_artist_id(payload, provider_id)
-            ):
-                result[utaite_artwork.RELATION_ID_FIELD] = utaite_id
         return result
-
-
-class _LastFmArtistPhotoParser(HTMLParser):
-    """Extract artist gallery images from the public Last.fm artist page."""
-
-    def __init__(self):
-        super().__init__(convert_charrefs=True)
-        self.urls: list[str] = []
-        self._photo_anchor_depth = 0
-
-    @staticmethod
-    def _source(attrs: dict[str, str | None]) -> str | None:
-        for key in ("data-src", "data-original", "data-lazy-src", "src"):
-            value = str(attrs.get(key) or "").strip()
-            if value:
-                return value
-        srcset = str(attrs.get("srcset") or "").strip()
-        if srcset:
-            value = srcset.split(",")[-1].strip().split(" ", 1)[0]
-            return value or None
-        return None
-
-    def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
-        normalized_tag = str(tag).casefold()
-        values = {str(key).casefold(): value for key, value in attrs}
-        if normalized_tag == "a":
-            href = unquote(str(values.get("href") or "")).casefold()
-            if "/+images/" in href:
-                self._photo_anchor_depth += 1
-        if normalized_tag != "img":
-            return
-        classes = set(str(values.get("class") or "").casefold().split())
-        if self._photo_anchor_depth <= 0 and "sidebar-image-list-image" not in classes:
-            return
-        source = self._source(values)
-        if source:
-            self.urls.append(source)
-
-    def handle_startendtag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
-        self.handle_starttag(tag, attrs)
-        self.handle_endtag(tag)
-
-    def handle_endtag(self, tag: str) -> None:
-        if str(tag).casefold() == "a" and self._photo_anchor_depth:
-            self._photo_anchor_depth -= 1
-
-
-class LastFmClient(ProviderClient):
-    """Read-only Last.fm enrichment for already-resolved music entities.
-
-    Last.fm has no stable catalog identifier for every recording in a local
-    library.  The provider ID stored by ZenStream is therefore either an
-    encoded MusicBrainz ID lookup or an encoded, exact artist/album/track name
-    lookup.  The encoded form keeps the identity deterministic without making
-    Last.fm's own IDs catalog identities.
-    """
-
-    base_url = "https://ws.audioscrobbler.com/2.0/"
-    artist_page_base_url = "https://www.last.fm/music/"
-    _placeholder_image_tokens = {
-        "2a96cbd8b46e442fc41c2b86b821562f",
-        "placeholder",
-        "noimage",
-        "no-image",
-        "default-image",
-    }
-    _language_aliases = {
-        "zh-hans": "zh",
-        "zh-hant": "zh",
-        "pt-br": "pt",
-    }
-    _image_sizes = {
-        "small": 1,
-        "medium": 2,
-        "large": 3,
-        "extralarge": 4,
-        "mega": 5,
-    }
-    _MAX_RESOLVED_PAYLOADS = 4096
-
-    def __init__(self, credentials: dict, timeout: float = 20):
-        super().__init__(timeout)
-        self.credentials = credentials
-        self._resolved_payloads: dict[tuple[str, str, str], dict] = {}
-        self._artist_page_images: dict[str, tuple[str, ...]] = {}
-        self._artist_page_images_lock = threading.Lock()
-
-    @property
-    def api_key(self) -> str:
-        return str(
-            self.credentials.get("apiKey") or self.credentials.get("value") or ""
-        ).strip()
-
-    @staticmethod
-    def lookup_key(
-        entity_type: str,
-        *,
-        artist_name: str | None = None,
-        album_name: str | None = None,
-        track_name: str | None = None,
-        mbid: str | None = None,
-    ) -> str:
-        if mbid and str(mbid).strip():
-            return f"mbid:{quote(str(mbid).strip(), safe='')}"
-        values = {
-            key: str(value).strip()
-            for key, value in (
-                ("artist", artist_name),
-                ("album", album_name),
-                ("track", track_name),
-            )
-            if value is not None and str(value).strip()
-        }
-        if entity_type == "artist":
-            values = {"artist": values.get("artist", "")}
-        elif entity_type == "release":
-            values = {
-                key: values[key] for key in ("artist", "album") if values.get(key)
-            }
-        else:
-            values = {
-                key: values[key]
-                for key in ("artist", "album", "track")
-                if values.get(key)
-            }
-        encoded = quote(
-            json.dumps(
-                values, ensure_ascii=True, sort_keys=True, separators=(",", ":")
-            ),
-            safe="",
-        )
-        return f"name:{encoded}"
-
-    @staticmethod
-    def _lookup_values(provider_id: str) -> dict:
-        value = str(provider_id or "")
-        if value.startswith("mbid:"):
-            return {"mbid": unquote(value[5:])}
-        if value.startswith("name:"):
-            try:
-                parsed = json.loads(unquote(value[5:]))
-            except (TypeError, ValueError, json.JSONDecodeError):
-                raise ProviderError("Invalid Last.fm name lookup identity")
-            if isinstance(parsed, dict):
-                return {
-                    str(key): str(item).strip()
-                    for key, item in parsed.items()
-                    if item is not None and str(item).strip()
-                }
-            raise ProviderError("Invalid Last.fm name lookup identity")
-        # Accept a legacy/raw MBID when reading an identity created before the
-        # deterministic key format was introduced.
-        return {"mbid": value}
-
-    @classmethod
-    def _language_code(cls, locale: str | None) -> str:
-        value = str(locale or "en").replace("_", "-").lower()
-        value = cls._language_aliases.get(value, value)
-        return value.split("-", 1)[0] or "en"
-
-    def _request(self, method: str, params: dict | None = None) -> dict:
-        if not self.api_key:
-            raise ProviderError("Last.fm API key is empty")
-        request_params = {
-            "method": method,
-            "api_key": self.api_key,
-            "format": "json",
-            **(params or {}),
-        }
-        payload = self._get(
-            self.base_url,
-            params=request_params,
-            headers={
-                "User-Agent": f"ZenStream/{__version__}",
-                "Accept": "application/json",
-            },
-        )
-        if not isinstance(payload, dict):
-            raise ProviderError("Last.fm returned an invalid response")
-        if payload.get("error") is not None:
-            code = str(payload.get("error"))
-            message = str(payload.get("message") or "Last.fm request failed")
-            if code == "6":
-                raise ProviderNotFoundError(message)
-            raise ProviderError(f"Last.fm error {code}: {message}")
-        return payload
-
-    @staticmethod
-    def _method(entity_type: str) -> str:
-        method = {
-            "artist": "artist.getInfo",
-            "release": "album.getInfo",
-            "track": "track.getInfo",
-            "recording": "track.getInfo",
-        }.get(entity_type)
-        if not method:
-            raise ProviderError(f"Unsupported Last.fm entity type '{entity_type}'")
-        return method
-
-    def _details_request(self, entity_type: str, provider_id: str, locale: str) -> dict:
-        values = self._lookup_values(provider_id)
-        params = {"autocorrect": "0", "lang": self._language_code(locale)}
-        if values.get("mbid"):
-            params["mbid"] = values["mbid"]
-        else:
-            for key in ("artist", "album", "track"):
-                if values.get(key):
-                    params[key] = values[key]
-        payload = self._request(self._method(entity_type), params)
-        if entity_type == "artist":
-            self._hydrate_artist_page_image(payload)
-        return payload
-
-    def details(self, entity_type: str, provider_id: str, locale: str) -> dict:
-        cache_key = (entity_type, str(provider_id), str(locale or "en"))
-        cached = self._resolved_payloads.get(cache_key)
-        if cached is not None:
-            return copy.deepcopy(cached)
-        return self._details_request(entity_type, provider_id, locale)
-
-    def details_all_locales(
-        self, entity_type: str, provider_id: str, locales: list[str]
-    ) -> dict[str, dict]:
-        return {
-            locale: self.details(entity_type, provider_id, locale) for locale in locales
-        }
-
-    def test(self) -> None:
-        self._request(
-            "artist.getInfo",
-            {"artist": "Last.fm", "autocorrect": "0", "lang": "en"},
-        )
-
-    @classmethod
-    def _artist_page_url(cls, record: dict) -> str | None:
-        name = cls._clean_text(record.get("name"))
-        if not name:
-            return None
-        candidate = str(record.get("url") or "").strip()
-        parsed = urlsplit(candidate)
-        if (
-            parsed.scheme in {"http", "https"}
-            and parsed.hostname
-            and parsed.hostname.casefold().rstrip(".") in {"last.fm", "www.last.fm"}
-            and parsed.path.casefold().startswith("/music/")
-        ):
-            return urlunsplit(
-                (parsed.scheme, parsed.netloc, parsed.path, parsed.query, "")
-            )
-        return f"{cls.artist_page_base_url}{quote(name, safe='')}"
-
-    @classmethod
-    def _artist_photo_url(cls, value: object) -> str | None:
-        candidate = str(value or "").strip()
-        if not candidate:
-            return None
-        absolute = urljoin("https://www.last.fm", candidate)
-        parsed = urlsplit(absolute)
-        if parsed.scheme not in {"http", "https"} or not parsed.netloc:
-            return None
-        path = parsed.path
-        marker = "/i/u/avatar170s/"
-        marker_index = path.casefold().find(marker)
-        if marker_index >= 0:
-            filename = path[marker_index + len(marker) :].strip("/")
-            if filename:
-                if "." not in filename.rsplit("/", 1)[-1]:
-                    filename = f"{filename}.jpg"
-                path = f"{path[:marker_index]}/i/u/770x0/{filename}"
-        return urlunsplit((parsed.scheme, parsed.netloc, path, parsed.query, ""))
-
-    def _fetch_artist_page_images(self, record: dict) -> list[str]:
-        page_url = self._artist_page_url(record)
-        if not page_url:
-            return []
-        with self._artist_page_images_lock:
-            cached = self._artist_page_images.get(page_url)
-        if cached is not None:
-            return list(cached)
-        values: list[str] = []
-        try:
-            source = self._get_text(
-                page_url,
-                follow_redirects=True,
-                headers={
-                    "Accept": "text/html,application/xhtml+xml",
-                    "User-Agent": f"ZenStream/{__version__}",
-                },
-            )
-            parser = _LastFmArtistPhotoParser()
-            parser.feed(source)
-            seen = set()
-            for value in parser.urls:
-                image_url = self._artist_photo_url(value)
-                if not image_url or image_url in seen:
-                    continue
-                seen.add(image_url)
-                values.append(image_url)
-        except (ProviderError, UnicodeError, ValueError) as error:
-            logger.info(
-                "lastfm artist gallery lookup unavailable url=%s error=%s",
-                page_url,
-                error,
-            )
-        with self._artist_page_images_lock:
-            self._artist_page_images[page_url] = tuple(values)
-        return values
-
-    def _hydrate_artist_page_image(self, payload: dict) -> None:
-        record = self._record(payload, "artist")
-        if not record or self._images(record):
-            return
-        images = self._fetch_artist_page_images(record)
-        if images:
-            record["image"] = [{"#text": images[0], "size": "mega"}]
-
-    @staticmethod
-    def _record(payload: dict, entity_type: str) -> dict:
-        key = (
-            "artist"
-            if entity_type == "artist"
-            else "album"
-            if entity_type == "release"
-            else "track"
-        )
-        value = payload.get(key)
-        return value if isinstance(value, dict) else {}
-
-    @staticmethod
-    def _artist_name(value: object) -> str | None:
-        if isinstance(value, dict):
-            value = value.get("name")
-        value = str(value or "").strip()
-        return value or None
-
-    @classmethod
-    def _matches(
-        cls,
-        entity_type: str,
-        payload: dict,
-        *,
-        artist_name: str | None,
-        album_name: str | None,
-        track_name: str | None,
-        year: str | None,
-        duration_seconds: float | None,
-        mbid: str | None,
-    ) -> bool:
-        record = cls._record(payload, entity_type)
-        if not record:
-            return False
-
-        def same(left: object, right: object) -> bool:
-            return bool(
-                left
-                and right
-                and _music_match_text(str(left)) == _music_match_text(str(right))
-            )
-
-        actual_mbid = str(record.get("mbid") or "").strip()
-        if (
-            mbid
-            and actual_mbid
-            and actual_mbid.casefold() != str(mbid).strip().casefold()
-        ):
-            return False
-        if entity_type == "artist":
-            return same(record.get("name"), artist_name)
-
-        actual_artist = cls._artist_name(record.get("artist"))
-        expected_artist = artist_name
-        if not same(
-            record.get("name"), album_name if entity_type == "release" else track_name
-        ):
-            return False
-        if expected_artist and not same(actual_artist, expected_artist):
-            return False
-        if entity_type == "track" and album_name:
-            actual_album = record.get("album")
-            if isinstance(actual_album, dict):
-                actual_album = actual_album.get("title") or actual_album.get("name")
-            if actual_album and not same(actual_album, album_name):
-                return False
-
-        def year_value(value: object) -> int | None:
-            match = re.search(r"\b(?:19|20)\d{2}\b", str(value or ""))
-            return int(match.group(0)) if match else None
-
-        expected_year = year_value(year)
-        actual_year = year_value(record.get("releasedate") or record.get("date"))
-        if expected_year and actual_year and abs(expected_year - actual_year) > 1:
-            return False
-        if entity_type == "track" and duration_seconds is not None:
-            actual_duration = cls._duration_seconds(record.get("duration"))
-            if (
-                actual_duration is not None
-                and abs(actual_duration - float(duration_seconds)) > 5
-            ):
-                return False
-        return True
-
-    @classmethod
-    def _duration_seconds(cls, value: object) -> float | None:
-        try:
-            parsed = float(value)
-        except (TypeError, ValueError):
-            return None
-        if parsed < 0:
-            return None
-        return parsed / 1000.0 if parsed >= 1000 else parsed
-
-    def resolve_lookup(
-        self,
-        entity_type: str,
-        *,
-        artist_name: str | None = None,
-        album_name: str | None = None,
-        track_name: str | None = None,
-        year: str | None = None,
-        duration_seconds: float | None = None,
-        mbid: str | None = None,
-        locale: str = "en",
-    ) -> tuple[str, dict]:
-        if entity_type == "artist" and not artist_name:
-            raise ProviderError("Last.fm artist lookup requires an artist name")
-        if (
-            entity_type == "release"
-            and not mbid
-            and (not artist_name or not album_name)
-        ):
-            raise ProviderError(
-                "Last.fm album name lookup requires both artist and album context"
-            )
-        if entity_type in {"track", "recording"} and not track_name:
-            raise ProviderError("Last.fm track lookup requires a track name")
-        if entity_type in {"track", "recording"} and not mbid and not artist_name:
-            raise ProviderError("Last.fm track name lookup requires an artist context")
-        candidates = []
-        if mbid:
-            candidates.append(LastFmClient.lookup_key(entity_type, mbid=mbid))
-        candidates.append(
-            LastFmClient.lookup_key(
-                entity_type,
-                artist_name=artist_name,
-                album_name=album_name,
-                track_name=track_name,
-            )
-        )
-        seen = set()
-        for provider_id in candidates:
-            if provider_id in seen:
-                continue
-            seen.add(provider_id)
-            try:
-                payload = self.details(entity_type, provider_id, locale)
-            except ProviderNotFoundError:
-                continue
-            if not self._matches(
-                entity_type,
-                payload,
-                artist_name=artist_name,
-                album_name=album_name,
-                track_name=track_name,
-                year=year,
-                duration_seconds=duration_seconds,
-                mbid=mbid if provider_id.startswith("mbid:") else None,
-            ):
-                continue
-            cache_key = (entity_type, provider_id, str(locale or "en"))
-            if cache_key not in self._resolved_payloads:
-                while len(self._resolved_payloads) >= self._MAX_RESOLVED_PAYLOADS:
-                    self._resolved_payloads.pop(next(iter(self._resolved_payloads)))
-            self._resolved_payloads[cache_key] = copy.deepcopy(payload)
-            return provider_id, payload
-        raise ProviderError(
-            f"No strict Last.fm match for {entity_type} '{track_name or album_name or artist_name}'"
-        )
-
-    @staticmethod
-    def _clean_text(value: object) -> str | None:
-        if not value:
-            return None
-        text = html.unescape(re.sub(r"<[^>]+>", " ", str(value)))
-        text = _LASTFM_READ_MORE_PATTERN.sub(" ", text)
-        text = _LASTFM_ATTRIBUTION_PATTERN.sub(" ", text)
-        text = re.sub(r"\s+", " ", text).strip()
-        return text or None
-
-    @classmethod
-    def _tags(cls, record: dict) -> tuple[list[str], list[dict]]:
-        source = record.get("toptags") or record.get("tags") or {}
-        values = source.get("tag") if isinstance(source, dict) else source
-        if isinstance(values, dict):
-            values = [values]
-        names = []
-        details = []
-        for value in values if isinstance(values, list) else []:
-            if isinstance(value, dict):
-                name = cls._clean_text(value.get("name"))
-                url = str(value.get("url") or "").strip() or None
-                count = value.get("count")
-            else:
-                name = cls._clean_text(value)
-                url = None
-                count = None
-            if not name or name.casefold() in {item.casefold() for item in names}:
-                continue
-            names.append(name)
-            item = {"name": name}
-            if url:
-                item["url"] = url
-            if count is not None:
-                try:
-                    item["count"] = int(count)
-                except (TypeError, ValueError):
-                    pass
-            details.append(item)
-        return names, details
-
-    @classmethod
-    def _wiki(cls, record: dict) -> dict | None:
-        source = record.get("bio") or record.get("wiki")
-        if not isinstance(source, dict):
-            return None
-        value = {}
-        for key in ("published", "summary", "content"):
-            cleaned = cls._clean_text(source.get(key))
-            if cleaned:
-                value[key] = cleaned
-        return value or None
-
-    @classmethod
-    def _images(cls, record: dict) -> list[dict]:
-        values = record.get("image") or []
-        if isinstance(values, dict):
-            values = [values]
-        candidates = []
-        seen = set()
-        for value in values if isinstance(values, list) else []:
-            if not isinstance(value, dict):
-                continue
-            url = str(value.get("#text") or value.get("url") or "").strip()
-            if not url or cls._is_placeholder_image(url) or url in seen:
-                continue
-            seen.add(url)
-            size = str(value.get("size") or "").lower()
-            candidates.append((cls._image_sizes.get(size, 0), url, size))
-        if not candidates:
-            return []
-        _rank, url, size = max(candidates, key=lambda item: (item[0], item[1]))
-        return [
-            _image(
-                PRIMARY,
-                url,
-                provider="lastfm",
-                source_type=f"lastfm:{size}" if size else "lastfm",
-            )
-        ]
-
-    @classmethod
-    def _is_placeholder_image(cls, value: object) -> bool:
-        candidate = unquote(str(value or "")).casefold()
-        return any(token in candidate for token in cls._placeholder_image_tokens)
-
-    @staticmethod
-    def _person(value: object) -> dict | None:
-        if not isinstance(value, dict):
-            return None
-        result = {}
-        for key in ("name", "mbid", "url"):
-            text = str(value.get(key) or "").strip()
-            if text:
-                result[key] = text
-        return result or None
-
-    @classmethod
-    def _tracklist(cls, record: dict) -> list[dict]:
-        source = record.get("tracks") or {}
-        values = source.get("track") if isinstance(source, dict) else source
-        if isinstance(values, dict):
-            values = [values]
-        result = []
-        for position, value in enumerate(values if isinstance(values, list) else [], 1):
-            if not isinstance(value, dict):
-                continue
-            name = cls._clean_text(value.get("name"))
-            if not name:
-                continue
-            item = {"position": position, "name": name}
-            for key in ("mbid", "url", "duration", "streamable"):
-                text = str(value.get(key) or "").strip()
-                if text:
-                    item[key] = text
-            artist = cls._person(value.get("artist"))
-            if artist:
-                item["artist"] = artist
-            result.append(item)
-        return result
-
-    @classmethod
-    def _provider_namespace(
-        cls, entity_type: str, record: dict, tags: list[dict], wiki: dict | None
-    ) -> dict:
-        result = {}
-        for key in (
-            "name",
-            "mbid",
-            "url",
-            "releasedate",
-            "duration",
-            "streamable",
-            "ontour",
-            "listeners",
-            "playcount",
-        ):
-            value = record.get(key)
-            if value not in (None, "", []):
-                if key in {"listeners", "playcount"}:
-                    try:
-                        value = int(value)
-                    except (TypeError, ValueError):
-                        continue
-                result[key] = value
-        stats = record.get("stats")
-        if isinstance(stats, dict):
-            normalized_stats = {}
-            for key in ("listeners", "playcount"):
-                if stats.get(key) in (None, ""):
-                    continue
-                try:
-                    normalized_stats[key] = int(stats[key])
-                except (TypeError, ValueError):
-                    continue
-            if normalized_stats:
-                result["stats"] = normalized_stats
-        for key in ("artist", "album"):
-            person = cls._person(record.get(key))
-            if person:
-                result[key] = person
-        if tags:
-            result["tags"] = tags
-        if wiki:
-            result["wiki"] = wiki
-        tracklist = cls._tracklist(record)
-        if tracklist:
-            result["tracklist"] = tracklist
-        return result
-
-    @classmethod
-    def normalize(cls, entity_type: str, provider_id: str, payload: dict) -> dict:
-        normalized_type = "track" if entity_type == "recording" else entity_type
-        record = cls._record(payload, normalized_type)
-        if not record:
-            return {
-                "title": None,
-                "overview": None,
-                "description": None,
-                "tags": [],
-                "provider": "lastfm",
-                "providerId": provider_id,
-                "ids": [
-                    {
-                        "provider": "lastfm",
-                        "identifierType": normalized_type,
-                        "id": provider_id,
-                    }
-                ],
-                "images": [],
-                "extraImages": [],
-                "providers": {},
-            }
-        tags, tag_details = cls._tags(record)
-        wiki = cls._wiki(record)
-        album = record.get("album") if isinstance(record.get("album"), dict) else {}
-        album_name = cls._clean_text(album.get("title") or album.get("name"))
-        artist_name = cls._artist_name(record.get("artist"))
-        if normalized_type == "artist" or normalized_type == "release":
-            title = cls._clean_text(record.get("name"))
-            images = cls._images(record)
-        else:
-            title = cls._clean_text(record.get("name"))
-            images = cls._images(record)
-            if not images and album:
-                images = cls._images(album)
-        date = str(record.get("releasedate") or record.get("date") or "").strip()
-        year_match = re.search(r"\b(?:19|20)\d{2}\b", date)
-        year = year_match.group(0) if year_match else None
-        duration = cls._duration_seconds(record.get("duration"))
-        tracklist = cls._tracklist(record)
-        tracks = []
-        if normalized_type == "release":
-            tracks = [
-                {
-                    "title": item["name"],
-                    "position": item.get("position"),
-                    "durationSeconds": cls._duration_seconds(item.get("duration")),
-                    "artists": (
-                        [{"name": item["artist"]["name"]}]
-                        if item.get("artist", {}).get("name")
-                        else []
-                    ),
-                }
-                for item in tracklist
-            ]
-        elif normalized_type == "track":
-            tracks = [{"title": title, "durationSeconds": duration}]
-        namespace = cls._provider_namespace(normalized_type, record, tag_details, wiki)
-        return {
-            "title": title,
-            "overview": (wiki or {}).get("content") or (wiki or {}).get("summary"),
-            "description": (wiki or {}).get("summary"),
-            "date": date or None,
-            "releaseDate": date or None,
-            "year": year,
-            "tags": tags,
-            "originalLanguage": None,
-            "albumArtist": artist_name if normalized_type != "artist" else title,
-            "artists": ([{"name": artist_name}] if artist_name else []),
-            "contributingArtists": ([{"name": artist_name}] if artist_name else []),
-            "album": album_name,
-            "albumId": None,
-            "albumType": None,
-            "albumSecondaryTypes": [],
-            "label": None,
-            "durationSeconds": duration,
-            "tracks": tracks,
-            "provider": "lastfm",
-            "providerId": provider_id,
-            "ids": [
-                {
-                    "provider": "lastfm",
-                    "identifierType": normalized_type,
-                    "id": provider_id,
-                }
-            ],
-            "images": images,
-            "extraImages": [],
-            "providers": {"lastfm": namespace},
-        }
 
 
 def _fallback_tvdb_image_type(entity_type: str, artwork: dict) -> str | None:
@@ -2985,8 +2234,8 @@ class MetadataService:
             self._clients_lock = threading.Lock()
         with self._clients_lock:
             plugin = PLUGINS.get(provider)
-            if not plugin:
-                raise ProviderError("Unsupported metadata provider")
+            if not plugin or not plugin.primary or not permitted(provider):
+                raise ProviderError("Unsupported or disabled metadata provider")
             generation = generations[provider]
             if not hasattr(self, "_versions"):
                 self._versions = {}
@@ -3001,6 +2250,8 @@ class MetadataService:
                 clients.pop(provider, None)
                 raise ProviderError(f"{provider.upper()} is not configured")
             client = plugin.factory(credential, kind)
+            client.plugin_generation = generation
+            client.plugin_id = provider
             clients[provider] = client
             self._versions[provider] = generation
             return client
@@ -3012,14 +2263,17 @@ class MetadataService:
         credential_type: str = "api_key",
     ) -> None:
         plugin = PLUGINS.get(provider)
-        if not plugin:
-            raise ProviderError("Unsupported provider")
+        if not plugin or not plugin.primary or not permitted(provider):
+            raise ProviderError("Unsupported or disabled provider")
         client = (
             plugin.factory(credential, credential_type)
             if credential
             else self.client(provider)
         )
+        client.plugin_id = provider
+        client.plugin_generation = generations[provider]
         client.test()
+        observe(provider, 200)
 
     def fetch(
         self,
@@ -3059,9 +2313,16 @@ class MetadataService:
                 stack.enter_context(lock)
             values = {}
             missing = []
+            prior_artists = {}
             shared_locales = []
             for locale in locales:
                 cached = cache_store.get(provider, entity_type, provider_id, locale)
+                if (
+                    provider == "musicbrainz"
+                    and entity_type == "artist"
+                    and isinstance(cached, dict)
+                ):
+                    prior_artists[locale] = cached
                 if cached and not force and not cached.pop("_stale", False):
                     values[locale] = cached
                 elif not force:
@@ -3150,11 +2411,20 @@ class MetadataService:
                     payload = payloads.get(locale)
                     if not isinstance(payload, dict):
                         raise ValueError("provider omitted the requested locale")
-                    normalized = client.normalize(entity_type, provider_id, payload)
+                    normalized = self._normalize(
+                        provider, client, entity_type, provider_id, payload
+                    )
                 except Exception as error:
                     raise ProviderError(
                         f"{provider} {entity_type} {provider_id} {locale} normalization failed: {type(error).__name__}: {error}"
                     ) from error
+                if locale in prior_artists:
+                    old = prior_artists[locale]
+                    previous = (old.get("providers") or {}).get("musicbrainz") or {}
+                    if previous.get("utaitedb"):
+                        normalized.setdefault("providers", {}).setdefault(
+                            "musicbrainz", {}
+                        ).setdefault("utaitedb", previous["utaitedb"])
                 normalized_values.append((locale, normalized))
             if batch_cache_writes and normalized_values:
                 put_many = getattr(cache_store, "put_many", None)
@@ -3217,7 +2487,9 @@ class MetadataService:
         payload: dict,
         target_entity_id: str | None = None,
     ) -> dict:
-        normalized = client.normalize(entity_type, provider_id, payload)
+        normalized = self._normalize(
+            provider, client, entity_type, provider_id, payload
+        )
         self.cache.put(provider, entity_type, provider_id, locale, normalized)
         from app.metadata_services import MetadataSearchProjection
 
@@ -3238,6 +2510,13 @@ class MetadataService:
             len(normalized.get("images", [])),
         )
         return normalized
+
+    @staticmethod
+    def _normalize(provider, client, entity_type, provider_id, payload):
+        result = client.normalize(entity_type, provider_id, payload)
+        if provider == "musicbrainz" and entity_type == "artist":
+            enrich_artist(payload, provider_id, result)
+        return result
 
     def fetch_for_identity(
         self, provider: str, entity_type: str, provider_id: str

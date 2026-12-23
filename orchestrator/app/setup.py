@@ -129,6 +129,15 @@ def claim(db, data):
             "INSERT INTO admins(username,password,is_root,disabled,password_scheme) VALUES(?,?,1,0,'argon2id')",
             (data.username, hashed),
         )
+        # Only a brand-new installation reaches this claim. Upgraded servers
+        # retain their established lookup policy and all explicit choices.
+        cursor.executemany(
+            "INSERT OR IGNORE INTO metadata_settings(key,value,updated_at) VALUES(?, 'false', CURRENT_TIMESTAMP)",
+            [
+                (f"provider.enabled.{key}",)
+                for key in ("musicbrainz", "coverartarchive")
+            ],
+        )
     # The transaction has already invalidated this code.
     with contextlib.suppress(OSError):
         _file(db).unlink(missing_ok=True)

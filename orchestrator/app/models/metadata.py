@@ -392,20 +392,13 @@ class MetadataCredentials:
         )
         values = {}
         for provider, credential_type, validated_at, updated_at in rows:
+            if provider not in PROVIDERS: continue
             values[provider] = {
                 "configured": True,
                 "credentialType": credential_type,
                 "validatedAt": validated_at,
                 "updatedAt": updated_at,
             }
-            # API keys are write-only in the administrator dashboard. Keep
-            # the existing TMDB/TVDB response shape for compatibility, but do
-            # not expose a Last.fm key after it has been saved.
-            if not redact and provider in PLUGINS and PLUGINS[provider].legacy_readback:
-                credential = self.get(provider) or {}
-                values[provider]["credential"] = (
-                    credential.get("value") or credential.get("apiKey") or ""
-                )
         for provider in sorted(PROVIDERS):
             values.setdefault(provider, {"configured": False, "validatedAt": None})
         for key, plugin in PLUGINS.items():

@@ -162,6 +162,8 @@ class ArtworkLookup:
                 if not picture:
                     return None
                 picture_url, accept = picture
+                if not settings.get()[self.provider]:
+                    return None
                 client.cookies.clear()
                 image = self._get(client, picture_url, IMAGE_LIMIT, accept)
                 if (
@@ -185,6 +187,9 @@ class ArtworkLookup:
             headers={"Accept": accept, "Accept-Encoding": "identity"},
             follow_redirects=False,
         ) as response:
+            from app.metadata_plugins import observe
+
+            observe(self.provider, response.status_code)
             if response.status_code == 429:
                 try:
                     delay = min(86400, int(response.headers.get("retry-after", "60")))

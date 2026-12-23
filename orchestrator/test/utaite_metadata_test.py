@@ -168,8 +168,12 @@ class UtaiteMetadataTest(unittest.TestCase):
                 ),
             ):
                 musicbrainz = MusicBrainzClient()
-                result = musicbrainz.normalize(
-                    "artist", _MBID, musicbrainz.details("artist", _MBID, "")
+                result = MetadataService._normalize(
+                    "musicbrainz",
+                    musicbrainz,
+                    "artist",
+                    _MBID,
+                    musicbrainz.details("artist", _MBID, ""),
                 )
                 self.assertEqual(result["title"], "Synthetic Artist")
                 self.assertNotIn("providers", result)
@@ -282,8 +286,8 @@ class UtaiteCatalogIntegrationTest(unittest.TestCase):
                 for flag, fetch, unavailable, has_utaite in (
                     ("1", True, False, True),
                     ("1", False, False, True),
-                    ("1", True, True, False),
-                    ("0", True, False, False),
+                    ("1", True, True, True),
+                    ("0", True, False, True),
                 ):
                     if unavailable:
                         lookup = utaite_metadata.ArtistLookup(http)

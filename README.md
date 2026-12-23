@@ -39,8 +39,8 @@ Copy `.env.example` to `.env`. The main settings are:
 - `METADATA_PATH`: writable persistent directory for the database and caches. Docker mounts it at `/app/sqlite`.
 - `ORCHESTRATOR_HOST` and `ORCHESTRATOR_PORT`: server bind address and port.
 - `ZENSTREAM_PUBLIC_WEB_URL` and `CORS_ORIGINS`: optional settings for a separately hosted web client.
-- NetEase lyrics are enabled by default when a client opens Lyrics or saves a music download. The server checks embedded and sidecar lyrics first and sends the artist and track title to NetEase only on a miss. Set `ZENSTREAM_NETEASE_LYRICS=0` to disable the fallback.
-- [Deezer and UtaiteDB artist artwork](METADATA.md#optional-artist-artwork) is off by default and configured in the administrator Metadata dashboard.
+- NetEase lyrics are off by default. When enabled, the fallback runs when a client opens Lyrics or saves a music download. The server checks embedded and sidecar lyrics first and sends the artist and track title to NetEase only on a miss. Use **Admin → Providers** to enable it. Explicit legacy settings are preserved.
+- [Deezer and UtaiteDB artist artwork](METADATA.md#optional-artist-artwork) is off by default and configured in **Admin → Providers**.
 - `ZENSTREAM_UTAITE_METADATA=1` enables optional [UtaiteDB artist aliases and profile links](METADATA.md#optional-utaitedb-artist-enrichment). It is off by default.
 
 Before upgrading, follow [server settings and installation recovery](docs/server-settings.md) to preserve the database, deployment secret and offline identity.
@@ -107,7 +107,7 @@ On a new Windows profile, complete setup in the launcher. Confirm the data folde
 
 Use the launcher's Configuration tab to set the server host and port, public web URL, metadata path, and secret key. The launcher opens `http://127.0.0.1:9088/admin/` by default. Sign-in leads to the central dashboard. Use the Logs tab when the backend needs attention.
 
-Use **Configuration → Media tools and playback → NetEase lyrics** to change the lyrics fallback, then save and restart the backend.
+Use **Admin → Providers** for lyrics. Leave the launcher override blank for server management. Existing explicit 0/1 overrides are retained.
 
 To build the launcher from Windows with Node.js 24 and Python 3.14:
 

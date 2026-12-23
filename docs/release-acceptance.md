@@ -24,3 +24,10 @@ The official site at [zenstream.dev](https://zenstream.dev/) hosts [documentatio
 
 - [ ] Verify stable and RC separation, release notes, artifact hashes and download links against GitHub. Check [schema 1](https://zenstream.dev/releases.json), both site locales, product tag links, archive and documentation. Do not advertise a version before its assets exist.
 - [ ] Verify the notification and site deployment jobs. If a refresh fails, run the site release sync and site checks against main. Check that the old application update endpoints still work and that the public website never becomes a player API origin.
+
+## Metadata and artwork
+
+- [ ] Compare a restored 1.12.1 copy before and after upgrade, including keys, disabled choices, aliases, corrections, provider links, artwork hashes and existing downloads. Test rollback on a copy.
+- [ ] Verify fresh setup emits no optional music lookups. Exercise enable, test, rotate, disable and clear with authorized accounts. Check redaction, denial for non-admins and request traces on retries.
+- [ ] Scan real tagged media with and without external services. Verify matching, refresh, missing and stale images, cross-user isolation and rate limits.
+- [ ] Rebuild Desktop with the pinned Web revision. Check authenticated artwork and offline fallback on Desktop and Android after restart without connectivity. Keep licensed portrait exclusions.

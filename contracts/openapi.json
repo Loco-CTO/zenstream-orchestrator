@@ -7092,6 +7092,13 @@
       "MetadataPluginStatus": {
         "additionalProperties": true,
         "properties": {
+          "capabilities": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Capabilities",
+            "type": "array"
+          },
           "configured": {
             "title": "Configured",
             "type": "boolean"
@@ -7115,6 +7122,14 @@
             "title": "Credentialtypes",
             "type": "array"
           },
+          "enabled": {
+            "title": "Enabled",
+            "type": "boolean"
+          },
+          "health": {
+            "title": "Health",
+            "type": "string"
+          },
           "id": {
             "title": "Id",
             "type": "string"
@@ -7125,6 +7140,10 @@
           },
           "supportsPin": {
             "title": "Supportspin",
+            "type": "boolean"
+          },
+          "toggle": {
+            "title": "Toggle",
             "type": "boolean"
           },
           "updatedAt": {
@@ -7153,6 +7172,10 @@
           }
         },
         "required": [
+          "health",
+          "capabilities",
+          "enabled",
+          "toggle",
           "id",
           "name",
           "credentialTypes",
@@ -10687,7 +10710,7 @@
               }
             ],
             "default": null,
-            "description": "Provider key or token. Use redact=true on updates to suppress legacy credential readback.",
+            "description": "Write-only provider key or token.",
             "title": "Credential",
             "writeOnly": true
           },
@@ -10702,6 +10725,18 @@
             ],
             "default": null,
             "title": "Credentialtype"
+          },
+          "enabled": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Enabled"
           },
           "pin": {
             "anyOf": [
@@ -23039,7 +23074,8 @@
               "enum": [
                 "tmdb",
                 "tvdb",
-                "lastfm"
+                "musicbrainz",
+                "coverartarchive"
               ],
               "title": "Provider",
               "type": "string"
@@ -23195,7 +23231,8 @@
               "enum": [
                 "tmdb",
                 "tvdb",
-                "lastfm"
+                "musicbrainz",
+                "coverartarchive"
               ],
               "title": "Provider",
               "type": "string"

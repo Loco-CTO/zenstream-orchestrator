@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import { IconMusic, IconPlus, IconRefresh, IconX } from "@tabler/icons-react";
 import { adminFetch, readSession, Session } from "../components/admin-client";
 import { PageHeader, StatusMessage } from "../components/dashboard-surface";
-import { ArtistArtworkSettings } from "./artist-artwork-settings";
+import ProviderLink from "next/link";
 
 import { ProviderCards } from "../../../admin/providers/provider-cards";
 type LanguageOption = { value: string; label: string };
@@ -682,7 +682,9 @@ export default function MetadataPage() {
 						</div>
 					</div>
 				</div>
-				<ArtistArtworkSettings session={session} />
+				<ProviderLink className="text-teal-300" href="/admin/providers/">
+					Manage artist artwork and provider permissions
+				</ProviderLink>
 			</div>
 			{message && <StatusMessage>{message}</StatusMessage>}
 		</div>

@@ -7,6 +7,7 @@ import {
 } from "../shared";
 
 function neteaseSetting(value: string): string {
+  if (value === "") return "";
   return ["1", "true", "yes", "on"].includes(value.trim().toLowerCase())
     ? "1"
     : "0";
@@ -14,7 +15,7 @@ function neteaseSetting(value: string): string {
 
 export function defaultEnvironment(
   localAppData: string,
-  inheritedNetEase = "1",
+  inheritedNetEase = "",
 ): EnvironmentConfig {
   return {
     ORCHESTRATOR_HOST: "127.0.0.1",

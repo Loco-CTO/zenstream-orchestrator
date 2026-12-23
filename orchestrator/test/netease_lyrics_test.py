@@ -24,8 +24,22 @@ def song(song_id, *, title="A Song", artist="Artist", album="Record", duration=2
 
 
 class NetEaseLyricsTest(unittest.IsolatedAsyncioTestCase):
-    def test_fallback_is_enabled_by_default_and_honors_explicit_opt_out(self):
+    def setUp(self):
+        self.enterContext(patch.dict("os.environ", {"ZENSTREAM_NETEASE_LYRICS": "1"}))
+        self.enterContext(patch("app.netease_lyrics._retry_at", 0.0))
+
+    async def test_disabled_provider_stops_before_http(self):
+        with (
+            patch.dict("os.environ", {"ZENSTREAM_NETEASE_LYRICS": "0"}),
+            patch("app.netease_lyrics.httpx.AsyncClient") as factory,
+        ):
+            self.assertIsNone(await fetch_netease_lyrics(TRACK))
+            factory.assert_not_called()
+
+    def test_fallback_requires_opt_in(self):
         with patch.dict("os.environ", clear=True):
+            self.assertFalse(netease_enabled())
+        with patch.dict("os.environ", {"ZENSTREAM_NETEASE_LYRICS": "1"}):
             self.assertTrue(netease_enabled())
         for value in ("0", "false", "off", ""):
             with (

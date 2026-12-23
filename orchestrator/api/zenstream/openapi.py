@@ -872,6 +872,10 @@ class IntroOutroInspection(DocsModel):
 
 
 class MetadataPluginStatus(DocsModel):
+    health: str
+    capabilities: list[str]
+    enabled: bool
+    toggle: bool
     id: str
     name: str
     credentialTypes: list[str]
@@ -1411,6 +1415,7 @@ class MetadataRefreshRequest(DocsModel):
 
 
 class ProviderCredentialRequest(DocsModel):
+    enabled: bool | None = None
     apiKey: str | None = Field(default=None, json_schema_extra={"writeOnly": True})
     pin: str | None = Field(default=None, json_schema_extra={"writeOnly": True})
     credentialType: str | None = None
@@ -1418,7 +1423,7 @@ class ProviderCredentialRequest(DocsModel):
     validate_key: bool | None = Field(default=None, alias="validate")
     credential: str | None = Field(
         default=None,
-        description="Provider key or token. Use redact=true on updates to suppress legacy credential readback.",
+        description="Write-only provider key or token.",
         json_schema_extra={"writeOnly": True},
     )
     clear: bool | None = Field(default=None, examples=[False])
@@ -2364,7 +2369,7 @@ _PARAMETER_ENUMS = {
     "image_type": ("Primary", "Backdrop", "Logo"),
     "kind": ("intro", "outro"),
     "action": ("media", "play", "pause", "seek"),
-    "provider": ("tmdb", "tvdb", "lastfm"),
+    "provider": ("tmdb", "tvdb", "musicbrainz","coverartarchive"),
     "imageType": ("Primary", "Backdrop", "Logo"),
 }
 

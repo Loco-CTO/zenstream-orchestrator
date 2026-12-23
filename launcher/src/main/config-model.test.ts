@@ -11,7 +11,7 @@ describe("launcher environment configuration", () => {
     expect(values.ORCHESTRATOR_HOST).toBe("127.0.0.1");
     expect(values.ORCHESTRATOR_PORT).toBe("9088");
     expect(values.ZENSTREAM_PUBLIC_WEB_URL).toBe("");
-    expect(values.ZENSTREAM_NETEASE_LYRICS).toBe("1");
+    expect(values.ZENSTREAM_NETEASE_LYRICS).toBe("");
     expect(values.METADATA_PATH).toContain("ZenStream Orchestrator");
     expect(values.MAX_TRANSCODES).toBe("0");
     expect(values.CONTROL_WORKERS).toBe("8");
@@ -27,7 +27,7 @@ describe("launcher environment configuration", () => {
       defaults,
     );
     expect(normalized.ORCHESTRATOR_PORT).toBe("9191");
-    expect(normalized.ZENSTREAM_NETEASE_LYRICS).toBe("1");
+    expect(normalized.ZENSTREAM_NETEASE_LYRICS).toBe("");
     expect(normalized.FOREGROUND_WORKERS).toBe("16");
     expect(normalized.CONTROL_WORKERS).toBe("8");
     expect(normalized.AUTH_WORKERS).toBe("4");

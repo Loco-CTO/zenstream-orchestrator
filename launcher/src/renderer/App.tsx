@@ -156,8 +156,7 @@ const groups: FieldGroup[] = [
         key: "ZENSTREAM_NETEASE_LYRICS",
         label: "NetEase lyrics",
         description:
-          "Look up lyrics on NetEase when local lyrics are missing. Takes effect after restart.",
-        type: "checkbox",
+          "Override the server preference for missing lyrics. Leave blank to manage consent in /admin. Use 1 to allow or 0 to deny.",
       },
     ],
   },

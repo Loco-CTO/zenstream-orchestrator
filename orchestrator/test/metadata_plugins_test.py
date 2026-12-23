@@ -6,7 +6,6 @@ from api.zenstream import library_routes as routes
 from app.database import DatabaseHandler
 from app.metadata_plugins import PLUGINS, generations
 from app.providers import (
-    LastFmClient,
     MetadataService,
     MusicBrainzClient,
     ProviderError,
@@ -23,6 +22,10 @@ class MetadataPluginsTest(unittest.TestCase):
         self.enterContext(patch.dict(generations))
         db = DatabaseHandler("sqlite", {}, ":memory:")
         self.addCleanup(db.close)
+        self.enterContext(patch("app.config.Config")).return_value.database = db
+        db.execute(
+            "CREATE TABLE metadata_settings(key TEXT PRIMARY KEY,value TEXT,updated_at TEXT)"
+        )
         db.execute(
             "CREATE TABLE metadata_credentials(provider TEXT PRIMARY KEY,ciphertext TEXT,credential_type TEXT,validated_at TEXT,updated_at TEXT)"
         )
@@ -53,10 +56,7 @@ class MetadataPluginsTest(unittest.TestCase):
         self.assertEqual(
             {item["id"] for item in response.json()["plugins"]}, set(PLUGINS)
         )
-        self.assertEqual(
-            self.client.get(self.base + "providers").json()["tmdb"]["credential"],
-            "legacy-secret",
-        )
+        self.assertNotIn("legacy-secret", self.client.get(self.base + "providers").text)
         service = MetadataService()
         self.assertEqual(service.client("tmdb").credential_type, "v4")
         self.assertIsInstance(service.client("musicbrainz"), MusicBrainzClient)
@@ -100,12 +100,11 @@ class MetadataPluginsTest(unittest.TestCase):
             with self.assertRaises(ProviderError):
                 service.client("tmdb")
 
-    def test_tvdb_pin_and_lastfm_backfill(self):
+    def test_tvdb_pin_and_lastfm_retirement(self):
         self.authorize()
         path = self.base + "providers/"
         with (
             patch.object(TVDBClient, "test"),
-            patch.object(LastFmClient, "test"),
             patch.object(
                 routes.scheduler, "enqueue_metadata_missing", return_value={}
             ) as enqueue,
@@ -120,10 +119,37 @@ class MetadataPluginsTest(unittest.TestCase):
                 MetadataService().client("tvdb").credentials["pin"], "private-pin"
             )
             result = self.client.put(path + "lastfm", json={"apiKey": "private-key"})
-            self.assertEqual(result.status_code, 200)
+            self.assertEqual(result.status_code, 400)
             self.assertNotIn("private-key", result.text)
-            enqueue.assert_called_once()
+            enqueue.assert_not_called()
         for provider in ("musicbrainz", "unknown"):
             self.assertEqual(
                 self.client.put(path + provider, json={"clear": True}).status_code, 400
             )
+
+    def test_disable_keeps_credentials_and_history(self):
+        self.authorize()
+        db = routes.credentials.db
+        db.execute(
+            "INSERT INTO metadata_credentials VALUES ('lastfm','historical','api_key',NULL,NULL)"
+        )
+        routes.credentials.set("tmdb", {"value": "existing"}, "v4")
+        service = MetadataService()
+        original = service.client("tmdb")
+        self.assertEqual(
+            self.client.put(self.url, json={"enabled": False}).status_code, 200
+        )
+        with self.assertRaises(ProviderError):
+            service.client("tmdb")
+        self.assertNotIn("lastfm", self.client.get(self.base + "providers").json())
+        self.assertEqual(
+            db.execute(
+                "SELECT ciphertext FROM metadata_credentials WHERE provider='lastfm'"
+            )[0][0],
+            "historical",
+        )
+        self.assertEqual(
+            self.client.put(self.url, json={"enabled": True}).status_code, 200
+        )
+        self.assertIsNot(service.client("tmdb"), original)
+        self.assertEqual(routes.credentials.get("tmdb")["value"], "existing")

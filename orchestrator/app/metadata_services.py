@@ -1485,20 +1485,11 @@ class MetadataSearchProjection:
                                 if isinstance(current_namespaces, dict)
                                 else None
                             )
-                            sources = merged.get("providers")
-                            existing = (
-                                sources.get("musicbrainz")
-                                if isinstance(sources, dict)
-                                else None
-                            )
                             if isinstance(namespace, dict) and "utaitedb" in namespace:
                                 merged.setdefault("providers", {})["musicbrainz"] = (
                                     copy.deepcopy(namespace)
                                 )
-                            elif isinstance(existing, dict):
-                                existing.pop("utaitedb", None)
-                                if not existing:
-                                    sources.pop("musicbrainz")
+                            # A disabled or unavailable enrichment cannot erase a previous match.
                     if "metadata_cache" in tables:
                         resolved_facts = trailer_reader.resolve_facts(
                             entity_type,
@@ -3074,7 +3065,7 @@ class MetadataIngestService:
         should_terminate=None,
         target_entity_id: str | None = None,
     ) -> list[dict]:
-        if provider not in {"tmdb", "tvdb", "musicbrainz", "lastfm"}:
+        if provider not in {"tmdb", "tvdb", "musicbrainz"}:
             return []
         should_terminate = should_terminate or (lambda: False)
         provider_locales = self.provider_locales(provider, entity_type)
@@ -3493,9 +3484,34 @@ class MetadataImageIngestService:
     @staticmethod
     def _validate_provider_url(value: str) -> None:
         parsed = urlparse(value)
-        if parsed.scheme not in {"https", "http"} or not parsed.hostname:
+        if (
+            parsed.scheme != "https"
+            or not parsed.hostname
+            or parsed.username is not None
+            or parsed.password is not None
+            or parsed.port not in (None, 443)
+        ):
             raise ValueError("provider image URL is not an HTTP(S) URL")
         hostname = parsed.hostname.casefold().rstrip(".")
+        if hostname == "image.tmdb.org":
+            source = "tmdb"
+        elif hostname in {
+            "artworks.thetvdb.com",
+            "thetvdb.com",
+            "www.thetvdb.com",
+            "artworks.thetvdb.net",
+        }:
+            source = "tvdb"
+        elif hostname in {"coverartarchive.org", "archive.org"} or hostname.endswith(
+            ".archive.org"
+        ):
+            source = "coverartarchive"
+        else:
+            raise ValueError("Unrecognized provider artwork host")
+        from app.metadata_plugins import permitted
+
+        if not permitted(source):
+            raise ValueError("Artwork provider disabled")
         try:
             addresses = {
                 info[4][0]
@@ -3507,10 +3523,13 @@ class MetadataImageIngestService:
             }
         except OSError as error:
             raise ValueError("provider image host could not be resolved") from error
+        if not addresses:
+            raise ValueError("No public artwork address")
         for address in addresses:
             ip = ipaddress.ip_address(address)
             if (
-                ip.is_private
+                not ip.is_global
+                or ip.is_private
                 or ip.is_loopback
                 or ip.is_link_local
                 or ip.is_reserved
@@ -3969,7 +3988,13 @@ class MetadataImageIngestService:
         candidate may be attempted after a failure, while the preferred
         candidate remains eligible for a later repair run.
         """
-        if self.image_root is None:
+        from app.metadata_plugins import permitted
+
+        if (
+            self.image_root is None
+            or provider == "lastfm"
+            or (provider in {"tmdb", "tvdb", "musicbrainz"} and not permitted(provider))
+        ):
             return {"ready": 0, "failed": 0, "skipped": 0}
         ready = failed = skipped = 0
         outcomes: dict[str, str] = {}
@@ -4129,7 +4154,7 @@ class MetadataImageIngestService:
     def _queue_artwork_recovery(
         self, provider: str, entity_type: str, provider_id: str, locales: set[str]
     ) -> None:
-        if provider not in {"tmdb", "tvdb", "musicbrainz", "lastfm"}:
+        if provider not in {"tmdb", "tvdb", "musicbrainz"}:
             return
         if not self.db.execute(
             "SELECT 1 FROM sqlite_master WHERE type='table' AND name='metadata_missing_state'"

@@ -18,7 +18,7 @@ ENV = {
 DEFAULTS = {
     "publicWebUrl": "",
     "corsOrigins": [],
-    "neteaseLyrics": True,
+    "neteaseLyrics": False,
     "utaiteMetadata": False,
 }
 NETWORK = {"publicWebUrl", "corsOrigins"}

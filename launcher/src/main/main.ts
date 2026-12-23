@@ -133,7 +133,11 @@ async function preparePackagedBackend(): Promise<void> {
   );
   packagedBackendCommand = {
     command: path.join(runtimeVenv, "Scripts", "python.exe"),
-    args: [path.join(sourceRoot, "orchestrator", "launcher_entry.py")],
+    args: [
+      path.join(sourceRoot, "orchestrator", "launcher_entry.py"),
+      "--unified",
+      path.join(app.getPath("userData"), "players"),
+    ],
     cwd: sourceRoot,
   };
 }
@@ -261,6 +265,12 @@ function registerIpc(): void {
   registerHandler("launcher:quit", async () => requestQuit());
   registerHandler("launcher:hide-window", () => {
     mainWindow?.hide();
+  });
+  registerHandler("launcher:open-player", async () => {
+    const state = supervisor.snapshot();
+    if (configStore.firstRunPending() || state.status !== "running")
+      throw new Error("Complete setup and start ZenStream Server first.");
+    await shell.openExternal(new URL("/", state.dashboardUrl).href);
   });
   registerHandler("launcher:open-dashboard", async () => {
     if (configStore.firstRunPending()) {

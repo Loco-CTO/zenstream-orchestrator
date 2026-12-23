@@ -52,6 +52,8 @@ def smoke(args, tmp):
         "-f",
         "compose.unified.yml",
     ]
+    if args.release:
+        command[-4:] = ["-f", "compose.server.yaml"]
     if args.images:
         override = tmp / "images.json"
         override.write_text(
@@ -253,6 +255,25 @@ def smoke(args, tmp):
                 page.get_by_text("No preparations on this page.").wait_for()
                 browser.close()
                 print("Player and administrator browser checks passed")
+        if args.release:
+            check(
+                json.loads(get("/zenstream-web.json"))["apiVersion"] == 2,
+                "Wrong player",
+            )
+            compose(
+                "up",
+                "-d",
+                "--no-build",
+                "--no-deps",
+                "--force-recreate",
+                "--wait",
+                "player",
+            )
+            check(
+                api("admin/profile")["username"] == "owner",
+                "Web replacement lost session",
+            )
+            check("/_next/" in get("/"), "Web replacement unavailable")
         print("Unified deployment and restart passed")
     finally:
         compose("down", "--volumes")
@@ -264,11 +285,14 @@ if __name__ == "__main__":
         "--previous-api",
         help="Seed data with a Phase 5 image before switching to the candidate",
     )
+    parser.add_argument("--release", action="store_true")
     parser.add_argument("--browser", action="store_true")
     parser.add_argument("--desktop", type=Path)
     parser.add_argument("--web", required=True, type=Path)
     parser.add_argument("--images", nargs=2, metavar=("API", "WEB"))
     args = parser.parse_args()
+    if args.release and not args.images:
+        parser.error("release smoke requires --images")
     if args.previous_api and not args.images:
         parser.error("--previous-api requires --images")
     with tempfile.TemporaryDirectory(prefix="zencheck-") as directory:

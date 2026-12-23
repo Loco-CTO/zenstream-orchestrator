@@ -2,6 +2,14 @@
 
 The official site at [zenstream.dev](https://zenstream.dev/) hosts [documentation](https://zenstream.dev/docs/), [downloads](https://zenstream.dev/download/) and [release history](https://zenstream.dev/download/archive/). GitHub Releases owns published tags, release notes, assets and checksums. A product page supports a version fragment such as `/download/android/#v1.13.0`. Product paths are web, android, desktop, installer, portable and docker. The last three use the Orchestrator release.
 
+## Unified distribution gates
+
+- [ ] Match deploy/web-revision.txt to the released Web image and Windows bundle. Verify all five checksums and the draft seal.
+- [ ] On clean x64 Windows install and launch both artifacts without developer tools, then repeat over 1.12.1 with custom paths. Check occupied port, missing runtime, child crash recovery and process cleanup.
+- [ ] Pull the published images on amd64 without source. Check fresh and split-origin upgrade, backup restore and old client sessions.
+- [ ] Exercise root setup, linked libraries, direct refresh, cookies, WebSockets, HLS, byte ranges and service worker behind trusted public TLS.
+- [ ] Replace only Web on each platform. Verify mismatch rejection, rollback and session continuity across two distinct builds.
+
 ## Before releasing
 
 - [ ] Build all four products at the reviewed revisions. Rebuild Desktop with the exact Web SHA. Refresh checksums and Desktop update metadata after packaging. Windows signing is optional. Label unsigned Windows builds accurately.

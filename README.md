@@ -47,7 +47,11 @@ Before upgrading, follow [server settings and installation recovery](docs/server
 
 Do not commit `.env` files or credentials. See `.env.example` for the complete list of settings.
 
-## Quick start
+## Install ZenStream Server
+
+Start with the [Windows bundles or release Compose file](docs/unified-server.md). Both include the Web player at `/` and administration at `/admin/`.
+
+## Quick start for standalone development
 
 Requires Python 3.14 and FFmpeg/FFprobe. For the administrator dashboard, you also need Node.js 24+ and npm.
 
@@ -73,7 +77,7 @@ With the port from `.env.example`, open the dashboard at `http://127.0.0.1:9088/
 
 For the player, API and dashboard on one origin, use the [unified Compose deployment and upgrade guide](docs/unified-server.md). Existing standalone deployments remain supported.
 
-### Docker
+### Docker for standalone Orchestrator
 
 Copy `.env.example` to `.env`. Set `SECRET_KEY`, an existing host `LIBRARY_PATH`, and a writable `METADATA_PATH`, then run:
 
@@ -97,11 +101,11 @@ Use the Quick start setup to run the Orchestrator directly on the host. Native l
 
 ### Windows launcher
 
-The Windows x64 launcher starts the Orchestrator and administrator dashboard. To watch videos or listen to music on Windows, use the separate [Desktop player](https://zenstream.dev/docs/desktop/). Download the [installer](https://zenstream.dev/download/installer/) or [portable executable](https://zenstream.dev/download/portable/).
+The Windows x64 launcher starts Orchestrator, administration and the Web player together. An optional native client is available as the [Desktop player](https://zenstream.dev/docs/desktop/). Download the [installer](https://zenstream.dev/download/installer/) or [portable executable](https://zenstream.dev/download/portable/).
 
 On a new Windows profile, complete setup in the launcher. Confirm the data folder and connection settings, start the server, create your root administrator or enter the existing administrator sign-in, then connect your first media folder. The launcher queues a library scan and offers to open the dashboard when setup finishes. The installer's **Open first-run configuration** option opens this guide for new profiles and the Configuration tab for existing profiles.
 
-Use the launcher's Configuration tab to set the server host and port, public web URL, metadata path, and secret key. The launcher opens `http://127.0.0.1:9088/web/` by default. Sign-in leads to the central dashboard. Use the Logs tab when the backend needs attention.
+Use the launcher's Configuration tab to set the server host and port, public web URL, metadata path, and secret key. The launcher opens `http://127.0.0.1:9088/admin/` by default. Sign-in leads to the central dashboard. Use the Logs tab when the backend needs attention.
 
 Use **Configuration → Media tools and playback → NetEase lyrics** to change the lyrics fallback, then save and restart the backend.
 

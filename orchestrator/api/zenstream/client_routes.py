@@ -1118,7 +1118,15 @@ async def catalog_socket(websocket: WebSocket):
                     await websocket.send_json({"type": "catalog.status", **payload})
                 previous = fingerprint
                 last_sent = current
-            await asyncio.sleep(2)
+            # Notice browser shutdown between status updates. Sending only
+            # every 15 seconds otherwise leaves stale tasks blocking restart.
+            try:
+                async with asyncio.timeout(2):
+                    while True:
+                        if (await websocket.receive())["type"] == "websocket.disconnect":
+                            return
+            except TimeoutError:
+                pass
     except (WebSocketDisconnect, RuntimeError):
         return
 

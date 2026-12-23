@@ -292,6 +292,20 @@ jobs:
             assert_ref_state refs/heads/stable "$BASE_STABLE" "$CANDIDATE_SHA"
           fi
 
+      - name: Read the pinned Web revision
+        shell: pwsh
+        run: |
+          $sha = (Get-Content deploy/web-revision.txt -Raw).Trim()
+          if ($sha -notmatch '^[0-9a-f]{40}$') { throw "Invalid Web pin" }
+          "WEB_SHA=$sha" >> $env:GITHUB_ENV
+      - uses: actions/checkout@v7
+        with:
+          repository: Loco-CTO/zenstream
+          ref: ${{ env.WEB_SHA }}
+          path: .build/web
+          persist-credentials: false
+      - name: Install the player build tool
+        run: npm install --global pnpm@11.10.0
       - name: Verify native Windows runtime regressions
         shell: pwsh
         run: ./scripts/test-windows-runtime.ps1
@@ -366,7 +380,12 @@ jobs:
               throw "Windows artifact does not report release version $env:VERSION ($($executable.Name))."
             }
           }
-          $releaseFiles = @($executables | ForEach-Object { $_.FullName }) + @($checksumFile)
+          $releaseFiles = @($executables | ForEach-Object { $_.FullName }) + @(
+            $checksumFile
+            Join-Path $releaseDirectory "ZenStream-Web-$env:VERSION-win-x64.zip"
+            Join-Path $releaseDirectory "compose.server.yaml"
+            Join-Path $releaseDirectory "update-player.ps1"
+          )
           foreach ($releaseFile in $releaseFiles) {
             if ((Get-Item -LiteralPath $releaseFile).Length -le 0) {
               throw "Release artifact is empty: $releaseFile"
@@ -423,7 +442,7 @@ jobs:
         run: |
           set -euo pipefail
           source .release-workflow/scripts/release-draft.sh
-          seal_release_draft "$TAG" "$CANDIDATE_SHA" launcher/release/*.exe launcher/release/SHA256SUMS.txt
+          seal_release_draft "$TAG" "$CANDIDATE_SHA" launcher/release/*.exe launcher/release/ZenStream-Web-*-win-x64.zip launcher/release/compose.server.yaml launcher/release/update-player.ps1 launcher/release/SHA256SUMS.txt
 
   promote:
     needs: candidate
@@ -459,7 +478,11 @@ jobs:
           source .release-workflow/scripts/release-draft.sh
           release_draft_state "$TAG" "$CANDIDATE_SHA"
           directory="$(mktemp -d)"
-          verify_release_draft_assets "$TAG" "$CANDIDATE_SHA" "$directory" 3 '*.exe' SHA256SUMS.txt
+          if [[ -f deploy/web-revision.txt ]]; then
+            verify_release_draft_assets "$TAG" "$CANDIDATE_SHA" "$directory" 6 '*.exe' '*.zip' compose.server.yaml update-player.ps1 SHA256SUMS.txt
+          else
+            verify_release_draft_assets "$TAG" "$CANDIDATE_SHA" "$directory" 3 '*.exe' SHA256SUMS.txt
+          fi
 
       - name: Publish reviewed GitHub release
         env:

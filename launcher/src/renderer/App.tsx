@@ -247,7 +247,7 @@ const emptyState: LauncherState = {
   error: null,
   restartRequired: false,
   backendVersion: null,
-  dashboardUrl: "http://127.0.0.1:9088/web/",
+  dashboardUrl: "http://127.0.0.1:9088/admin/",
   startedAt: null,
 };
 
@@ -452,6 +452,15 @@ export default function App() {
           </div>
         </div>
         <div className="header-actions">
+          <button
+            className="button secondary"
+            disabled={state.status !== "running" || busy}
+            onClick={() =>
+              void run(() => window.zenstreamLauncher.openPlayer())
+            }
+          >
+            <IconExternalLink size={17} /> Open player
+          </button>
           <button
             className="button secondary"
             disabled={state.status !== "running" || busy}

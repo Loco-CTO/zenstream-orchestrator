@@ -115,6 +115,7 @@ export function createDevelopmentBridge(): LauncherBridge {
       setState({ status: "running", error: null, restartRequired: false }),
     quit: async () => undefined,
     hideWindow: async () => undefined,
+    openPlayer: async () => undefined,
     openDashboard: async () => undefined,
     chooseDirectory: async () => null,
     chooseExecutable: async () => null,

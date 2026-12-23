@@ -13,10 +13,14 @@ const origin = `http://127.0.0.1:${port}`;
 const backend = path.join(root, "dist", "backend");
 const source = path.join(backend, "source");
 const pythonBase = path.join(backend, "python-base");
-const metadata = await mkdtemp(path.join(tmpdir(), "zenstream-launcher-smoke-"));
+const metadata = await mkdtemp(
+  path.join(tmpdir(), "zenstream-launcher-smoke-"),
+);
 const runtime = await mkdtemp(path.join(tmpdir(), "zenstream-launcher-venv-"));
 await cp(path.join(backend, "venv-template"), runtime, { recursive: true });
-const version = (await readFile(path.join(backend, "runtime-version.txt"), "utf8")).trim();
+const version = (
+  await readFile(path.join(backend, "runtime-version.txt"), "utf8")
+).trim();
 const baseExecutable = path.join(pythonBase, "python.exe");
 await writeFile(
   path.join(runtime, "pyvenv.cfg"),
@@ -27,7 +31,11 @@ const executable = path.join(runtime, "Scripts", "python.exe");
 const output = [];
 const child = spawn(
   executable,
-  [path.join(source, "orchestrator", "launcher_entry.py")],
+  [
+    path.join(source, "orchestrator", "launcher_entry.py"),
+    "--unified",
+    runtime,
+  ],
   {
     cwd: source,
     env: {
@@ -48,10 +56,23 @@ child.stderr.on("data", (chunk) => output.push(chunk.toString()));
 /** Read the embedded version once the API and dashboard both respond successfully. */
 async function probeBackend() {
   const checks = await Promise.all(
-    ["/", "/api/version", "/web/login/"].map((route) => fetch(new URL(route, origin))),
+    [
+      "/",
+      "/api/version",
+      "/web/login/",
+      "/admin/",
+      "/zenstream-web.json",
+      "/runtime-config.js",
+    ].map((route) => fetch(new URL(route, origin))),
   );
   if (checks.some((response) => !response.ok)) return null;
-  const [, versionResponse] = checks;
+  const [home, versionResponse, , , web, config] = checks;
+  if (
+    !(await home.text()).includes("/_next/") ||
+    !(await config.text()).includes("window.location.origin") ||
+    (await web.json()).apiVersion !== 2
+  )
+    throw Error("Invalid unified player");
   return versionResponse.json();
 }
 
@@ -69,7 +90,9 @@ async function waitForBackend() {
 try {
   const { version: backendVersion } = await waitForBackend();
   if (backendVersion !== expectedVersion) {
-    throw new Error(`Packaged backend reports ${backendVersion}; expected ${expectedVersion}.`);
+    throw new Error(
+      `Packaged backend reports ${backendVersion}; expected ${expectedVersion}.`,
+    );
   }
   child.stdin.end("shutdown\n");
   const exitCode = await Promise.race([
@@ -78,7 +101,8 @@ try {
       throw new Error("Graceful shutdown timed out.");
     }),
   ]);
-  if (exitCode !== 0) throw new Error(`Backend exited with ${exitCode}.\n${output.join("")}`);
+  if (exitCode !== 0)
+    throw new Error(`Backend exited with ${exitCode}.\n${output.join("")}`);
   console.log("Windows source/venv backend smoke test passed.");
 } finally {
   if (child.exitCode === null) child.kill();

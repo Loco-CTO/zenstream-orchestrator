@@ -30,6 +30,7 @@ const bridge: LauncherBridge = {
   restart: () => ipcRenderer.invoke("launcher:restart"),
   quit: () => ipcRenderer.invoke("launcher:quit"),
   hideWindow: () => ipcRenderer.invoke("launcher:hide-window"),
+  openPlayer: () => ipcRenderer.invoke("launcher:open-player"),
   openDashboard: () => ipcRenderer.invoke("launcher:open-dashboard"),
   chooseDirectory: (key: EnvironmentKey) =>
     ipcRenderer.invoke("launcher:choose-directory", key),

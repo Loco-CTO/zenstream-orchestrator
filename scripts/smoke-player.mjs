@@ -23,7 +23,7 @@ page.on("pageerror", (e) =>
 page.on("websocket", (s) => console.log("WS", new URL(s.url()).pathname));
 try {
   await page.goto(origin + "/");
-  await page.waitForURL("**/web/setup/", { timeout: 18000 });
+  await page.waitForURL("**/admin/setup/", { timeout: 18000 });
   async function submit(entries) {
     for (const [key, value] of Object.entries(entries))
       await page.locator('input[name="' + key + '"]').fill(value);

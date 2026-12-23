@@ -244,7 +244,7 @@ def smoke(args, tmp):
                     "window.__ZENSTREAM_RUNTIME_CONFIG__?.orchestratorUrl === location.origin"
                 )
                 page.goto(origin + "/admin/")
-                page.wait_for_url("**/web/login/")
+                page.wait_for_url("**/admin/login/")
                 page.locator('[placeholder="Username"]').fill("owner")
                 page.locator('[placeholder="Password"]').fill(payload["password"])
                 with page.expect_response(origin + "/api/admin/login") as login:

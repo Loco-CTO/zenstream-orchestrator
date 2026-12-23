@@ -1,0 +1,46 @@
+name: Notify ZenStream site
+
+on:
+  release:
+    types: [published, edited, deleted, unpublished]
+  workflow_dispatch:
+  workflow_run:
+    workflows: ["Version and Release"]
+    types: [completed]
+
+permissions:
+  actions: read
+
+jobs:
+  notify:
+    if: >-
+      (github.event_name == 'workflow_dispatch' && github.ref_name == github.event.repository.default_branch) ||
+      (github.event_name == 'release') ||
+      (github.event_name == 'workflow_run' &&
+       github.event.workflow_run.event == 'workflow_dispatch' &&
+       github.event.workflow_run.head_repository.full_name == github.repository &&
+       github.event.workflow_run.conclusion == 'success')
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      # Releases published with GITHUB_TOKEN do not emit a downstream release run.
+      - name: Check for a successful publication
+        id: publication
+        if: github.event_name == 'workflow_run'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_ID: ${{ github.event.workflow_run.id }}
+        run: |
+          published=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$RUN_ID/jobs?per_page=100" \
+            --jq 'any(.jobs[]; .name == "Publish reviewed draft" and .conclusion == "success")')
+          echo "published=$published" >> "$GITHUB_OUTPUT"
+      - name: Refresh the website release manifest
+        if: github.event_name != 'workflow_run' || steps.publication.outputs.published == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.ZENSTREAM_SITE_ACTIONS_TOKEN }}
+        run: |
+          if [[ -z "$GH_TOKEN" ]]; then
+            echo "::notice::Configure ZENSTREAM_SITE_ACTIONS_TOKEN for immediate refresh. The site still checks hourly."
+            exit 0
+          fi
+          gh workflow run releases.yml --repo Loco-CTO/zenstream-site --ref main

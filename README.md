@@ -4,12 +4,12 @@
   </a>
   <h1 align="center">ZenStream Orchestrator</h1>
   <p align="center">
-    A backend application server for <a href="https://github.com/Loco-CTO/zenstream-orchestrator">ZenStream</a>.
+    A backend application server for <a href="https://zenstream.dev/">ZenStream</a>.
     <br />
     <br />
     <a href="https://github.com/Loco-CTO/zenstream-orchestrator/issues">Submit Issues</a>
     ·
-    <a href="https://github.com/Loco-CTO/zenstream-orchestrator/releases">Releases</a>
+    <a href="https://zenstream.dev/download/installer/">Releases</a> · <a href="https://zenstream.dev/docs/">Documentation</a>
   </p>
 </div>
 
@@ -97,7 +97,7 @@ Use the Quick start setup to run the Orchestrator directly on the host. Native l
 
 ### Windows launcher
 
-The Windows x64 launcher starts the Orchestrator and administrator dashboard. To watch videos or listen to music on Windows, use the separate [Desktop player](https://github.com/Loco-CTO/zenstream-desktop#quick-start). Download the installer or portable executable from [GitHub Releases](https://github.com/Loco-CTO/zenstream-orchestrator/releases/latest).
+The Windows x64 launcher starts the Orchestrator and administrator dashboard. To watch videos or listen to music on Windows, use the separate [Desktop player](https://zenstream.dev/docs/desktop/). Download the [installer](https://zenstream.dev/download/installer/) or [portable executable](https://zenstream.dev/download/portable/).
 
 On a new Windows profile, complete setup in the launcher. Confirm the data folder and connection settings, start the server, create your root administrator or enter the existing administrator sign-in, then connect your first media folder. The launcher queues a library scan and offers to open the dashboard when setup finishes. The installer's **Open first-run configuration** option opens this guide for new profiles and the Configuration tab for existing profiles.
 
@@ -153,7 +153,7 @@ npm test
 
 ## Releases
 
-The [latest Orchestrator release](https://github.com/Loco-CTO/zenstream-orchestrator/releases/latest) includes the Windows x64 server launcher installer, portable executable, and `SHA256SUMS.txt`. The Windows player has [separate Desktop releases](https://github.com/Loco-CTO/zenstream-desktop/releases).
+The [Windows installer](https://zenstream.dev/download/installer/) and [portable server](https://zenstream.dev/download/portable/) ship with `SHA256SUMS.txt`. The Windows player has [separate Desktop releases](https://zenstream.dev/download/desktop/).
 
 Run **Version and Release** with **prepare-stable** or **prepare-rc**. Choose the version bump and, for a new RC, its sequence number. The Actions summary links to the draft after the artifacts pass verification.
 

@@ -31,3 +31,9 @@ The official site at [zenstream.dev](https://zenstream.dev/) hosts [documentatio
 - [ ] Verify fresh setup emits no optional music lookups. Exercise enable, test, rotate, disable and clear with authorized accounts. Check redaction, denial for non-admins and request traces on retries.
 - [ ] Scan real tagged media with and without external services. Verify matching, refresh, missing and stale images, cross-user isolation and rate limits.
 - [ ] Rebuild Desktop with the pinned Web revision. Check authenticated artwork and offline fallback on Desktop and Android after restart without connectivity. Keep licensed portrait exclusions.
+
+## Central administration
+
+- [ ] On a fresh gateway and Windows launcher, resume claim after restart, configure a library and optional providers, finish and open the player. Repeat with defaults.
+- [ ] Upgrade a copy of 1.12.1 with the original secret and mounts. Verify admin cookies, viewer isolation, library permissions, credentials and identity. Test legacy job and library bookmarks.
+- [ ] Check live timeout edits, locked overrides, rejected writes and network restart behavior. Check port conflicts, inaccessible media, unavailable codecs, redacted logs, graceful shutdown and backup recovery.

@@ -10,12 +10,14 @@ from pydantic import BaseModel, ConfigDict, Field
 
 _updates = Lock()
 ENV = {
+    "playbackIdleSeconds": "PLAYBACK_SESSION_IDLE_TIMEOUT_SECONDS",
     "publicWebUrl": "ZENSTREAM_PUBLIC_WEB_URL",
     "corsOrigins": "CORS_ORIGINS",
     "neteaseLyrics": "ZENSTREAM_NETEASE_LYRICS",
     "utaiteMetadata": "ZENSTREAM_UTAITE_METADATA",
 }
 DEFAULTS = {
+    "playbackIdleSeconds": 45.0,
     "publicWebUrl": "",
     "corsOrigins": [],
     "neteaseLyrics": False,
@@ -29,8 +31,14 @@ class SettingsChange(BaseModel):
     model_config = ConfigDict(strict=True, extra="forbid")
     revision: int = Field(ge=0)
     settings: dict[
-        Literal["publicWebUrl", "corsOrigins", "neteaseLyrics", "utaiteMetadata"],
-        bool | str | list[str],
+        Literal[
+            "playbackIdleSeconds",
+            "publicWebUrl",
+            "corsOrigins",
+            "neteaseLyrics",
+            "utaiteMetadata",
+        ],
+        bool | str | list[str] | float,
     ] = Field(min_length=1, max_length=len(ENV))
 
 
@@ -56,6 +64,12 @@ def _url(value, origin=False):
 
 
 def validate(key, value):
+    if (
+        key == "playbackIdleSeconds"
+        and type(value) in (int, float)
+        and 15 <= value <= 3600
+    ):
+        return float(value)
     if key == "publicWebUrl":
         return "" if value == "" else _url(value)
     if key == "corsOrigins" and isinstance(value, list) and len(value) <= 100:
@@ -70,6 +84,11 @@ def override(key):
     if raw is None:
         return None
     raw = raw.strip()
+    if key == "playbackIdleSeconds":
+        try:
+            return max(15.0, min(float(raw), 3600.0))
+        except ValueError:
+            return DEFAULTS[key]
     if key == "neteaseLyrics":
         return raw.lower() in {"1", "true", "yes", "on"}
     if key == "utaiteMetadata":

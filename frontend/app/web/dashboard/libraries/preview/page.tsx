@@ -438,7 +438,7 @@ function LibraryViewPage() {
 				<>
 					<div className="dashboard-page-header material-topbar">
 						<div>
-							<Link href="/web/dashboard/libraries" className="material-back">
+							<Link href="/admin/libraries" className="material-back">
 								<IconArrowLeft size={15} />
 								Libraries
 							</Link>

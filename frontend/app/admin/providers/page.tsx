@@ -11,7 +11,7 @@ export default function Providers() {
 			<div className="grid gap-5 lg:grid-cols-2">
 				<ProviderCards />
 			</div>
-			<Link className="block text-teal-300" href="/web/dashboard/metadata/">
+			<Link className="block text-teal-300" href="/admin/metadata/">
 				Manage languages and refresh rules
 			</Link>
 		</div>

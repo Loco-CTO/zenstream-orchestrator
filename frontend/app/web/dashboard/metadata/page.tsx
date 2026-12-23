@@ -6,7 +6,6 @@ import { adminFetch, readSession, Session } from "../components/admin-client";
 import { PageHeader, StatusMessage } from "../components/dashboard-surface";
 import ProviderLink from "next/link";
 
-import { ProviderCards } from "../../../admin/providers/provider-cards";
 type LanguageOption = { value: string; label: string };
 type ArtworkSetting = { enabled: boolean; maxAgeDays: number };
 type RefreshItemSetting = {
@@ -124,7 +123,6 @@ const defaultRefreshSettings: RefreshSettings = {
 };
 
 export default function MetadataPage() {
-	const [providerRefresh, refreshProviders] = useState(0);
 	const [session, setSession] = useState<Session | null>(null);
 	const [message, setMessage] = useState("");
 	const [locales, setLocales] = useState<string[]>(["en"]);
@@ -227,19 +225,18 @@ export default function MetadataPage() {
 	return (
 		<div className="max-w-6xl">
 			<PageHeader
-				title="Provider connections"
+				title="Metadata and matching"
 				description="Choose the metadata languages and services used while library content is indexed."
 				actions={
 					<button
 						onClick={() => {
 							if (session) {
-								refreshProviders((n) => n + 1);
 								load(session);
 							}
 						}}
 						className="material-icon-button"
-						aria-label="Refresh metadata providers"
-						title="Refresh metadata providers"
+						aria-label="Reload metadata settings"
+						title="Reload metadata settings"
 					>
 						<IconRefresh size={17} />
 					</button>
@@ -345,10 +342,7 @@ export default function MetadataPage() {
 					</summary>
 					<div className="space-y-4">
 						<div className="flex justify-end">
-							<a
-								className="text-sm text-[#5ee3d8] hover:underline"
-								href="/web/dashboard/jobs"
-							>
+							<a className="text-sm text-[#5ee3d8] hover:underline" href="/admin/jobs">
 								Configure schedule in Jobs
 							</a>
 						</div>
@@ -645,7 +639,6 @@ export default function MetadataPage() {
 						</div>
 					</div>
 				</details>
-				<ProviderCards key={providerRefresh} keyedOnly />
 				<div className="console-card rounded-2xl p-6 lg:col-span-2">
 					<div className="flex items-start gap-4">
 						<span className="rounded-xl bg-[#5ee3d8]/10 p-3 text-[#5ee3d8]">

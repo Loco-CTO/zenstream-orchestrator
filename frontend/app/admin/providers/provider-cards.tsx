@@ -17,7 +17,7 @@ type Plugin = {
 	credentialType?: string;
 	updatedAt?: string;
 };
-export function ProviderCards({ keyedOnly = false }: { keyedOnly?: boolean }) {
+export function ProviderCards() {
 	const [options, setOptions] = useState<Options>({});
 	const [plugins, setPlugins] = useState<Plugin[]>();
 	const [failed, setFailed] = useState(false);
@@ -30,7 +30,7 @@ export function ProviderCards({ keyedOnly = false }: { keyedOnly?: boolean }) {
 			.then(async (r) => {
 				if (!r.ok) throw new Error();
 				const body = await r.json();
-				if (!keyedOnly) {
+				{
 					const get = async (path: string) => {
 						const r = await adminFetch(path, session, { cache: "no-store" });
 						return r.ok ? r.json() : undefined;
@@ -49,7 +49,7 @@ export function ProviderCards({ keyedOnly = false }: { keyedOnly?: boolean }) {
 		return () => {
 			active = false;
 		};
-	}, [attempt, keyedOnly]);
+	}, [attempt]);
 	if (failed)
 		return (
 			<button
@@ -64,16 +64,14 @@ export function ProviderCards({ keyedOnly = false }: { keyedOnly?: boolean }) {
 	if (!plugins) return <p role="status">Loading providers…</p>;
 	return (
 		<>
-			{plugins
-				.filter((p) => !keyedOnly || p.credentialTypes.length > 0)
-				.map((plugin) => (
-					<Card
-						key={plugin.id + "-" + attempt}
-						initial={plugin}
-						options={options}
-						refresh={() => retry((v) => v + 1)}
-					/>
-				))}
+			{plugins.map((plugin) => (
+				<Card
+					key={plugin.id + "-" + attempt}
+					initial={plugin}
+					options={options}
+					refresh={() => retry((v) => v + 1)}
+				/>
+			))}
 		</>
 	);
 }

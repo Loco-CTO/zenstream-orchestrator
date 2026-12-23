@@ -351,7 +351,7 @@ export default function LibrariesPage() {
 									<IconChevronDown size={15} />
 								</button>
 								<Link
-									href={`/web/dashboard/libraries/view/?libraryId=${encodeURIComponent(library.id)}`}
+									href={`/admin/libraries/view/?libraryId=${encodeURIComponent(library.id)}`}
 									aria-label={`Browse ${library.name}`}
 									style={{
 										width: 32,

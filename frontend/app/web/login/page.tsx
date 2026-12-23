@@ -24,7 +24,7 @@ export default function AdminLogin() {
 			.then((response) => (response.ok ? response.json() : null))
 			.then((status) => {
 				if (status?.setupRequired && !controller.signal.aborted)
-					router.replace("/web/setup/");
+					router.replace("/admin/setup/");
 			})
 			.catch(() => {
 				/* Legacy servers can still sign in. */
@@ -59,7 +59,7 @@ export default function AdminLogin() {
 			const setup = await fetch(apiUrl("/api/setup/status"), { cache: "no-store" })
 				.then((response) => (response.ok ? response.json() : null))
 				.catch(() => null);
-			router.push(setup?.state === "configuring" ? "/web/setup/" : "/admin/");
+			router.push(setup?.state === "configuring" ? "/admin/setup/" : "/admin/");
 		} catch {
 			setError("Unable to reach the Orchestrator.");
 		} finally {

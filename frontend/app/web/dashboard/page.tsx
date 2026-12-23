@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { apiUrl } from "../api-url";
 import { useCallback, useEffect, useState } from "react";
 import { adminFetch, readSession, Session } from "./components/admin-client";
 import { useVisiblePolling } from "./components/use-visible-polling";
@@ -34,6 +35,26 @@ type Task = {
 };
 
 export default function DashboardOverview() {
+	const [player, setPlayer] = useState("");
+	useEffect(() => {
+		const controller = new AbortController();
+		const signal = controller.signal;
+		async function locatePlayer() {
+			const response = await fetch(apiUrl("/api/config/public-web-url"), {
+				signal,
+			});
+			const { publicWebUrl } = await response.json();
+			if (publicWebUrl && /^https?:\/\//i.test(publicWebUrl)) {
+				setPlayer(publicWebUrl);
+				return;
+			}
+			const home = await fetch("/", { method: "HEAD", signal });
+			if (home.ok && home.headers.get("content-type")?.includes("text/html"))
+				setPlayer("/");
+		}
+		locatePlayer().catch(() => {});
+		return () => controller.abort();
+	}, []);
 	const [session, setSession] = useState<Session | null>(null);
 	const [overview, setOverview] = useState<Overview | null>(null);
 	const [tasks, setTasks] = useState<Task[]>([]);
@@ -157,18 +178,10 @@ export default function DashboardOverview() {
 	}
 
 	const stats = [
-		["Users", overview?.users ?? "—", "/web/dashboard/users"],
-		["Active", overview?.active_users ?? "—", "/web/dashboard/users"],
-		[
-			"Administrators",
-			overview?.administrators ?? "—",
-			"/web/dashboard/administrators",
-		],
-		[
-			"Pending invites",
-			overview?.pending_invites ?? "—",
-			"/web/dashboard/invites",
-		],
+		["Users", overview?.users ?? "—", "/admin/users"],
+		["Active", overview?.active_users ?? "—", "/admin/users"],
+		["Administrators", overview?.administrators ?? "—", "/admin/administrators"],
+		["Pending invites", overview?.pending_invites ?? "—", "/admin/invites"],
 	] as const;
 	return (
 		<div className="dashboard-page dashboard-design">
@@ -193,6 +206,7 @@ export default function DashboardOverview() {
 					>
 						Dashboard
 					</h1>
+					{player && <a href={player}>Open ZenStream player</a>}
 					<p
 						style={{
 							margin: "5px 0 0",
@@ -287,7 +301,7 @@ export default function DashboardOverview() {
 						</span>
 					</div>
 					<Link
-						href="/web/dashboard/devices/"
+						href="/admin/devices/"
 						style={{ color: "#555", fontSize: 11, textDecoration: "none" }}
 					>
 						Devices →
@@ -345,7 +359,7 @@ export default function DashboardOverview() {
 							</div>
 						</div>
 						<Link
-							href="/web/dashboard/jobs/"
+							href="/admin/jobs/"
 							style={{
 								background: "#111",
 								color: "#888",
@@ -368,7 +382,7 @@ export default function DashboardOverview() {
 						return (
 							<div key={task.id}>
 								<Link
-									href={`/web/dashboard/jobs/detail/?jobId=${encodeURIComponent(task.id)}`}
+									href={`/admin/jobs/detail/?jobId=${encodeURIComponent(task.id)}`}
 									style={{
 										display: "flex",
 										alignItems: "center",
@@ -433,9 +447,9 @@ export default function DashboardOverview() {
 					</div>
 					<div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
 						{[
-							["Libraries", "/web/dashboard/libraries/"],
-							["Metadata", "/web/dashboard/metadata/"],
-							["Account security", "/web/dashboard/profile/"],
+							["Libraries", "/admin/libraries/"],
+							["Metadata", "/admin/metadata/"],
+							["Account security", "/admin/profile/"],
 						].map(([label, href]) => (
 							<Link
 								key={label}

@@ -85,8 +85,11 @@ class ServerSetupTest(unittest.TestCase):
                 folder = self.root / route
                 folder.mkdir(parents=True)
                 (folder / "index.html").write_text(route)
-                self.assertEqual(self.client.get(f"/{route}/").text, route)
+                expected = "admin" if route == "web/dashboard" else route
+                self.assertEqual(self.client.get(f"/{route}/").text, expected)
                 self.assertEqual(self.client.head(f"/{route}/").status_code, 200)
+            response = self.client.get("/web/dashboard/?id=123", follow_redirects=False)
+            self.assertEqual(response.headers["location"], "/admin/?id=123")
             self.assertEqual(self.client.get("/admin").text, "admin")
             self.assertEqual(self.client.get("/admin/unknown/").status_code, 404)
             (self.root / "private.txt").write_text("private")
@@ -96,6 +99,29 @@ class ServerSetupTest(unittest.TestCase):
             for path in ("/admin/setup", "/admin/setup/"):
                 response = self.client.get(path, follow_redirects=False)
                 self.assertEqual(response.headers["location"], "/web/setup/")
+
+    def test_management_requires_administrator_credentials(self):
+        self.start()
+        for path in (
+            "settings",
+            "profile",
+            "devices",
+            "overview",
+            "storage",
+            "downloads",
+            "setup",
+        ):
+            with self.subTest(path=path):
+                self.assertIn(
+                    self.client.get("/api/admin/" + path).status_code, (401, 403)
+                )
+        for method, path in (("patch", "settings"), ("post", "settings/validate")):
+            response = self.client.request(
+                method,
+                "/api/admin/" + path,
+                json={"revision": 0, "settings": {"playbackIdleSeconds": 99}},
+            )
+            self.assertIn(response.status_code, (401, 403))
 
     def test_claim_resume_and_complete(self):
         db = self.start()

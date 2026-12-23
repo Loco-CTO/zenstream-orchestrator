@@ -11550,13 +11550,17 @@
                     "type": "string"
                   },
                   "type": "array"
+                },
+                {
+                  "type": "number"
                 }
               ]
             },
-            "maxProperties": 4,
+            "maxProperties": 5,
             "minProperties": 1,
             "propertyNames": {
               "enum": [
+                "playbackIdleSeconds",
                 "publicWebUrl",
                 "corsOrigins",
                 "neteaseLyrics",

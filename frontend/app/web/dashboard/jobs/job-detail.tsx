@@ -251,7 +251,7 @@ export default function JobDetailPage() {
 		return (
 			<div className="dashboard-page dashboard-design">
 				<Link
-					href="/web/dashboard/jobs"
+					href="/admin/jobs"
 					style={{
 						display: "inline-flex",
 						alignItems: "center",
@@ -285,7 +285,7 @@ export default function JobDetailPage() {
 		<div className="dashboard-page dashboard-design">
 			<div style={{ marginBottom: 22 }}>
 				<Link
-					href="/web/dashboard/jobs"
+					href="/admin/jobs"
 					style={{
 						display: "inline-flex",
 						alignItems: "center",

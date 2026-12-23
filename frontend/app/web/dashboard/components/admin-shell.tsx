@@ -31,28 +31,27 @@ import { saveSession, adminFetch, clearSession, Session } from "./admin-client";
 const links = [
 	["Dashboard", "/admin", IconChartDonut],
 	["Server settings", "/admin/settings", IconAdjustments],
-	["Tasks", "/web/dashboard/jobs", IconClock],
-	["Libraries", "/web/dashboard/libraries", IconLibrary],
+	["Tasks", "/admin/jobs", IconClock],
+	["Libraries", "/admin/libraries", IconLibrary],
 	["Downloads", "/admin/downloads", IconDownload],
-	["Storage", "/web/dashboard/storage", IconServer],
-	["Calendar", "/web/dashboard/calendar", IconCalendar],
-	["Bazarr", "/web/dashboard/bazarr", IconLanguage],
-	["Webhooks", "/web/dashboard/webhooks", IconWebhook],
+	["Storage", "/admin/storage", IconServer],
+	["Calendar", "/admin/calendar", IconCalendar],
+	["Bazarr", "/admin/bazarr", IconLanguage],
+	["Webhooks", "/admin/webhooks", IconWebhook],
 	["Providers", "/admin/providers", IconKey],
-	["Metadata", "/web/dashboard/metadata", IconDatabase],
-	["Playback", "/web/dashboard/playback", IconPlayerPlay],
-	["Lumi", "/web/dashboard/lumi", IconBrain],
-	["Intro & Outro", "/web/dashboard/intro-outro", IconSparkles],
-	["Users", "/web/dashboard/users", IconUsers],
-	["Devices", "/web/dashboard/devices", IconDeviceDesktop],
-	["Administrators", "/web/dashboard/administrators", IconShieldLock],
-	["Invites", "/web/dashboard/invites", IconKey],
-	["Profile", "/web/dashboard/profile", IconAdjustments],
+	["Metadata", "/admin/metadata", IconDatabase],
+	["Playback", "/admin/playback", IconPlayerPlay],
+	["Lumi", "/admin/lumi", IconBrain],
+	["Intro & Outro", "/admin/intro-outro", IconSparkles],
+	["Users", "/admin/users", IconUsers],
+	["Devices", "/admin/devices", IconDeviceDesktop],
+	["Administrators", "/admin/administrators", IconShieldLock],
+	["Invites", "/admin/invites", IconKey],
+	["Profile", "/admin/profile", IconAdjustments],
 ] as const;
 
 function current(pathname: string | null, href: string) {
 	return (
-		(href === "/admin" && pathname?.replace(/\/$/, "") === "/web/dashboard") ||
 		pathname?.replace(/\/$/, "") === href ||
 		(href !== "/admin" && !!pathname?.startsWith(href + "/"))
 	);
@@ -67,12 +66,22 @@ export default function AdminShell({
 }: {
 	children: React.ReactNode;
 }) {
+	const pathname = usePathname()?.replace(/\/$/, "");
+	if (pathname === "/admin/login" || pathname === "/admin/setup")
+		return children;
+	return (
+		<AuthenticatedShell key={pathname?.startsWith("/web/") ? "legacy" : "admin"}>
+			{children}
+		</AuthenticatedShell>
+	);
+}
+function AuthenticatedShell({ children }: { children: React.ReactNode }) {
 	const router = useRouter();
 	const pathname = usePathname();
 	const wideContent =
-		routeMatches(pathname, "/web/dashboard/libraries/view") ||
-		routeMatches(pathname, "/web/dashboard/libraries/preview") ||
-		routeMatches(pathname, "/web/dashboard/devices");
+		routeMatches(pathname, "/admin/libraries/view") ||
+		routeMatches(pathname, "/admin/libraries/preview") ||
+		routeMatches(pathname, "/admin/devices");
 	const [root, setRoot] = useState(false);
 	const [failed, setFailed] = useState(false);
 	const [session, setSession] = useState<Session | null>(null);
@@ -90,7 +99,8 @@ export default function AdminShell({
 		async function restore() {
 			const response = await fetch(apiUrl("/api/admin/profile"), options);
 			if (response.status === 401 || response.status === 403) {
-				router.replace("/web/login/");
+				router.replace("/admin/login/");
+
 				return;
 			}
 			if (!response.ok) throw new Error();
@@ -165,7 +175,7 @@ export default function AdminShell({
 		if (!session) return;
 		await adminFetch("/api/admin/logout", session, { method: "POST" });
 		clearSession();
-		router.replace("/web/login");
+		router.replace("/admin/login");
 	}
 
 	const renderLinks = (mobile = false) =>

@@ -21,20 +21,15 @@ const fields = {
 		"CORS_ORIGINS",
 		"One HTTP or HTTPS origin per line, without paths or wildcards.",
 	],
-	neteaseLyrics: [
-		"NetEase lyrics",
-		"ZENSTREAM_NETEASE_LYRICS",
-		"Allow lyrics lookup through NetEase.",
-	],
-	utaiteMetadata: [
-		"Utaite metadata",
-		"ZENSTREAM_UTAITE_METADATA",
-		"Allow Utaite metadata lookups.",
+	playbackIdleSeconds: [
+		"Playback session idle timeout (seconds)",
+		"PLAYBACK_SESSION_IDLE_TIMEOUT_SECONDS",
+		"Close inactive sessions after 15 to 3600 seconds. Applies immediately.",
 	],
 } as const;
 type Key = keyof typeof fields;
 const keys = Object.keys(fields) as Key[];
-type Value = string | string[] | boolean;
+type Value = string | string[] | boolean | number;
 type Snapshot = {
 	revision: number;
 	settings: Record<
@@ -68,7 +63,7 @@ async function request(
 		);
 	if (response.status === 422)
 		throw new Error(
-			"Check the public URL and allowed origins. Environment overrides cannot be changed here.",
+			"Check the public URL, allowed origins and idle timeout (15 to 3600 seconds). Environment overrides cannot be changed here.",
 		);
 	if (!response.ok)
 		throw new Error(
@@ -77,7 +72,11 @@ async function request(
 	return response.json();
 }
 function display(value: Value) {
-	return Array.isArray(value) ? value.join("\n") : value;
+	return Array.isArray(value)
+		? value.join("\n")
+		: typeof value === "number"
+			? String(value)
+			: value;
 }
 export default function Settings() {
 	const [saved, setSaved] = useState<Snapshot>();
@@ -102,7 +101,9 @@ export default function Settings() {
 							.split("\n")
 							.map((s) => s.trim())
 							.filter(Boolean)
-					: input.trim();
+					: key === "playbackIdleSeconds"
+						? Number(input)
+						: input.trim();
 		if (JSON.stringify(value) !== JSON.stringify(saved.settings[key].value))
 			changes[key] = value;
 	}
@@ -151,7 +152,7 @@ export default function Settings() {
 							Restart the Orchestrator to apply saved network changes.
 						</p>
 					)}
-					{["Network", "Metadata"].map((title, index) => (
+					{["Network", "Playback"].map((title, index) => (
 						<SurfaceCard key={title} className="p-6">
 							<h2 className="text-xl font-bold">{title}</h2>
 							<p className="console-muted text-sm mt-2">
@@ -160,8 +161,9 @@ export default function Settings() {
 									: "Changes take effect after a server restart."}
 							</p>
 							{keys.slice(index * 2, index * 2 + 2).map((key) => {
-								const item = saved.settings[key],
-									value = draft[key] ?? display(item.value);
+								const item = saved.settings[key];
+								if (!item) return null;
+								const value = draft[key] ?? display(item.value);
 								const props = {
 									id: key,
 									disabled: busy || !item.editable,
@@ -198,7 +200,10 @@ export default function Settings() {
 										) : (
 											<input
 												{...props}
-												type="url"
+												type={key === "playbackIdleSeconds" ? "number" : "url"}
+												min={15}
+												max={3600}
+												step="any"
 												value={value}
 												onChange={(e) => edit(key, e.target.value)}
 											/>

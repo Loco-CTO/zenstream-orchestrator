@@ -181,6 +181,33 @@ class ServerSettingsTest(unittest.TestCase):
             self.start()
         self.assertEqual(before, self.path.read_bytes())
 
+    def test_live_playback_timeout(self):
+        from app.playback import PlaybackManager
+
+        db = self.start().database
+        timeout = PlaybackManager._idle_timeout_seconds
+        change = settings.SettingsChange(
+            revision=0, settings={"playbackIdleSeconds": 60.5}
+        )
+        settings.settings(db, change, preview=True)
+        self.assertEqual(timeout(), 45)
+        settings.settings(db, change, "owner")
+        self.assertEqual(timeout(), 60.5)
+        with patch.dict(os.environ, PLAYBACK_SESSION_IDLE_TIMEOUT_SECONDS="10"):
+            self.assertEqual(timeout(), 15)
+            self.assertFalse(
+                settings.settings(db)["settings"]["playbackIdleSeconds"]["editable"]
+            )
+        with self.assertRaises(ValueError):
+            settings.settings(
+                db,
+                settings.SettingsChange(
+                    revision=1, settings={"playbackIdleSeconds": 3601}
+                ),
+                "owner",
+            )
+        self.assertEqual(timeout(), 60.5)
+
     def test_atomic_updates_restart_and_overrides(self):
         config = self.start()
         db = config.database

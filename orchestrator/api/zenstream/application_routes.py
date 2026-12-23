@@ -794,7 +794,28 @@ async def favicon():
 
 @router.head("/web/{path:path}", include_in_schema=False)
 @router.get("/web/{path:path}", include_in_schema=False)
-async def dashboard(path: str = ""):
+async def dashboard(request: Request, path: str = ""):
+    # Keep legacy bookmarks and query parameters, including library and job IDs.
+    route = path.strip("/")
+    if route in {"login", "setup", "dashboard"} or route.startswith("dashboard/"):
+        target = (
+            route.removeprefix("dashboard").strip("/")
+            if route.startswith("dashboard")
+            else route
+        )
+        if all(
+            part.isascii() and part.replace("-", "").isalnum()
+            for part in target.split("/")
+            if part
+        ):
+            page = await run_control(
+                _contained_static_file, web_root, "admin", target, "index.html"
+            )
+            if page is not None:
+                location = "/admin/" + (target + "/" if target else "")
+                return RedirectResponse(
+                    location + ("?" + request.url.query if request.url.query else "")
+                )
     requested, page, fallback = await run_control(_dashboard_files, path)
     if requested is not None:
         return FileResponse(requested)
@@ -810,6 +831,11 @@ async def dashboard(path: str = ""):
 @router.get("/admin/setup", include_in_schema=False)
 @router.get("/admin/setup/", include_in_schema=False)
 async def setup_alias():
+    page = await run_control(
+        _contained_static_file, web_root, "admin", "setup", "index.html"
+    )
+    if page is not None:
+        return FileResponse(page)
     return RedirectResponse("/web/setup/")
 
 

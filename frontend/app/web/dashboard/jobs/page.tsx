@@ -515,9 +515,7 @@ export default function JobsPage() {
 	useEffect(() => {
 		const legacyId = params.get("jobId");
 		if (legacyId) {
-			router.replace(
-				`/web/dashboard/jobs/detail/?jobId=${encodeURIComponent(legacyId)}`,
-			);
+			router.replace(`/admin/jobs/detail/?jobId=${encodeURIComponent(legacyId)}`);
 			return;
 		}
 		const current = readSession();
@@ -537,9 +535,7 @@ export default function JobsPage() {
 
 	const openTask = useCallback(
 		(taskId: string) => {
-			router.push(
-				`/web/dashboard/jobs/detail/?jobId=${encodeURIComponent(taskId)}`,
-			);
+			router.push(`/admin/jobs/detail/?jobId=${encodeURIComponent(taskId)}`);
 		},
 		[router],
 	);

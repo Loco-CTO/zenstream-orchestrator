@@ -19,7 +19,7 @@ async function request(path: string, method = "GET", data?: object) {
 	const result = await response.json().catch(() => null);
 	if (!response.ok) {
 		if (response.status === 401) {
-			window.location.replace("/web/login/?signin=1");
+			window.location.replace("/admin/login/?signin=1");
 		}
 		throw new Error(
 			typeof result?.detail === "string"
@@ -206,6 +206,19 @@ export default function ServerSetup() {
 					<>
 						<h1>Your library is connected</h1>
 						<p>
+							Optional settings open in a new tab. Return here to finish, or keep the
+							defaults and configure them later.
+						</p>
+						<a href="/admin/settings/" target="_blank" rel="noopener">
+							Review server settings
+						</a>
+						<a href="/admin/providers/" target="_blank" rel="noopener">
+							Configure metadata providers
+						</a>
+						<a href="/admin/libraries/" target="_blank" rel="noopener">
+							Add another library
+						</a>
+						<p>
 							<strong>{library}</strong> is available for scanning. You can add viewer
 							accounts, configure metadata providers and manage more libraries from the
 							dashboard.
@@ -226,8 +239,8 @@ export default function ServerSetup() {
 										: "Retry"}
 					</button>
 				)}
-				{stage !== "loading" && (
-					<a href="/web/login/?signin=1">Sign in with an existing administrator</a>
+				{stage !== "loading" && stage !== "review" && stage !== "library" && (
+					<a href="/admin/login/?signin=1">Sign in with an existing administrator</a>
 				)}
 			</form>
 		</main>

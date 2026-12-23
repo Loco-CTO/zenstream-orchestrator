@@ -183,11 +183,9 @@ class PlaybackManager:
 
     @staticmethod
     def _idle_timeout_seconds() -> float:
-        try:
-            value = float(os.getenv("PLAYBACK_SESSION_IDLE_TIMEOUT_SECONDS", "45"))
-        except (TypeError, ValueError):
-            value = 45.0
-        return max(15.0, min(value, 3600.0))
+        from app.server_settings import current
+
+        return float(current("playbackIdleSeconds"))
 
     def __init__(self, db=None, catalog=None):
         self.db = db if db is not None else Config().database

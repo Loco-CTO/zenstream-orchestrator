@@ -1,4 +1,5 @@
 "use client";
+import { useAdminTranslation } from "../use-admin-translation";
 
 import { useState, useEffect } from "react";
 import {
@@ -79,6 +80,7 @@ function display(value: Value) {
 			: value;
 }
 export default function Settings() {
+	const tr = useAdminTranslation();
 	const [saved, setSaved] = useState<Snapshot>();
 	const [draft, setDraft] = useState<Draft>({});
 	const [preview, setPreview] = useState<Snapshot>();
@@ -124,14 +126,14 @@ export default function Settings() {
 				setSaved(result);
 				setDraft({});
 				setPreview(undefined);
-				setMessage("Server settings saved.");
+				setMessage(tr("Server settings saved."));
 			} else {
 				setPreview(result);
-				setMessage("Review the changes below before saving.");
+				setMessage(tr("Review the changes below before saving."));
 			}
 		} catch (error) {
 			setPreview(undefined);
-			setMessage(error instanceof Error ? error.message : "Request failed.");
+			setMessage(error instanceof Error ? error.message : tr("Request failed."));
 		} finally {
 			setBusy(false);
 		}
@@ -139,26 +141,28 @@ export default function Settings() {
 	return (
 		<div className="max-w-3xl space-y-6">
 			<PageHeader
-				title="Server settings"
-				description="Manage network access and metadata preferences for this installation."
+				title={tr("Server settings")}
+				description={tr(
+					"Manage network access and metadata preferences for this installation.",
+				)}
 			/>
 			{saved && (
 				<>
 					<p className="console-muted text-sm">
-						Revision {saved.revision} · Environment overrides are read-only.
+						Revision {saved.revision} · {tr("Environment overrides are read-only.")}
 					</p>
 					{keys.some((k) => saved.settings[k].restartRequired) && (
 						<p role="status" className="text-amber-300">
-							Restart the Orchestrator to apply saved network changes.
+							{tr("Restart the Orchestrator to apply saved network changes.")}
 						</p>
 					)}
-					{["Network", "Playback"].map((title, index) => (
+					{[tr("Network"), tr("Playback")].map((title, index) => (
 						<SurfaceCard key={title} className="p-6">
 							<h2 className="text-xl font-bold">{title}</h2>
 							<p className="console-muted text-sm mt-2">
 								{index
-									? "Changes apply immediately."
-									: "Changes take effect after a server restart."}
+									? tr("Changes apply immediately.")
+									: tr("Changes take effect after a server restart.")}
 							</p>
 							{keys.slice(index * 2, index * 2 + 2).map((key) => {
 								const item = saved.settings[key];
@@ -174,14 +178,14 @@ export default function Settings() {
 									<div key={key} className="mt-6">
 										<div className="flex flex-wrap items-center justify-between gap-2">
 											<label htmlFor={key} className="font-semibold">
-												{fields[key][0]}
+												{tr(fields[key][0])}
 											</label>
 											<span className="console-muted text-xs">
 												{item.editable ? item.source : fields[key][1]}
 												{item.restartRequired ? " · Restart pending" : ""}
 											</span>
 										</div>
-										<p className="console-muted mt-1 text-sm">{fields[key][2]}</p>
+										<p className="console-muted mt-1 text-sm">{tr(fields[key][2])}</p>
 										{typeof value === "boolean" ? (
 											<input
 												{...props}
@@ -215,16 +219,16 @@ export default function Settings() {
 					))}
 				</>
 			)}
-			<p role="status">{message || (!saved ? "Loading settings…" : "")}</p>
+			<p role="status">{tr(message) || (!saved ? tr("Loading settings…") : "")}</p>
 			{preview && (
 				<SurfaceCard className="p-6 space-y-3">
 					{keys
 						.filter((k) => k in changes)
 						.map((k) => (
 							<div key={k}>
-								<strong>{fields[k][0]}</strong>
+								<strong>{tr(fields[k][0])}</strong>
 								<p className="whitespace-pre-wrap break-all">
-									{String(display(preview.settings[k].value)) || "Empty"}
+									{String(display(preview.settings[k].value)) || tr("Empty")}
 									{preview.settings[k].restartRequired ? " · Restart required" : ""}
 								</p>
 							</div>
@@ -237,10 +241,10 @@ export default function Settings() {
 					disabled={busy || !Object.keys(changes).length}
 					onClick={submit}
 				>
-					{preview ? "Save changes" : "Review changes"}
+					{preview ? tr("Save changes") : tr("Review changes")}
 				</button>
 				<button disabled={busy} onClick={() => window.location.reload()}>
-					Discard and reload
+					{tr("Discard and reload")}
 				</button>
 			</div>
 		</div>

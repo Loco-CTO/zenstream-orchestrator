@@ -6,6 +6,17 @@ import {
 } from "./config-model";
 
 describe("launcher environment configuration", () => {
+  it("leaves the dashboard in control unless a launcher override is saved", () => {
+    const defaults = defaultEnvironment("C:/Data");
+    const key = "PLAYBACK_SESSION_IDLE_TIMEOUT_SECONDS";
+    expect(defaults[key]).toBe("");
+    expect(validateEnvironment(defaults)).toEqual([]);
+    for (const value of ["45", "120", ""]) {
+      expect(normalizeEnvironment({ [key]: value }, defaults)[key]).toBe(value);
+    }
+    expect(validateEnvironment({ ...defaults, [key]: "0" })).not.toEqual([]);
+  });
+
   it("uses local-only defaults with persistent Windows metadata", () => {
     const values = defaultEnvironment("C:\\Users\\Alice\\AppData\\Local");
     expect(values.ORCHESTRATOR_HOST).toBe("127.0.0.1");

@@ -17,6 +17,7 @@ class Plugin:
     capabilities: tuple[str, ...] = ()
     primary: bool = True
     toggle: bool = True
+    artist_enrichment: bool = False
 
     def parse(self, data):
         if not self.types:
@@ -119,7 +120,7 @@ def set_enabled(provider, enabled):
 
 
 def needs_links():
-    return any(permitted(p) for p in ("utaitedb", "deezer"))
+    return any(permitted(p.id) for p in PLUGINS.values() if p.artist_enrichment)
 
 
 def utaite(payload, mbid, result):
@@ -151,10 +152,13 @@ def deezer(payload, mbid, result):
 def enrich_artist(payload, mbid, result):
     import logging
 
-    for key in ("utaitedb", "deezer"):
+    for plugin in PLUGINS.values():
+        if not plugin.artist_enrichment:
+            continue
+        key = plugin.id
         try:
             if permitted(key):
-                PLUGINS[key].factory(payload, mbid, result)
+                plugin.factory(payload, mbid, result)
         except Exception as exc:  # noqa: BLE001 - isolate optional adapters from primary results
             logging.getLogger(__name__).warning(
                 "Optional artist provider %s unavailable (%s)", key, type(exc).__name__
@@ -200,6 +204,7 @@ PLUGINS = MappingProxyType(
                 "UtaiteDB",
                 utaite,
                 (),
+                artist_enrichment=True,
                 capabilities=("Linked Japanese artist aliases", "Artist portraits"),
                 primary=False,
                 toggle=False,
@@ -209,6 +214,7 @@ PLUGINS = MappingProxyType(
                 "Deezer",
                 deezer,
                 (),
+                artist_enrichment=True,
                 capabilities=("Linked artist portraits",),
                 primary=False,
                 toggle=False,

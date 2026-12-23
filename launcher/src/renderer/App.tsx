@@ -149,7 +149,7 @@ const groups: FieldGroup[] = [
         key: "PLAYBACK_SESSION_IDLE_TIMEOUT_SECONDS",
         label: "Playback idle timeout",
         description:
-          "Seconds before abandoned FFmpeg sessions are reaped (15–3600).",
+          "Leave blank to use /admin. Override in seconds (15–3600).",
         type: "number",
       },
       {

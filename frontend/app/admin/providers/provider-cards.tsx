@@ -1,4 +1,5 @@
 "use client";
+import { useAdminTranslation } from "../use-admin-translation";
 import { useEffect, useState } from "react";
 import {
 	adminFetch,
@@ -18,6 +19,7 @@ type Plugin = {
 	updatedAt?: string;
 };
 export function ProviderCards() {
+	const tr = useAdminTranslation();
 	const [options, setOptions] = useState<Options>({});
 	const [plugins, setPlugins] = useState<Plugin[]>();
 	const [failed, setFailed] = useState(false);
@@ -58,10 +60,10 @@ export function ProviderCards() {
 					retry(attempt + 1);
 				}}
 			>
-				Could not load providers. Retry
+				{tr("Could not load providers. Retry")}
 			</button>
 		);
-	if (!plugins) return <p role="status">Loading providers…</p>;
+	if (!plugins) return <p role="status">{tr("Loading providers…")}</p>;
 	return (
 		<>
 			{plugins.map((plugin) => (
@@ -91,6 +93,7 @@ function Card({
 	options: Options;
 	refresh: () => void;
 }) {
+	const tr = useAdminTranslation();
 	const [plugin, setPlugin] = useState(initial);
 	const [kind, setKind] = useState(initial.credentialType || "api_key");
 	const [key, setKey] = useState("");
@@ -115,9 +118,11 @@ function Card({
 			target === "portrait" &&
 			enabled &&
 			!window.confirm(
-				"Enable only if you have separate permission for " +
+				tr("Enable only if you have separate permission for ") +
 					plugin.name +
-					" artist images, server storage and client caching. Provider consent alone does not grant these rights.",
+					tr(
+						" artist images, server storage and client caching. Provider consent alone does not grant these rights.",
+					),
 			)
 		)
 			return;
@@ -144,7 +149,9 @@ function Card({
 			refresh();
 		} catch {
 			setMessage(
-				"Could not update this provider. Check administrator permissions and reload for current settings.",
+				tr(
+					"Could not update this provider. Check administrator permissions and reload for current settings.",
+				),
 			);
 		} finally {
 			setBusy(false);
@@ -156,9 +163,9 @@ function Card({
 		if (
 			action === "clear" &&
 			!window.confirm(
-				"Clear the saved " +
+				tr("Clear the saved ") +
 					plugin.name +
-					" credential? Existing metadata will remain.",
+					tr(" credential? Existing metadata will remain."),
 			)
 		)
 			return;
@@ -190,7 +197,7 @@ function Card({
 			);
 			if (!response.ok) throw new Error();
 			if (test) {
-				setMessage("Connection verified.");
+				setMessage(tr("Connection verified."));
 				return;
 			}
 			const result = await response.json();
@@ -203,12 +210,18 @@ function Card({
 			});
 			setKey("");
 			setPin("");
-			setMessage(action === "save" ? "Credential saved." : "Credential cleared.");
+			setMessage(
+				action === "save" ? tr("Credential saved.") : tr("Credential cleared."),
+			);
 		} catch {
 			setMessage(
 				test
-					? "Connection failed. Check for an invalid or expired key, subscriber PIN or provider outage."
-					: "Could not confirm the update. Check the credential and reload to verify its status.",
+					? tr(
+							"Connection failed. Check for an invalid or expired key, subscriber PIN or provider outage.",
+						)
+					: tr(
+							"Could not confirm the update. Check the credential and reload to verify its status.",
+						),
 			);
 		} finally {
 			setBusy(false);
@@ -225,12 +238,12 @@ function Card({
 					}
 				>
 					{!plugin.enabled
-						? "Disabled"
+						? tr("Disabled")
 						: builtIn
-							? "Enabled"
+							? tr("Enabled")
 							: plugin.configured
-								? "Configured"
-								: "Key required"}
+								? tr("Configured")
+								: tr("Key required")}
 				</span>
 			</div>
 			<p className="mt-3 text-sm console-muted">
@@ -241,13 +254,17 @@ function Card({
 					{
 						(
 							{
-								ok: "Last request succeeded.",
-								untested: "No request observed since startup or configuration change.",
-								credential_rejected:
+								ok: tr("Last request succeeded."),
+								untested: tr(
+									"No request observed since startup or configuration change.",
+								),
+								credential_rejected: tr(
 									"Credential rejected. Check expiry, key type and PIN.",
-								rate_limited: "Rate limited. Wait before trying again.",
-								unavailable:
+								),
+								rate_limited: tr("Rate limited. Wait before trying again."),
+								unavailable: tr(
 									"Provider unavailable. Check connectivity and retry later.",
+								),
 							} as Record<string, string>
 						)[plugin.health]
 					}
@@ -261,7 +278,7 @@ function Card({
 						disabled={busy}
 						onChange={(e) => toggle("provider", e.target.checked)}
 					/>
-					Allow requests to {plugin.name}
+					{plugin.name} {tr("Allow requests")}
 				</label>
 			)}
 			{setting &&
@@ -274,12 +291,12 @@ function Card({
 							onChange={(e) => toggle("text", e.target.checked)}
 						/>
 						{plugin.id === "netease"
-							? "Send artist and title when lyrics are missing"
-							: "Look up aliases for exact MusicBrainz artist links"}
+							? tr("Send artist and title when lyrics are missing")
+							: tr("Look up aliases for exact MusicBrainz artist links")}
 						{!feature.editable ? " (environment override)" : ""}
 					</label>
 				) : (
-					<p>Root administrator access required for this setting.</p>
+					<p>{tr("Root administrator access required for this setting.")}</p>
 				))}
 			{["deezer", "utaitedb"].includes(plugin.id) && (
 				<>
@@ -290,11 +307,13 @@ function Card({
 							disabled={busy || !options.art}
 							onChange={(e) => toggle("portrait", e.target.checked)}
 						/>
-						Use licensed portraits for linked artists missing local artwork
+						{tr("Use licensed portraits for linked artists missing local artwork")}
 					</label>
 					<p className="mt-2 text-sm console-muted">
-						Requires independent permission for server storage and client caching.
-						Excluded from new offline exports.{" "}
+						{tr(
+							"Requires independent permission for server storage and client caching.",
+						)}
+						{tr("Excluded from new offline exports.")}{" "}
 						<a
 							className="underline"
 							href={
@@ -305,24 +324,26 @@ function Card({
 							rel="noreferrer"
 							target="_blank"
 						>
-							Review image rights
+							{tr("Review image rights")}
 						</a>
 					</p>
 				</>
 			)}
 			{builtIn ? (
 				<p className="mt-3 console-muted">
-					No API key required.{" "}
+					{tr("No API key required.")}{" "}
 					{plugin.id === "coverartarchive"
-						? "Requires MusicBrainz release lookup. Local artwork takes priority."
+						? tr("Requires MusicBrainz release lookup. Local artwork takes priority.")
 						: ""}
 				</p>
 			) : (
 				<>
 					{plugin.supportsPin && (
 						<p className="mt-3 console-muted">
-							Enter the subscriber PIN with the new key if your account requires one.
-							An empty PIN replaces any saved PIN.
+							{tr(
+								"Enter the subscriber PIN with the new key if your account requires one.",
+							)}
+							{tr("An empty PIN replaces any saved PIN.")}
 						</p>
 					)}
 					{plugin.updatedAt && (
@@ -333,7 +354,7 @@ function Card({
 					<fieldset disabled={busy} className="mt-5 text-sm">
 						{plugin.credentialTypes.length > 1 && (
 							<label>
-								Credential type
+								{tr("Credential type")}
 								<select
 									className={input}
 									value={kind}
@@ -352,8 +373,8 @@ function Card({
 							</label>
 						)}
 						<label>
-							{plugin.configured ? "Replacement" : "New"}{" "}
-							{kind === "api_key" ? "API key" : "token"}
+							{plugin.configured ? tr("Replacement") : tr("New")}{" "}
+							{kind === "api_key" ? tr("API key") : "token"}
 							<input
 								className={input}
 								type="password"
@@ -367,7 +388,7 @@ function Card({
 						</label>
 						{plugin.supportsPin && (
 							<label>
-								Subscriber PIN
+								{tr("Subscriber PIN")}
 								<input
 									className={input}
 									type="password"
@@ -384,14 +405,14 @@ function Card({
 								disabled={!plugin.enabled || !key.trim()}
 								onClick={() => run("save")}
 							>
-								Validate and save
+								{tr("Validate and save")}
 							</button>
 							<button
 								type="button"
 								disabled={!plugin.enabled || !key.trim()}
 								onClick={() => run("test")}
 							>
-								Test new key
+								{tr("Test new key")}
 							</button>
 							{plugin.configured && (
 								<>
@@ -400,14 +421,14 @@ function Card({
 										disabled={!plugin.enabled}
 										onClick={() => run("stored")}
 									>
-										Test saved key
+										{tr("Test saved key")}
 									</button>
 									<button
 										type="button"
 										className="text-red-300"
 										onClick={() => run("clear")}
 									>
-										Clear
+										{tr("Clear")}
 									</button>
 								</>
 							)}
@@ -416,7 +437,7 @@ function Card({
 				</>
 			)}
 			<p className="mt-3 text-sm" role="status">
-				{busy ? "Contacting server…" : message}
+				{busy ? tr("Contacting server…") : message}
 			</p>
 		</section>
 	);

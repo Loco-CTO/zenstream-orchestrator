@@ -33,7 +33,7 @@ export function defaultEnvironment(
     FFPROBE_PATH: "",
     MAX_TRANSCODES: "0",
     MAX_TRANSCODES_PER_USER: "0",
-    PLAYBACK_SESSION_IDLE_TIMEOUT_SECONDS: "45",
+    PLAYBACK_SESSION_IDLE_TIMEOUT_SECONDS: "",
     ZENSTREAM_NETEASE_LYRICS: neteaseSetting(inheritedNetEase),
     FOREGROUND_WORKERS: "16",
     CONTROL_WORKERS: "8",
@@ -126,6 +126,8 @@ export function validateEnvironment(environment: EnvironmentConfig): string[] {
     EnvironmentKey,
     [number, number],
   ][]) {
+    if (key === "PLAYBACK_SESSION_IDLE_TIMEOUT_SECONDS" && !environment[key])
+      continue;
     const value = Number(environment[key]);
     if (!Number.isFinite(value) || value < minimum || value > maximum) {
       errors.push(`${key} must be from ${minimum} to ${maximum}.`);

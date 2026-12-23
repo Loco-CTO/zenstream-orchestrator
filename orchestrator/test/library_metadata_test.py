@@ -830,6 +830,14 @@ class LibraryMetadataTest(unittest.TestCase):
                 file_id, first_fingerprint, first_mtime = db.execute(
                     "SELECT id,quick_fingerprint,modified_ns FROM media_files"
                 )[0]
+                db.execute(
+                    "CREATE TABLE media_sources(media_file_id TEXT,probe_payload TEXT,"
+                    "probed_at TEXT,container,duration_seconds,bitrate,width,height,video_codec,audio_codec)"
+                )
+                db.execute(
+                    "INSERT INTO media_sources(media_file_id,probe_payload,probed_at) VALUES(?,?,?)",
+                    (file_id, "old tracks", "old time"),
+                )
                 first_entity_updated_at = db.execute(
                     "SELECT updated_at FROM library_entities"
                 )[0][0]
@@ -861,6 +869,10 @@ class LibraryMetadataTest(unittest.TestCase):
                     )
                     playback.return_value.probe_entity.assert_not_called()
 
+                    self.assertEqual(
+                        db.execute("SELECT probe_payload FROM media_sources"),
+                        [("old tracks",)],
+                    )
                     video.write_bytes(b"changed content")
                     self._prepare_incremental_scan(scanner)
                     scanner._scan_movies("library-1", root, "job-1", lambda: False)
@@ -869,6 +881,12 @@ class LibraryMetadataTest(unittest.TestCase):
                         db.execute("SELECT id FROM media_files")[0][0], file_id
                     )
                     playback.return_value.probe_entity.assert_called_once()
+                    self.assertEqual(
+                        db.execute(
+                            "SELECT media_file_id,probe_payload,probed_at FROM media_sources"
+                        ),
+                        [(file_id, "{}", "")],
+                    )
         finally:
             db.close()
 

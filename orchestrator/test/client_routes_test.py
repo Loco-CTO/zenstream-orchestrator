@@ -560,6 +560,56 @@ class ClientPasswordRouteTest(unittest.TestCase):
 
 
 class ClientCatalogPerformanceRouteTest(unittest.TestCase):
+    def test_detail_adds_stored_source_only_to_video_headers_and_full_details(self):
+        source = {"id": "src", "streams": [{"index": 2, "codec_type": "audio"}]}
+        with (
+            patch.object(
+                client_routes, "_require_account", return_value=({"id": "u"}, "t")
+            ),
+            patch.object(client_routes, "_preferred", return_value="en"),
+            patch.object(
+                client_routes, "run_foreground", wraps=client_routes.run_foreground
+            ) as jobs,
+            patch.object(client_routes.catalog, "detail") as detail,
+            patch.object(
+                client_routes.media, "stored_detail_source", return_value=source
+            ) as read,
+        ):
+            for kind, section, expected in [
+                ("movie", "header", True),
+                ("episode", None, True),
+                ("series", "header", False),
+                ("episode", "episodes", False),
+            ]:
+                detail.return_value = {"item": {"type": kind}}
+                result = asyncio.run(
+                    client_routes.item_detail(
+                        "video",
+                        _json_request({}),
+                        None,
+                        None,
+                        section,
+                        1,
+                        40,
+                        None,
+                        None,
+                    )
+                )
+                self.assertEqual(
+                    result.get("playbackSource"), source if expected else None
+                )
+            self.assertEqual(read.call_count, 2)
+            self.assertEqual(jobs.await_count, 4)
+            read.return_value = None
+            detail.return_value = {"item": {"type": "movie"}}
+            result = asyncio.run(
+                client_routes.item_detail(
+                    "video", _json_request({}), None, None, "header", 1, 40, None, None
+                )
+            )
+            self.assertTrue(result["playbackSourcePending"])
+            self.assertNotIn("playbackSource", result)
+
     def test_card_view_is_additive_and_does_not_mutate_legacy_payload(self):
         item = {
             "id": "episode-1",

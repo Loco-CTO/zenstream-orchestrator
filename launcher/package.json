@@ -1,7 +1,7 @@
 {
   "name": "zenstream-orchestrator-launcher",
   "homepage": "https://zenstream.dev/download/installer/",
-  "version": "1.13.0",
+  "version": "1.12.1",
   "private": true,
   "description": "Windows launcher for ZenStream Orchestrator",
   "author": "Rystal Team",
@@ -18,23 +18,23 @@
     "pack:windows": "powershell -NoProfile -ExecutionPolicy Bypass -File ../scripts/pack-windows.ps1"
   },
   "dependencies": {
-    "@tabler/icons-react": "^3.56.0",
+    "@tabler/icons-react": "^3.59.0",
     "react": "^19.2.8",
     "react-dom": "^19.3.1"
   },
   "devDependencies": {
-    "@types/node": "^26.6.11",
+    "@types/node": "^26.6.12",
     "@types/react": "^19.3.3",
     "@types/react-dom": "^19.3.0",
     "@vitest/coverage-v8": "^5.1.1",
     "@vitejs/plugin-react": "^6.3.1",
     "concurrently": "^10.1.0",
     "cross-env": "^10.1.0",
-    "electron": "45.6.1",
+    "electron": "45.8.1",
     "electron-builder": "26.18.0",
     "prettier": "^3.10.2",
     "typescript": "7.0.2",
-    "vite": "8.4.1",
+    "vite": "8.4.4",
     "vitest": "^5.1.2",
     "wait-on": "^9.5.1"
   },

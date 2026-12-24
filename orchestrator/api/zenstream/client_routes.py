@@ -1123,7 +1123,9 @@ async def catalog_socket(websocket: WebSocket):
             try:
                 async with asyncio.timeout(2):
                     while True:
-                        if (await websocket.receive())["type"] == "websocket.disconnect":
+                        if (await websocket.receive())[
+                            "type"
+                        ] == "websocket.disconnect":
                             return
             except TimeoutError:
                 pass

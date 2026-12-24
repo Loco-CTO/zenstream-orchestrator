@@ -5,7 +5,6 @@ import hashlib
 import html
 import ipaddress
 import json
-import os
 import re
 import socket
 import threading
@@ -3543,7 +3542,6 @@ class MetadataImageIngestService:
             content = self.downloader(url)
         else:
             import httpx
-
             from app.server_settings import current
 
             configured_timeout = current("metadataImageTimeout")

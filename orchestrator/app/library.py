@@ -3708,7 +3708,11 @@ class LibraryScanner:
                         "candidates": sorted(str(path.name) for path in nfo_candidates),
                     },
                 )
-            if entity_type == "release" and base_document and base_document.get("title"):
+            if (
+                entity_type == "release"
+                and base_document
+                and base_document.get("title")
+            ):
                 # A local release must be readable even without a remote match.
                 # Do not replace existing corrected or provider-backed identities.
                 if not previous and self.db.execute(
@@ -3733,7 +3737,9 @@ class LibraryScanner:
                     (entity_id, entity_id),
                 )
                 self._mark_changed(entity_id, metadata_changed=True)
-            elif entity_type == "track" and base_document and base_document.get("title"):
+            elif (
+                entity_type == "track" and base_document and base_document.get("title")
+            ):
                 # Only the track title belongs here. Album fields and artwork
                 # still come from the parent release.
                 if previous is None and self.db.execute(

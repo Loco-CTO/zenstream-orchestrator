@@ -4469,9 +4469,10 @@ class LibraryMetadataTest(unittest.TestCase):
             "INSERT INTO library_entities(id,library_id,entity_type,relative_path) "
             "VALUES('album','library-1','release','Release')"
         )
-        with tempfile.TemporaryDirectory() as directory, patch.object(
-            scanner, "_project_local_nfo"
-        ) as project:
+        with (
+            tempfile.TemporaryDirectory() as directory,
+            patch.object(scanner, "_project_local_nfo") as project,
+        ):
             root = Path(directory)
 
             def persist():

@@ -2370,7 +2370,7 @@ _PARAMETER_ENUMS = {
     "image_type": ("Primary", "Backdrop", "Logo"),
     "kind": ("intro", "outro"),
     "action": ("media", "play", "pause", "seek"),
-    "provider": ("tmdb", "tvdb", "musicbrainz","coverartarchive"),
+    "provider": ("tmdb", "tvdb", "musicbrainz", "coverartarchive"),
     "imageType": ("Primary", "Backdrop", "Logo"),
 }
 

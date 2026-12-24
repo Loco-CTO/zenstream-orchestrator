@@ -392,7 +392,8 @@ class MetadataCredentials:
         )
         values = {}
         for provider, credential_type, validated_at, updated_at in rows:
-            if provider not in PROVIDERS: continue
+            if provider not in PROVIDERS:
+                continue
             values[provider] = {
                 "configured": True,
                 "credentialType": credential_type,

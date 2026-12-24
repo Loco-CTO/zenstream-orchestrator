@@ -1,7 +1,7 @@
 # ZenStream Server 1.13 — standalone release file, no repository checkout.
 services:
   orchestrator:
-    image: ghcr.io/loco-cto/zenstream-orchestrator:v1.13.0
+    image: ghcr.io/loco-cto/zenstream-orchestrator:v1.13.0-rc.2
     platform: linux/amd64
     environment:
       SECRET_KEY: ${SECRET_KEY:?Keep your existing server secret or generate one for a new server}
@@ -49,7 +49,7 @@ services:
     restart: unless-stopped
     stop_grace_period: 60s
   player:
-    image: ghcr.io/loco-cto/zenstream:v1.13.0
+    image: ghcr.io/loco-cto/zenstream:v1.13.0-rc.2
     environment:
       ZENSTREAM_SAME_ORIGIN: "1"
       HOSTNAME: 0.0.0.0

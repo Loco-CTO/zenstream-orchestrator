@@ -207,6 +207,23 @@ jobs:
               echo "Release tag $tag already exists; retry it with retry_version=$tag." >&2
               exit 1
             }
+            if [[ -f deploy/web-revision.txt && ( "$RELEASE_ACTION" == prepare-rc || "${version%.*}" != "${current_version%.*}" ) ]]; then
+              web_sha="$(git ls-remote --refs https://github.com/Loco-CTO/zenstream.git "$candidate_ref" | cut -f1)"
+              if [[ -z "$web_sha" ]]; then
+                web_sha="$(gh api "repos/Loco-CTO/zenstream/commits/$tag" --jq .sha 2>/dev/null || true)"
+              fi
+              if [[ ! "$web_sha" =~ ^[0-9a-f]{40}$ ]]; then
+                echo "Prepare the matching Web release $tag before preparing the server release." >&2
+                exit 1
+              fi
+              web_version="$(gh api "repos/Loco-CTO/zenstream/contents/package.json?ref=$web_sha" --jq .content | base64 -d | jq -r .version)"
+              if [[ "$web_version" != "$version" ]]; then
+                echo "Web revision $web_sha reports $web_version, but the server release requires $version." >&2
+                exit 1
+              fi
+              printf '%s\n' "$web_sha" > deploy/web-revision.txt
+              git add deploy/web-revision.txt
+            fi
             sed -i "s/^__version__ = \"$current_version\"$/__version__ = \"$version\"/" orchestrator/version.py
             npm version "$version" --no-git-tag-version --allow-same-version --prefix launcher
             printf '{\n  "main": 0\n}\n' > .main-version.json

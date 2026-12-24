@@ -330,7 +330,8 @@ def artwork_descriptors(items, language):
                 for key, value in parse_qsl(url.query)
                 if key in {"language", "v"}
             }
-            query.update(language=language, w="320")
+            # The offline Home hero uses a backdrop, while cards use compact posters.
+            query.update(language=language, w="1280" if kind == "Backdrop" else "320")
             address = path + "?" + urlencode(query)
             result.append(
                 {

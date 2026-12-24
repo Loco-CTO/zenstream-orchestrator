@@ -97,6 +97,13 @@ class OfflineBundleTest(unittest.TestCase):
         self.assertNotIn("access=", result["url"])
         self.assertIn("v=first", result["url"])
         self.assertIn("w=320", result["url"])
+        self.item["metadata"]["images"]["Backdrop"] = {
+            "url": "/api/catalog/items/movie/images/Backdrop?access=secret",
+        }
+        backdrop = artwork_descriptors([self.item], "en")[1]
+        self.assertEqual(backdrop["type"], "Backdrop")
+        self.assertIn("w=1280", backdrop["url"])
+        self.assertNotIn("access=", backdrop["url"])
         self.item["metadata"]["images"]["Primary"]["url"] = (
             "https://provider.invalid/private"
         )

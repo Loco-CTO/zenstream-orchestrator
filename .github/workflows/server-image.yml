@@ -77,10 +77,16 @@ jobs:
           path: .build/web
           persist-credentials: false
       - name: Build and exercise the selected pair
+        env:
+          SOURCE_SHA: ${{ needs.verify-draft.outputs.sha || github.sha }}
         run: |
           set -euo pipefail
           test "$(git -C .build/web rev-parse HEAD)" = "$WEB_SHA"
-          docker build -t zenstream-api:verify .
+          docker build --platform linux/amd64 \
+            --label "org.opencontainers.image.source=https://github.com/$GITHUB_REPOSITORY" \
+            --label "org.opencontainers.image.revision=$SOURCE_SHA" \
+            --label "org.opencontainers.image.version=$VERSION" \
+            -t zenstream-api:verify .
           docker build -t zenstream-player:verify .build/web
           # The disposable bind mount contains the container owner's private setup file.
           sudo -- "$(command -v python3)" scripts/smoke-unified.py --release --web .build/web --images zenstream-api:verify zenstream-player:verify
@@ -103,6 +109,12 @@ jobs:
           image=ghcr.io/loco-cto/zenstream-orchestrator
           echo "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
           docker tag zenstream-api:verify "$image:v$VERSION"
-          docker push "$image:v$VERSION"
+          # Publish the executable manifest for the single platform in Compose.
+          docker image push --platform linux/amd64 "$image:v$VERSION"
           docker logout ghcr.io
           docker buildx imagetools inspect "$image:v$VERSION"
+          docker image pull --platform linux/amd64 "$image:v$VERSION"
+          platform="$(docker image inspect --format '{{.Os}}/{{.Architecture}}' "$image:v$VERSION")"
+          revision="$(docker image inspect --format '{{index .Config.Labels "org.opencontainers.image.revision"}}' "$image:v$VERSION")"
+          test "$platform" = linux/amd64
+          test "$revision" = "$SOURCE_SHA"

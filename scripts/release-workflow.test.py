@@ -129,6 +129,8 @@ class CandidateFirstWorkflowTest(unittest.TestCase):
         self.assertIn(".isDraft and .isPrerelease", image_workflow)
         self.assertIn(".targetCommitish == env.GITHUB_SHA", image_workflow)
         self.assertIn('test "$GITHUB_REF" = "refs/tags/$tag"', image_workflow)
+        compose = (ROOT / "compose.server.yaml").read_text(encoding="utf-8")
+        self.assertIn("(preview && api.version !== web.version)", compose)
 
     def test_reusable_ci_checks_explicit_candidate_sha(self) -> None:
         coverage = (ROOT / ".github" / "workflows" / "coverage.yml").read_text(

@@ -12,6 +12,8 @@ Run as your usual user. In the launcher confirm the host, port and writable meta
 
 Use Docker Compose 2.24.4+ with Linux containers. Download only `compose.server.yaml` to a dedicated directory. It pulls Orchestrator and Web from GHCR at `v1.13.0` with Caddy 2 Alpine. Create the media and separate writable metadata directories first. In the same directory create a private `.env` readable only by the operator. For a **new** installation only, generate a secret with `openssl rand -hex 32` and substitute it below.
 
+For Preview, use the Compose file attached to the same prerelease as the server. It pins both images to that exact RC. Run it against a separate copy of your stopped server data. To return to 1.12.1, restore that stopped-server backup before restarting the older server.
+
 ```dotenv
 SECRET_KEY=replace-this-before-starting
 LIBRARY_PATH=/srv/movies

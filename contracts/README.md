@@ -31,8 +31,8 @@ which is outside the HTTP OpenAPI paths.
 
 The Orchestrator pull request gate compares the refreshed OpenAPI document to
 the base snapshot with `oasdiff breaking --fail-on WARN`, which blocks definite
-and potential breaking changes. No exceptions are configured. Any future
-exception must be tied to an exact HTTP method and path, documented with its
+and potential breaking changes. Each exception must be tied to an
+exact HTTP method and path, documented with its
 reason in `contracts/breaking-change-exceptions.md`, and reviewed with the
 Orchestrator API change.
 

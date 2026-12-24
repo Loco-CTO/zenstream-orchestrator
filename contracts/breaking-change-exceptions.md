@@ -31,6 +31,15 @@ POST /api/catalog/items/{entity_id}/play-start added the new required request pr
 POST /api/catalog/items/{entity_id}/play-start removed the request property `position`
 POST /api/catalog/items/{entity_id}/play-start removed the request property `sourceId`
 
+ZenStream 1.13 retires active Last.fm requests. The two administrator
+credential operations no longer accept `lastfm` as a configurable provider.
+Existing stored Last.fm metadata remains readable. This affects only callers
+that explicitly configure or test Last.fm. Remove the two entries when the
+comparison base includes the 1.13 provider registry.
+
+PUT /api/admin/metadata/providers/{provider} removed the enum value `lastfm` from the `path` request parameter `provider`
+POST /api/admin/metadata/providers/{provider}/test removed the enum value `lastfm` from the `path` request parameter `provider`
+
 The CI gate currently fails on all `ERR` and `WARN` findings. If an exception
 is approved with an API change, document the exact HTTP method and path, the
 oasdiff finding, the reason it is safe, and the removal condition here. Keep

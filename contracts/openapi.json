@@ -7138,6 +7138,11 @@
             "title": "Name",
             "type": "string"
           },
+          "requiresEnablementReview": {
+            "default": false,
+            "title": "Requiresenablementreview",
+            "type": "boolean"
+          },
           "supportsPin": {
             "title": "Supportspin",
             "type": "boolean"
@@ -11556,15 +11561,13 @@
                 }
               ]
             },
-            "maxProperties": 7,
+            "maxProperties": 5,
             "minProperties": 1,
             "propertyNames": {
               "enum": [
                 "playbackIdleSeconds",
                 "publicWebUrl",
                 "corsOrigins",
-                "neteaseLyrics",
-                "utaiteMetadata",
                 "metadataProviderTimeout",
                 "metadataImageTimeout"
               ]
@@ -22425,6 +22428,7 @@
     },
     "/api/admin/metadata/artist-artwork": {
       "get": {
+        "deprecated": true,
         "description": "Get artist artwork settings. This administrator operation manages provider, locale, refresh, or calendar integration state. Method: `GET`; path: `/api/admin/metadata/artist-artwork`.",
         "operationId": "get_api_admin_metadata_artist_artwork",
         "responses": {
@@ -22500,6 +22504,7 @@
         ]
       },
       "patch": {
+        "deprecated": true,
         "description": "Update artist artwork settings. This administrator operation manages provider, locale, refresh, or calendar integration state. Method: `PATCH`; path: `/api/admin/metadata/artist-artwork`.",
         "operationId": "patch_api_admin_metadata_artist_artwork",
         "requestBody": {

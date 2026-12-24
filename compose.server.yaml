@@ -11,6 +11,7 @@ services:
       CORS_ORIGINS:
       ZENSTREAM_PUBLIC_WEB_URL:
       ZENSTREAM_EXPECTED_INSTANCE_ID:
+      # Forward existing values for the one-time provider migration.
       ZENSTREAM_NETEASE_LYRICS:
       ZENSTREAM_UTAITE_METADATA:
       MAX_TRANSCODES:

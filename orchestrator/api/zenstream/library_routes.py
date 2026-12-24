@@ -15,10 +15,9 @@ from app.library import LibraryStore, runtime
 from app.local_metadata import local_artwork_type
 from app.logging_config import get_logger
 from app.metadata_domain import choose_artwork
-from app.metadata_plugins import PLUGINS, set_enabled
+from app.metadata_plugins import PLUGINS, permitted, set_enabled
 from app.metadata_services import MetadataIngestService, MetadataReadService
 from app.models.admin import ADMIN_SESSION_COOKIE, Admin
-from app.models.artist_artwork import ArtistArtworkSettings
 from app.models.metadata import (
     IMAGE_LANGUAGE_SCHEMA,
     MetadataCredentials,
@@ -701,7 +700,11 @@ async def metadata_plugins(
 ):
     require_admin(Username, TOKEN)
     status = await run_control(lambda: credentials.configured(redact=True))
-    return await run_control(lambda: {"plugins": [plugin.describe(status[key]) for key, plugin in PLUGINS.items()]})
+    return await run_control(
+        lambda: {
+            "plugins": [plugin.describe(status[key]) for key, plugin in PLUGINS.items()]
+        }
+    )
 
 
 def _credential_plugin(provider):
@@ -764,18 +767,44 @@ async def update_metadata_languages(
     return {**saved, "backfill": run}
 
 
-@router.get("/metadata/artist-artwork")
+def _legacy_artwork_provider_status():
+    return {provider: permitted(provider) for provider in ("deezer", "utaitedb")}
+
+
+@router.get("/metadata/artist-artwork", deprecated=True)
 async def metadata_artist_artwork():
     require_admin()
-    return await run_control(ArtistArtworkSettings().get)
+    return await run_control(_legacy_artwork_provider_status)
 
 
-@router.patch("/metadata/artist-artwork")
+def _update_legacy_artwork_providers(values):
+    if (
+        not isinstance(values, dict)
+        or not values
+        or any(
+            provider not in ("deezer", "utaitedb") or type(enabled) is not bool
+            for provider, enabled in values.items()
+        )
+    ):
+        raise HTTPException(400, "Expected a Deezer or UtaiteDB boolean.")
+    # Old clients only authorized portraits. They cannot enable the broader
+    # UtaiteDB provider. An echoed true value is a no-op.
+    if values.get("utaitedb") is True and not permitted("utaitedb"):
+        raise HTTPException(
+            409, "Enable UtaiteDB and review its capabilities in Admin → Providers."
+        )
+    for provider, enabled in values.items():
+        if provider != "utaitedb" or not enabled:
+            set_enabled(provider, enabled)
+    return _legacy_artwork_provider_status()
+
+
+@router.patch("/metadata/artist-artwork", deprecated=True)
 async def update_metadata_artist_artwork(request: Request):
     require_admin()
     try:
         values = await request.json()
-        return await run_control(ArtistArtworkSettings().update, values)
+        return await run_control(_update_legacy_artwork_providers, values)
     except (TypeError, ValueError) as error:
         raise HTTPException(400, str(error)) from error
 
@@ -846,10 +875,19 @@ async def update_provider(
     provider = provider.lower()
     data = await _provider_payload(request)
     if "enabled" in data:
-        if set(data) != {"enabled"} or type(data["enabled"]) is not bool or provider not in PLUGINS or not PLUGINS[provider].toggle:
+        if (
+            set(data) != {"enabled"}
+            or type(data["enabled"]) is not bool
+            or provider not in PLUGINS
+            or not PLUGINS[provider].toggle
+        ):
             raise HTTPException(400, "Invalid provider switch.")
-        await run_control(set_enabled,provider,data["enabled"])
-        return await run_control(lambda: PLUGINS[provider].describe(credentials.configured(redact=True)[provider]))
+        await run_control(set_enabled, provider, data["enabled"])
+        return await run_control(
+            lambda: PLUGINS[provider].describe(
+                credentials.configured(redact=True)[provider]
+            )
+        )
     plugin = _credential_plugin(provider)
     if data.get("clear") is True:
 

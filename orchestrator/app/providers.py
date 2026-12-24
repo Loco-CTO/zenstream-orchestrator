@@ -356,12 +356,15 @@ class ProviderClient:
                         request_provider
                     ):
                         raise ProviderError("Cover Art Archive disabled")
-                    response = client.get(
-                        url,
-                        timeout=self.timeout,
-                        follow_redirects=follow_redirects,
-                        **kwargs,
-                    )
+                    if request_provider == "coverartarchive" and follow_redirects:
+                        response = self._cover_art_response(client, url, **kwargs)
+                    else:
+                        response = client.get(
+                            url,
+                            timeout=self.timeout,
+                            follow_redirects=follow_redirects,
+                            **kwargs,
+                        )
                 except httpx.TransportError as error:
                     if attempt == 2:
                         raise
@@ -441,6 +444,32 @@ class ProviderClient:
             with self._diagnostic_lock:
                 self._request_count += 1
                 self._request_elapsed_seconds += max(0.0, time.monotonic() - started)
+
+    def _cover_art_response(self, client, url, **kwargs):
+        # The archive redirects to its storage hosts. Check policy at each
+        # request so turning the provider off stops requests after a redirect.
+        for _ in range(6):
+            if not permitted("coverartarchive") or not permitted("musicbrainz"):
+                raise ProviderError("Cover Art Archive lookup disabled")
+            response = client.get(
+                url, timeout=self.timeout, follow_redirects=False, **kwargs
+            )
+            if not response.is_redirect or response.next_request is None:
+                return response
+            target = response.next_request.url
+            host = target.host
+            if (
+                target.scheme != "https"
+                or target.userinfo
+                or target.port not in (None, 443)
+                or not (
+                    host in {"coverartarchive.org", "archive.org"}
+                    or host.endswith(".archive.org")
+                )
+            ):
+                raise ProviderError("Unsupported Cover Art Archive redirect")
+            url = str(target)
+        raise ProviderError("Cover Art Archive redirect limit exceeded")
 
     def _get(self, url: str, **kwargs) -> dict:
         response = self._request_response(url, **kwargs)

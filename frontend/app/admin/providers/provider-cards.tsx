@@ -13,6 +13,7 @@ type Plugin = {
 	configured: boolean;
 	enabled: boolean;
 	toggle: boolean;
+	requiresEnablementReview?: boolean;
 	capabilities: string[];
 	health: string;
 	credentialType?: string;
@@ -20,7 +21,6 @@ type Plugin = {
 };
 export function ProviderCards() {
 	const tr = useAdminTranslation();
-	const [options, setOptions] = useState<Options>({});
 	const [plugins, setPlugins] = useState<Plugin[]>();
 	const [failed, setFailed] = useState(false);
 	const [attempt, retry] = useState(0);
@@ -32,17 +32,6 @@ export function ProviderCards() {
 			.then(async (r) => {
 				if (!r.ok) throw new Error();
 				const body = await r.json();
-				{
-					const get = async (path: string) => {
-						const r = await adminFetch(path, session, { cache: "no-store" });
-						return r.ok ? r.json() : undefined;
-					};
-					const [settings, art] = await Promise.all([
-						get("/api/admin/settings"),
-						get("/api/admin/metadata/artist-artwork"),
-					]);
-					if (active) setOptions({ settings, art });
-				}
 				if (active) setPlugins(body.plugins);
 			})
 			.catch(() => {
@@ -67,32 +56,12 @@ export function ProviderCards() {
 	return (
 		<>
 			{plugins.map((plugin) => (
-				<Card
-					key={plugin.id + "-" + attempt}
-					initial={plugin}
-					options={options}
-					refresh={() => retry((v) => v + 1)}
-				/>
+				<Card key={plugin.id + "-" + attempt} initial={plugin} />
 			))}
 		</>
 	);
 }
-type Options = {
-	settings?: {
-		revision: number;
-		settings: Record<string, { value: boolean; editable: boolean }>;
-	};
-	art?: Record<string, boolean>;
-};
-function Card({
-	initial,
-	options,
-	refresh,
-}: {
-	initial: Plugin;
-	options: Options;
-	refresh: () => void;
-}) {
+function Card({ initial }: { initial: Plugin }) {
 	const tr = useAdminTranslation();
 	const [plugin, setPlugin] = useState(initial);
 	const [kind, setKind] = useState(initial.credentialType || "api_key");
@@ -101,52 +70,23 @@ function Card({
 	const [busy, setBusy] = useState(false);
 	const [message, setMessage] = useState("");
 	const builtIn = !plugin.credentialTypes.length;
-	const setting =
-		plugin.id === "netease"
-			? "neteaseLyrics"
-			: plugin.id === "utaitedb"
-				? "utaiteMetadata"
-				: undefined;
-	const feature = setting ? options.settings?.settings[setting] : undefined;
-	async function toggle(
-		target: "provider" | "text" | "portrait",
-		enabled: boolean,
-	) {
+	async function toggle(enabled: boolean) {
 		const session = readSession();
 		if (!session || busy) return;
-		if (
-			target === "portrait" &&
-			enabled &&
-			!window.confirm(
-				tr("Enable only if you have separate permission for ") +
-					plugin.name +
-					tr(
-						" artist images, server storage and client caching. Provider consent alone does not grant these rights.",
-					),
-			)
-		)
-			return;
 		setBusy(true);
+		setMessage("");
 		try {
-			const [path, body] =
-				target === "text"
-					? [
-							"settings",
-							{
-								revision: options.settings?.revision,
-								settings: { [setting!]: enabled },
-							},
-						]
-					: target === "portrait"
-						? ["metadata/artist-artwork", { [plugin.id]: enabled }]
-						: ["metadata/providers/" + encodeURIComponent(plugin.id), { enabled }];
-			const result = await adminFetch("/api/admin/" + path, session, {
-				method: target === "provider" ? "PUT" : "PATCH",
-				headers: { "Content-Type": "application/json" },
-				body: JSON.stringify(body),
-			});
+			const result = await adminFetch(
+				"/api/admin/metadata/providers/" + encodeURIComponent(plugin.id),
+				session,
+				{
+					method: "PUT",
+					headers: { "Content-Type": "application/json" },
+					body: JSON.stringify({ enabled }),
+				},
+			);
 			if (!result.ok) throw Error();
-			refresh();
+			setPlugin(await result.json());
 		} catch {
 			setMessage(
 				tr(
@@ -247,8 +187,15 @@ function Card({
 				</span>
 			</div>
 			<p className="mt-3 text-sm console-muted">
-				{plugin.capabilities.join(" · ")}
+				{plugin.capabilities.map((capability) => tr(capability)).join(" · ")}
 			</p>
+			{plugin.requiresEnablementReview && (
+				<p className="mt-2 text-sm console-muted">
+					{tr(
+						"UtaiteDB was disabled during the upgrade because only one of its capabilities was enabled. Turning it on now enables both linked artist metadata and portraits.",
+					)}
+				</p>
+			)}
 			{plugin.enabled && plugin.configured && plugin.health !== "local" && (
 				<p className="mt-2 text-sm console-muted">
 					{
@@ -276,43 +223,24 @@ function Card({
 						type="checkbox"
 						checked={plugin.enabled}
 						disabled={busy}
-						onChange={(e) => toggle("provider", e.target.checked)}
+						onChange={(e) => toggle(e.target.checked)}
 					/>
-					{plugin.name} {tr("Allow requests")}
+					{tr("Enable provider")} · {plugin.name}
 				</label>
 			)}
-			{setting &&
-				(feature ? (
-					<label className="mt-3 flex gap-3">
-						<input
-							type="checkbox"
-							checked={feature.value}
-							disabled={busy || !feature.editable}
-							onChange={(e) => toggle("text", e.target.checked)}
-						/>
-						{plugin.id === "netease"
-							? tr("Send artist and title when lyrics are missing")
-							: tr("Look up aliases for exact MusicBrainz artist links")}
-						{!feature.editable ? " (environment override)" : ""}
-					</label>
-				) : (
-					<p>{tr("Root administrator access required for this setting.")}</p>
-				))}
+			{plugin.id === "netease" && (
+				<p className="mt-2 text-sm console-muted">
+					{tr(
+						"When local lyrics are missing, ZenStream sends the track title and artist to NetEase.",
+					)}
+				</p>
+			)}
 			{["deezer", "utaitedb"].includes(plugin.id) && (
 				<>
-					<label className="mt-3 flex gap-3">
-						<input
-							type="checkbox"
-							checked={options.art?.[plugin.id] === true}
-							disabled={busy || !options.art}
-							onChange={(e) => toggle("portrait", e.target.checked)}
-						/>
-						{tr("Use licensed portraits for linked artists missing local artwork")}
-					</label>
 					<p className="mt-2 text-sm console-muted">
 						{tr(
-							"Requires independent permission for server storage and client caching.",
-						)}
+							"Enable only if you have permission to use and cache this provider’s artist images.",
+						)}{" "}
 						{tr("Excluded from new offline exports.")}{" "}
 						<a
 							className="underline"

@@ -152,12 +152,6 @@ const groups: FieldGroup[] = [
           "Leave blank to use /admin. Override in seconds (15–3600).",
         type: "number",
       },
-      {
-        key: "ZENSTREAM_NETEASE_LYRICS",
-        label: "NetEase lyrics",
-        description:
-          "Override the server preference for missing lyrics. Leave blank to manage consent in /admin. Use 1 to allow or 0 to deny.",
-      },
     ],
   },
   {

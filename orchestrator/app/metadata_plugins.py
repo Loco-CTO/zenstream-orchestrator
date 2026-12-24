@@ -18,6 +18,7 @@ class Plugin:
     primary: bool = True
     toggle: bool = True
     artist_enrichment: bool = False
+    default_enabled: bool = True
 
     def parse(self, data):
         if not self.types:
@@ -61,6 +62,7 @@ class Plugin:
             "capabilities": list(self.capabilities),
             "enabled": enabled,
             "toggle": self.toggle,
+            "requiresEnablementReview": self.id == "utaitedb" and _partial_utaite(),
             **status,
         }
 
@@ -83,39 +85,46 @@ def musicbrainz(key, kind):
     return MusicBrainzClient()
 
 
-def permitted(provider):
-    from app.models.artist_artwork import ArtistArtworkSettings
-    from app.server_settings import current
-
+def permitted(provider, db=None):
     if provider == "local":
         return True
-    if provider == "netease":
-        return current("neteaseLyrics")
-    if provider in ("deezer", "utaitedb"):
-        return ArtistArtworkSettings().get()[provider] or (
-            provider == "utaitedb" and current("utaiteMetadata")
-        )
-    if provider not in PLUGINS:
+    plugin = PLUGINS.get(provider)
+    if plugin is None:
         return False
     from app.config import Config
 
-    rows = Config().database.read_execute(
+    rows = (db if db is not None else Config().database).read_execute(
         "SELECT value FROM metadata_settings WHERE key=?",
         ("provider.enabled." + provider,),
     )
-    return not rows or rows[0][0] == "true"
+    return rows[0][0] == "true" if rows else plugin.default_enabled
 
 
-def set_enabled(provider, enabled):
+def _partial_utaite():
+    from app.config import Config
+
+    return bool(
+        Config().database.read_execute(
+            "SELECT 1 FROM metadata_settings WHERE key='provider.review.utaitedb' AND value='true'"
+        )
+    )
+
+
+def set_enabled(provider, enabled, db=None):
     from app.config import Config
     from app.models.metadata import iso_now
 
     if not PLUGINS[provider].toggle or type(enabled) is not bool:
         raise ValueError
-    Config().database.execute(
-        "INSERT INTO metadata_settings(key,value,updated_at) VALUES(?,?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value,updated_at=excluded.updated_at",
-        ("provider.enabled." + provider, "true" if enabled else "false", iso_now()),
-    )
+    with (db if db is not None else Config().database).transaction() as cursor:
+        cursor.execute(
+            "INSERT INTO metadata_settings(key,value,updated_at) VALUES(?,?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value,updated_at=excluded.updated_at",
+            ("provider.enabled." + provider, "true" if enabled else "false", iso_now()),
+        )
+        if provider == "utaitedb" and enabled:
+            cursor.execute(
+                "DELETE FROM metadata_settings WHERE key='provider.review.utaitedb'"
+            )
     invalidate(provider)
 
 
@@ -125,20 +134,16 @@ def needs_links():
 
 def utaite(payload, mbid, result):
     from app import utaite_artwork, utaite_metadata
-    from app.models.artist_artwork import ArtistArtworkSettings
 
     identity = utaite_metadata.linked_artist_id(payload, mbid)
     if not identity:
         return
-    if ArtistArtworkSettings().get()["utaitedb"]:
-        result[utaite_artwork.RELATION_ID_FIELD] = identity
-    if utaite_metadata.enabled():
-        info = utaite_metadata.artist_lookup.get(identity)
-        if info:
-            # Retain the historical namespace consumed by projections and old clients.
-            result.setdefault("providers", {}).setdefault("musicbrainz", {})[
-                "utaitedb"
-            ] = info
+    result[utaite_artwork.RELATION_ID_FIELD] = identity
+    if info := utaite_metadata.artist_lookup.get(identity):
+        # Retain the historical namespace consumed by projections and old clients.
+        result.setdefault("providers", {}).setdefault("musicbrainz", {})["utaitedb"] = (
+            info
+        )
 
 
 def deezer(payload, mbid, result):
@@ -205,9 +210,12 @@ PLUGINS = MappingProxyType(
                 utaite,
                 (),
                 artist_enrichment=True,
-                capabilities=("Linked Japanese artist aliases", "Artist portraits"),
+                capabilities=(
+                    "Linked artist names and profile links",
+                    "Artist portraits",
+                ),
                 primary=False,
-                toggle=False,
+                default_enabled=False,
             ),
             Plugin(
                 "deezer",
@@ -217,7 +225,7 @@ PLUGINS = MappingProxyType(
                 artist_enrichment=True,
                 capabilities=("Linked artist portraits",),
                 primary=False,
-                toggle=False,
+                default_enabled=False,
             ),
             Plugin(
                 "netease",
@@ -226,7 +234,7 @@ PLUGINS = MappingProxyType(
                 (),
                 capabilities=("Missing lyrics on request",),
                 primary=False,
-                toggle=False,
+                default_enabled=False,
             ),
             Plugin(
                 "local",

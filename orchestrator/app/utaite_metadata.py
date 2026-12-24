@@ -9,7 +9,7 @@ import threading
 import time
 
 import httpx
-from app.server_settings import current
+from app.metadata_plugins import observe, permitted
 from version import __version__
 
 _BASE_URL = "https://utaitedb.net"
@@ -19,10 +19,6 @@ _PROFILE = re.compile(
 _LANGUAGES = {"Japanese": "ja", "Romaji": "ja-Latn", "English": "en"}
 _TIMEOUT = 3.0
 _MAX_RESPONSE_BYTES = 128 * 1024
-
-
-def enabled() -> bool:
-    return current("utaiteMetadata")
 
 
 def linked_artist_id(payload: dict, musicbrainz_id: str) -> int | None:
@@ -105,7 +101,7 @@ class ArtistLookup:
             cached = self._cache.get(artist_id)
             if cached and cached[0] > now:
                 return copy.deepcopy(cached[1])
-            if now < self._retry_at:
+            if now < self._retry_at or not permitted("utaitedb"):
                 return None
             if self._client is None:
                 self._client = httpx.Client(
@@ -118,8 +114,6 @@ class ArtistLookup:
             try:
                 result = self._fetch(artist_id)
             except (httpx.HTTPError, ValueError, RecursionError):
-                from app.metadata_plugins import observe
-
                 observe("utaitedb", 0)
                 result = None
             self._cache[artist_id] = (
@@ -133,9 +127,8 @@ class ArtistLookup:
             self._lock.release()
 
     def _fetch(self, artist_id: int) -> dict | None:
-        if self._client is None:
+        if self._client is None or not permitted("utaitedb"):
             return None
-        from app.metadata_plugins import observe
 
         deadline = time.monotonic() + _TIMEOUT
         with self._client.stream(

@@ -2,9 +2,11 @@ import os
 import unittest
 from unittest.mock import patch
 
+import httpx
 from api.zenstream import library_routes as routes
 from app.database import DatabaseHandler
 from app.metadata_plugins import PLUGINS, generations
+from app.metadata_services import MetadataImageIngestService
 from app.providers import (
     MetadataService,
     MusicBrainzClient,
@@ -141,6 +143,20 @@ class MetadataPluginsTest(unittest.TestCase):
         )
         with self.assertRaises(ProviderError):
             service.client("tmdb")
+        with patch.object(original, "_http_client") as client:
+            with self.assertRaises(ProviderError):
+                original._get("https://api.themoviedb.org/3/movie/123")
+            client.return_value.get.assert_not_called()
+        with patch("app.metadata_services.socket.getaddrinfo") as resolve:
+            with self.assertRaisesRegex(ValueError, "Artwork provider disabled"):
+                MetadataImageIngestService._validate_provider_url(
+                    "https://image.tmdb.org/t/p/original/poster.jpg"
+                )
+            resolve.assert_not_called()
+        self.assertEqual(
+            self.client.post(self.url + "/test", json={"useStored": True}).status_code,
+            400,
+        )
         self.assertNotIn("lastfm", self.client.get(self.base + "providers").json())
         self.assertEqual(
             db.execute(
@@ -153,3 +169,33 @@ class MetadataPluginsTest(unittest.TestCase):
         )
         self.assertIsNot(service.client("tmdb"), original)
         self.assertEqual(routes.credentials.get("tmdb")["value"], "existing")
+
+    def test_cover_art_disable_during_redirect_suppresses_the_second_request(self):
+        self.authorize()
+        client = MetadataService().client("musicbrainz")
+        calls = []
+
+        def archive(request):
+            calls.append(str(request.url))
+            self.assertEqual(
+                self.client.put(
+                    self.base + "providers/coverartarchive", json={"enabled": False}
+                ).status_code,
+                200,
+            )
+            return httpx.Response(
+                307,
+                headers={
+                    "Location": "https://archive.org/download/mbid-example/index.json",
+                },
+            )
+
+        with (
+            httpx.Client(transport=httpx.MockTransport(archive)) as transport,
+            patch.object(client, "_http_client", return_value=transport),
+            self.assertRaises(ProviderError),
+        ):
+            client._get(
+                "https://coverartarchive.org/release/example", follow_redirects=True
+            )
+        self.assertEqual(calls, ["https://coverartarchive.org/release/example"])

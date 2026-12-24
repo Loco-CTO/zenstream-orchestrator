@@ -14,8 +14,6 @@ ENV = {
     "playbackIdleSeconds": "PLAYBACK_SESSION_IDLE_TIMEOUT_SECONDS",
     "publicWebUrl": "ZENSTREAM_PUBLIC_WEB_URL",
     "corsOrigins": "CORS_ORIGINS",
-    "neteaseLyrics": "ZENSTREAM_NETEASE_LYRICS",
-    "utaiteMetadata": "ZENSTREAM_UTAITE_METADATA",
     "metadataProviderTimeout": "METADATA_PROVIDER_TIMEOUT_SECONDS",
     "metadataImageTimeout": "METADATA_IMAGE_TIMEOUT_SECONDS",
 }
@@ -23,8 +21,6 @@ DEFAULTS = {
     "playbackIdleSeconds": 45.0,
     "publicWebUrl": "",
     "corsOrigins": [],
-    "neteaseLyrics": False,
-    "utaiteMetadata": False,
     "metadataProviderTimeout": 20.0,
     "metadataImageTimeout": 20.0,
 }
@@ -42,8 +38,6 @@ class SettingsChange(BaseModel):
             "playbackIdleSeconds",
             "publicWebUrl",
             "corsOrigins",
-            "neteaseLyrics",
-            "utaiteMetadata",
             "metadataProviderTimeout",
             "metadataImageTimeout",
         ],
@@ -83,8 +77,6 @@ def validate(key, value):
         return "" if value == "" else _url(value)
     if key == "corsOrigins" and isinstance(value, list) and len(value) <= 100:
         return list(dict.fromkeys(_url(item, True) for item in value))
-    if key in ("neteaseLyrics", "utaiteMetadata") and type(value) is bool:
-        return value
     if key in METADATA_TIMEOUTS and type(value) in (int, float) and 3 <= value <= 60:
         return float(value)
     raise ValueError
@@ -110,10 +102,6 @@ def override(key):
             return max(15.0, min(float(raw), 3600.0))
         except ValueError:
             return DEFAULTS[key]
-    if key == "neteaseLyrics":
-        return raw.lower() in {"1", "true", "yes", "on"}
-    if key == "utaiteMetadata":
-        return raw == "1"
     if key == "corsOrigins":
         return [item.strip() for item in raw.split(",") if item.strip()]
     return raw.rstrip("/")
@@ -217,6 +205,10 @@ def _settings(db, change, actor, preview):
     if change is not None and not preview:
         _active = {
             **_active,
-            **{key: value for key, value in values.items() if key not in RESTART_SETTINGS},
+            **{
+                key: value
+                for key, value in values.items()
+                if key not in RESTART_SETTINGS
+            },
         }
     return _response(revision, values)

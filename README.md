@@ -40,7 +40,7 @@ Copy `.env.example` to `.env`. The main settings are:
 - `ORCHESTRATOR_HOST` and `ORCHESTRATOR_PORT`: server bind address and port.
 - `ZENSTREAM_PUBLIC_WEB_URL` and `CORS_ORIGINS`: optional settings for a separately hosted web client.
 - NetEase lyrics are off by default. When enabled, the fallback runs when a client opens Lyrics or saves a music download. The server checks embedded and sidecar lyrics first and sends the artist and track title to NetEase only on a miss. Use **Admin → Providers** to enable it. Explicit legacy settings are preserved.
-- [Deezer and UtaiteDB artist artwork](METADATA.md#optional-artist-artwork) is off by default and configured in **Admin → Providers**.
+- [Deezer and UtaiteDB](METADATA.md#optional-artist-artwork) are off by default. Each provider has one switch for all of its capabilities in **Admin → Providers**.
 - `ZENSTREAM_UTAITE_METADATA=1` enables optional [UtaiteDB artist aliases and profile links](METADATA.md#optional-utaitedb-artist-enrichment). It is off by default.
 
 Before upgrading, follow [server settings and installation recovery](docs/server-settings.md) to preserve the database, deployment secret and offline identity.

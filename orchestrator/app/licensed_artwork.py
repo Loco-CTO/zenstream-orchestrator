@@ -9,7 +9,7 @@ import time
 from pathlib import Path
 
 import httpx
-from app.models.artist_artwork import ArtistArtworkSettings
+from app.metadata_plugins import observe, permitted
 
 IMAGE_LIMIT = 2 * 1024 * 1024
 MIME_SUFFIXES = {"image/jpeg": "jpg", "image/png": "png", "image/webp": "webp"}
@@ -137,9 +137,8 @@ class ArtworkLookup:
         )
 
     def get(self, artist_id: int, db, *, version: str | None = None):
-        settings = ArtistArtworkSettings(db)
         target = cache_path(db.db_file, self.provider, artist_id)
-        if target is None or not settings.get()[self.provider]:
+        if target is None or not permitted(self.provider, db):
             return None
         if stored := _cached(target, version):
             return stored
@@ -158,18 +157,20 @@ class ArtworkLookup:
             with httpx.Client(
                 timeout=_TIMEOUT, transport=self._transport, trust_env=False
             ) as client:
+                if not permitted(self.provider, db):
+                    return None
                 picture = self.resolve_picture(client, artist_id)
                 if not picture:
                     return None
                 picture_url, accept = picture
-                if not settings.get()[self.provider]:
+                if not permitted(self.provider, db):
                     return None
                 client.cookies.clear()
                 image = self._get(client, picture_url, IMAGE_LIMIT, accept)
                 if (
                     image
                     and accepted_image(image[1], image[0])
-                    and settings.get()[self.provider]
+                    and permitted(self.provider, db)
                     and (saved_version := _write(target, image))
                 ):
                     return *image, saved_version
@@ -187,8 +188,6 @@ class ArtworkLookup:
             headers={"Accept": accept, "Accept-Encoding": "identity"},
             follow_redirects=False,
         ) as response:
-            from app.metadata_plugins import observe
-
             observe(self.provider, response.status_code)
             if response.status_code == 429:
                 try:

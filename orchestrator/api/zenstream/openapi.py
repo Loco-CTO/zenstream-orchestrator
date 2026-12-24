@@ -876,6 +876,7 @@ class MetadataPluginStatus(DocsModel):
     capabilities: list[str]
     enabled: bool
     toggle: bool
+    requiresEnablementReview: bool = False
     id: str
     name: str
     credentialTypes: list[str]

@@ -15,6 +15,7 @@ from alembic import command
 from api.zenstream import application_routes as routes
 from app import server_settings as settings
 from app.config import Config, load_config
+from app.metadata_plugins import PLUGINS, permitted, set_enabled
 from app.models.admin import Admin
 from app.models.metadata import MetadataCredentials, _fernet
 from app.models.playback_settings import PlaybackSettings
@@ -38,7 +39,12 @@ class ServerSettingsTest(unittest.TestCase):
                 os.environ, METADATA_PATH=str(self.root), SECRET_KEY="legacy-test-key"
             )
         )
-        for key in (*settings.ENV.values(), "ZENSTREAM_EXPECTED_INSTANCE_ID"):
+        for key in (
+            *settings.ENV.values(),
+            "ZENSTREAM_EXPECTED_INSTANCE_ID",
+            "ZENSTREAM_UTAITE_METADATA",
+            "ZENSTREAM_NETEASE_LYRICS",
+        ):
             os.environ.pop(key, None)
         self.enterContext(patch.object(Config, "_instance", None))
         self.enterContext(patch.object(settings, "_active", {}))
@@ -52,6 +58,84 @@ class ServerSettingsTest(unittest.TestCase):
     def start(self):
         with contextlib.redirect_stdout(io.StringIO()):
             return load_config()
+
+    def test_fresh_install_does_not_import_retired_provider_environment_flags(self):
+        with patch.dict(
+            os.environ, ZENSTREAM_NETEASE_LYRICS="1", ZENSTREAM_UTAITE_METADATA="1"
+        ):
+            db = self.start().database
+        for provider in ("netease", "utaitedb", "deezer"):
+            self.assertFalse(permitted(provider, db))
+        self.assertTrue(permitted("local", db))
+
+    def test_provider_migration_preserves_authorization_without_expanding_it(self):
+        previous = self.root / "split-settings.db"
+        command.upgrade(Config._alembic(previous), "0078_server_setup")
+        for text, portrait, override, expected in (
+            (False, False, None, False),
+            (True, False, None, False),
+            (False, True, None, False),
+            (True, True, None, True),
+            (True, True, "0", False),
+        ):
+            with self.subTest(text=text, portrait=portrait, override=override):
+                self.path.write_bytes(previous.read_bytes())
+                with contextlib.closing(sqlite3.connect(self.path)) as db, db:
+                    db.execute(
+                        "INSERT INTO metadata_settings VALUES(?,?,'now')",
+                        (
+                            "artist_artwork_provider_settings",
+                            json.dumps({"utaitedb": portrait, "deezer": True}),
+                        ),
+                    )
+                    db.executemany(
+                        "INSERT INTO server_settings VALUES(?,?)",
+                        [
+                            ("utaiteMetadata", json.dumps(text)),
+                            ("neteaseLyrics", "true"),
+                        ],
+                    )
+                    db.execute(
+                        "INSERT INTO metadata_settings VALUES('provider.enabled.musicbrainz','false','now')"
+                    )
+                with patch.dict(os.environ):
+                    if override is not None:
+                        os.environ["ZENSTREAM_UTAITE_METADATA"] = override
+                        os.environ["ZENSTREAM_NETEASE_LYRICS"] = "0"
+                    command.upgrade(Config._alembic(self.path), "head")
+                with contextlib.closing(sqlite3.connect(self.path)) as db:
+                    values = dict(db.execute("SELECT key,value FROM metadata_settings"))
+                    self.assertEqual(
+                        values["provider.enabled.utaitedb"], json.dumps(expected)
+                    )
+                    self.assertEqual(values["provider.enabled.deezer"], "true")
+                    self.assertEqual(values["provider.enabled.musicbrainz"], "false")
+                    self.assertEqual(
+                        values["provider.enabled.netease"], json.dumps(override is None)
+                    )
+                    self.assertEqual(
+                        "provider.review.utaitedb" in values,
+                        (text if override is None else False) != portrait,
+                    )
+                    self.assertNotIn("artist_artwork_provider_settings", values)
+                    self.assertFalse(
+                        db.execute(
+                            "SELECT key FROM server_settings WHERE key IN ('utaiteMetadata','neteaseLyrics')"
+                        ).fetchall()
+                    )
+                command.downgrade(Config._alembic(self.path), "0078_server_setup")
+                with contextlib.closing(sqlite3.connect(self.path)) as db:
+                    (stored,) = db.execute(
+                        "SELECT value FROM metadata_settings WHERE key='artist_artwork_provider_settings'"
+                    ).fetchone()
+                    self.assertEqual(
+                        json.loads(stored), {"deezer": True, "utaitedb": expected}
+                    )
+                    (text_setting,) = db.execute(
+                        "SELECT value_json FROM server_settings WHERE key='utaiteMetadata'"
+                    ).fetchone()
+                    self.assertEqual(json.loads(text_setting), expected)
+                self.path.unlink()
 
     def legacy(self):
         self.path.write_bytes(self.baseline.read_bytes())
@@ -138,8 +222,20 @@ class ServerSettingsTest(unittest.TestCase):
             os.environ.pop(key, None)
         config = self.start()
         self.assertEqual(settings.current("publicWebUrl"), "https://host.test/web")
-        self.assertTrue(settings.current("utaiteMetadata"))
-        self.assertFalse(settings.current("neteaseLyrics"))
+        self.assertFalse(permitted("utaitedb", config.database))
+        self.assertTrue(
+            PLUGINS["utaitedb"].describe({"configured": True})[
+                "requiresEnablementReview"
+            ]
+        )
+        self.assertFalse(permitted("netease", config.database))
+        set_enabled("utaitedb", True)
+        self.assertTrue(permitted("utaitedb", config.database))
+        self.assertFalse(
+            PLUGINS["utaitedb"].describe({"configured": True})[
+                "requiresEnablementReview"
+            ]
+        )
         self.assertEqual(config.instance_id, before["offline_server"][0][1])
         (backup,) = (self.root / "backups").glob("*.db")
         with contextlib.closing(sqlite3.connect(backup)) as db:
@@ -188,7 +284,9 @@ class ServerSettingsTest(unittest.TestCase):
         with patch.dict(os.environ, METADATA_PROVIDER_TIMEOUT_SECONDS="31"):
             settings.initialize(db)
             snapshot = settings.settings(db)
-            self.assertFalse(snapshot["settings"]["metadataProviderTimeout"]["editable"])
+            self.assertFalse(
+                snapshot["settings"]["metadataProviderTimeout"]["editable"]
+            )
             self.assertEqual(ProviderClient().timeout, 31)
         with patch.dict(os.environ, METADATA_PROVIDER_TIMEOUT_SECONDS=""):
             settings.initialize(db)
@@ -198,7 +296,9 @@ class ServerSettingsTest(unittest.TestCase):
                 settings={"metadataProviderTimeout": 12.5, "metadataImageTimeout": 17},
             )
             snapshot = settings.settings(db, change, "owner")
-            self.assertTrue(snapshot["settings"]["metadataProviderTimeout"]["restartRequired"])
+            self.assertTrue(
+                snapshot["settings"]["metadataProviderTimeout"]["restartRequired"]
+            )
             self.assertEqual(ProviderClient().timeout, 31)
             settings.initialize(db)
             self.assertEqual(ProviderClient().timeout, 12.5)
@@ -238,17 +338,14 @@ class ServerSettingsTest(unittest.TestCase):
             revision=0,
             settings={
                 "publicWebUrl": "https://web.test",
-                "neteaseLyrics": False,
                 "corsOrigins": ["https://web.test"],
             },
         )
         preview = settings.settings(db, change, preview=True)
         self.assertEqual(preview["revision"], 0)
-        self.assertFalse(settings.current("neteaseLyrics"))
         result = settings.settings(db, change, "owner")
         self.assertEqual(result["revision"], 1)
         self.assertTrue(result["settings"]["publicWebUrl"]["restartRequired"])
-        self.assertFalse(settings.current("neteaseLyrics"))
         self.assertEqual(settings.current("publicWebUrl"), "")
         with self.assertRaises(settings.Conflict):
             settings.settings(db, change, "owner")
@@ -261,9 +358,7 @@ class ServerSettingsTest(unittest.TestCase):
             with self.assertRaises(ValueError):
                 settings.settings(
                     db,
-                    settings.SettingsChange(
-                        revision=1, settings={"neteaseLyrics": True, key: value}
-                    ),
+                    settings.SettingsChange(revision=1, settings={key: value}),
                     "owner",
                 )
         self.assertEqual(settings.settings(db), result)
@@ -303,7 +398,9 @@ class ServerSettingsTest(unittest.TestCase):
                 }
             )
 
-        change = settings.SettingsChange(revision=0, settings={"utaiteMetadata": True})
+        change = settings.SettingsChange(
+            revision=0, settings={"playbackIdleSeconds": 90.0}
+        )
         for origin, credential in [
             (b"https://wrong.test", token),
             (b"https://host.test", "wrong"),

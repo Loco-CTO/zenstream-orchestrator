@@ -3,6 +3,8 @@ import unittest
 from unittest.mock import patch
 
 import httpx
+from app.database import DatabaseHandler
+from app.metadata_plugins import set_enabled
 from app.netease_lyrics import NetEaseUnavailable, fetch_netease_lyrics, netease_enabled
 
 TRACK = {
@@ -25,28 +27,32 @@ def song(song_id, *, title="A Song", artist="Artist", album="Record", duration=2
 
 class NetEaseLyricsTest(unittest.IsolatedAsyncioTestCase):
     def setUp(self):
-        self.enterContext(patch.dict("os.environ", {"ZENSTREAM_NETEASE_LYRICS": "1"}))
+        db = DatabaseHandler("sqlite", {}, ":memory:")
+        self.addCleanup(db.close)
+        db.execute(
+            "CREATE TABLE metadata_settings(key TEXT PRIMARY KEY,value TEXT,updated_at TEXT)"
+        )
+        self.enterContext(patch("app.config.Config")).return_value.database = db
         self.enterContext(patch("app.netease_lyrics._retry_at", 0.0))
+        self.assertFalse(netease_enabled())
+        set_enabled("netease", True)
 
     async def test_disabled_provider_stops_before_http(self):
-        with (
-            patch.dict("os.environ", {"ZENSTREAM_NETEASE_LYRICS": "0"}),
-            patch("app.netease_lyrics.httpx.AsyncClient") as factory,
-        ):
+        set_enabled("netease", False)
+        with patch("app.netease_lyrics.httpx.AsyncClient") as factory:
             self.assertIsNone(await fetch_netease_lyrics(TRACK))
             factory.assert_not_called()
 
-    def test_fallback_requires_opt_in(self):
-        with patch.dict("os.environ", clear=True):
-            self.assertFalse(netease_enabled())
-        with patch.dict("os.environ", {"ZENSTREAM_NETEASE_LYRICS": "1"}):
-            self.assertTrue(netease_enabled())
-        for value in ("0", "false", "off", ""):
-            with (
-                self.subTest(value=value),
-                patch.dict("os.environ", {"ZENSTREAM_NETEASE_LYRICS": value}),
-            ):
-                self.assertFalse(netease_enabled())
+    async def test_disable_after_search_prevents_new_lyric_request(self):
+        def handler(request):
+            self.assertEqual(request.url.path, "/api/search/get")
+            set_enabled("netease", False)
+            return httpx.Response(
+                200, json={"code": 200, "result": {"songs": [song(1)]}}
+            )
+
+        with self.assertRaises(NetEaseUnavailable):
+            await self.lookup(handler)
 
     @staticmethod
     async def lookup(handler):

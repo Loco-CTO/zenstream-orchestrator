@@ -64,9 +64,7 @@ Use the revision from the latest read. A stale revision returns HTTP 409. Unknow
   "revision": 0,
   "settings": {
     "publicWebUrl": "https://media.example.org",
-    "corsOrigins": ["https://player.example.org"],
-    "neteaseLyrics": true,
-    "utaiteMetadata": false
+    "corsOrigins": ["https://player.example.org"]
   }
 }
 ```
@@ -75,12 +73,12 @@ Use the revision from the latest read. A stale revision returns HTTP 409. Unknow
 | --- | --- | --- | --- |
 | `publicWebUrl` | `ZENSTREAM_PUBLIC_WEB_URL` | Empty | Restart |
 | `corsOrigins` | `CORS_ORIGINS` | No extra origins in native mode | Restart |
-| `neteaseLyrics` | `ZENSTREAM_NETEASE_LYRICS` | Disabled | Next lookup |
-| `utaiteMetadata` | `ZENSTREAM_UTAITE_METADATA` | Disabled | Next lookup |
 
 The first successful import seeds missing values from valid environment settings. Explicit overrides remain authoritative while present. Removing an override restores the stored value, including the original import. The settings API reports the desired network configuration. Browser authorization and the public URL switch together at restart. Existing development origins still apply. Compose retains its historical localhost CORS override. Remove the corresponding environment entry from an independently managed deployment to delegate it to SQLite. Values supplied by the Windows launcher remain launcher-managed.
 
 Use the existing `/api/admin/playback/settings` endpoint for transcoding and trickplay. Saved playback limits continue to take priority over the `MAX_TRANSCODES` and `MAX_TRANSCODES_PER_USER` defaults. Ports, mounts, proxy trust, worker counts, FFmpeg binaries and secrets stay in deployment configuration. API keys remain encrypted in the existing provider store.
+
+Manage provider enablement in **Admin → Providers**. Migration `0079_provider_enablement` imports the previous effective NetEase setting and Deezer portrait setting. UtaiteDB stays enabled only when its previous text and portrait settings were both enabled. With partial authorization it is disabled and its card explains what enabling it now includes. Previous cached metadata, artwork and credentials stay on disk. The legacy `ZENSTREAM_NETEASE_LYRICS` and `ZENSTREAM_UTAITE_METADATA` values are read once during migration. Keep existing values available for the first upgraded startup, then remove them. A stopped pre-upgrade backup restores the original split settings if rollback is required.
 
 Set metadata provider and artwork request timeouts under **Server settings → Metadata request limits**. Both default to 20 seconds and accept values from 3 to 60 seconds. Restart the server to apply changes to existing provider connections. Existing environment values remain authoritative while configured. An in-range override seeds a missing stored value on startup, including for existing installations. Clearing the override delegates the field to the persisted setting. In the Windows launcher, clear the corresponding advanced field and restart the server. New launcher profiles leave both fields empty.
 
@@ -99,7 +97,7 @@ Under /admin, Libraries manages paths, access and scanning. Jobs handles schedul
 ### Environment inventory
 
 * Bootstrap — SECRET_KEY protects credentials. Preserve its exact value, METADATA_PATH and the database together. LIBRARY_PATH is the host mount in Compose. Preserve container paths and permissions. ZENSTREAM_EXPECTED_INSTANCE_ID can pin the installation. TRUSTED_PROXY_IPS and ZENSTREAM_PROXY_SCHEME control proxy trust and transport. Limit them to trusted infrastructure.
-* Runtime — PLAYBACK_SESSION_IDLE_TIMEOUT_SECONDS, ZENSTREAM_NETEASE_LYRICS and ZENSTREAM_UTAITE_METADATA take effect at the next use. CORS_ORIGINS and ZENSTREAM_PUBLIC_WEB_URL require restart. Explicit environment values lock edits, followed by stored values and then defaults. Remove an override and restart to expose the saved value. Check the dashboard after removal, especially on previously initialized databases where new environment keys are not automatically imported. Timeout defaults to 45 seconds. Existing numeric overrides retain clamping to 15–3600 seconds and malformed input falls back to 45. Dashboard writes outside the range are rejected. MAX_TRANSCODES and MAX_TRANSCODES_PER_USER only supply initial playback defaults.
+* Runtime — PLAYBACK_SESSION_IDLE_TIMEOUT_SECONDS takes effect at the next use. CORS_ORIGINS and ZENSTREAM_PUBLIC_WEB_URL require restart. Explicit environment values lock edits, followed by stored values and then defaults. Remove an override and restart to expose the saved value. The playback timeout defaults to 45 seconds. Existing numeric overrides retain clamping to 15–3600 seconds and malformed input falls back to 45. Dashboard writes outside the range are rejected. MAX_TRANSCODES and MAX_TRANSCODES_PER_USER only supply initial playback defaults.
 * Deployment — ORCHESTRATOR_HOST, ORCHESTRATOR_PORT, ORCHESTRATOR_MEMORY_LIMIT, ZENSTREAM_BIND, ZENSTREAM_PORT, ZENSTREAM_IMAGE, ZENSTREAM_WEB_CONTEXT, HOSTNAME and PORT select process bindings, resources and images. Check host ports before launch. FFMPEG_PATH and FFPROBE_PATH must point to executables inside the running environment.
 * Capacity and diagnostics — ZENSTREAM_LOG_LEVEL, METADATA_ROOT_WORKERS, METADATA_FETCH_WORKERS, METADATA_ASSET_WORKERS, MUSIC_SCAN_TAG_WORKERS, FOREGROUND_WORKERS, CONTROL_WORKERS, CONTROL_QUEUE, AUTH_WORKERS, AUTH_QUEUE, HLS_WAIT_WORKERS, HLS_WAIT_QUEUE, METADATA_PROVIDER_TIMEOUT_SECONDS, METADATA_IMAGE_TIMEOUT_SECONDS, OFFLINE_PREPARED_MAX_BYTES and RESOURCE_RETENTION_DAYS are process settings. Restart after changes.
 * Split deployment compatibility — ZENSTREAM_SAME_ORIGIN selects the unified player. ZENSTREAM_ORCHESTRATOR_URL, NEXT_PUBLIC_ZSO_URL and NEXT_PUBLIC_ORCHESTRATOR_API_URL support separate origins or builds. Keep existing split overrides until the gateway serves both clients and API. Public build variables must never contain credentials.

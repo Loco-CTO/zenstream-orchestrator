@@ -8,7 +8,7 @@ from typing import Literal
 
 import httpx
 from app.lyrics import parse_lyrics_text
-from app.server_settings import current
+from app.metadata_plugins import observe, permitted
 
 LyricsFallback = Literal["netease"]
 _NETEASE_URL = "https://music.163.com"
@@ -21,7 +21,7 @@ class NetEaseUnavailable(Exception):
 
 
 def netease_enabled() -> bool:
-    return current("neteaseLyrics")
+    return permitted("netease")
 
 
 def _name(value: object) -> str:
@@ -102,8 +102,6 @@ _retry_at = 0.0
 
 async def _get_json(client: httpx.AsyncClient, path: str, params: dict) -> dict:
     global _retry_at
-    from app.metadata_plugins import observe
-
     if not netease_enabled() or time.monotonic() < _retry_at:
         raise NetEaseUnavailable
     async with client.stream("GET", path, params=params) as response:
@@ -166,8 +164,6 @@ async def fetch_netease_lyrics(track: dict) -> dict | None:
                 client, "/api/song/lyric", {"id": song_id, "kv": -1, "lv": -1}
             )
     except (TimeoutError, httpx.HTTPError, ValueError, RecursionError) as exc:
-        from app.metadata_plugins import observe
-
         observe("netease", getattr(getattr(exc, "response", None), "status_code", 0))
         raise NetEaseUnavailable from None
     if response.get("nolyric") or response.get("uncollected"):

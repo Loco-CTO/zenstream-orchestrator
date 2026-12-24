@@ -10,7 +10,8 @@ name: Windows launcher
   pull_request:
     paths:
       - "launcher/**"
-      - "scripts/build-windows.ps1"
+      - "deploy/web-revision.txt"
+      - "scripts/**"
       - "scripts/pack-windows.ps1"
       - "scripts/smoke-windows-backend.mjs"
       - "scripts/test-windows-runtime.ps1"
@@ -59,6 +60,20 @@ jobs:
           python-version: "3.14"
           cache: pip
           cache-dependency-path: requirements.txt
+      - name: Read the pinned Web revision
+        shell: pwsh
+        run: |
+          $sha = (Get-Content deploy/web-revision.txt -Raw).Trim()
+          if ($sha -notmatch '^[0-9a-f]{40}$') { throw "Invalid Web pin" }
+          "WEB_SHA=$sha" >> $env:GITHUB_ENV
+      - uses: actions/checkout@v7
+        with:
+          repository: Loco-CTO/zenstream
+          ref: ${{ env.WEB_SHA }}
+          path: .build/web
+          persist-credentials: false
+      - name: Install the player build tool
+        run: npm install --global pnpm@11.10.0
       - name: Verify native Windows runtime regressions
         shell: pwsh
         run: ./scripts/test-windows-runtime.ps1

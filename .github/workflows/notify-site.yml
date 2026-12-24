@@ -2,7 +2,7 @@ name: Notify ZenStream site
 
 on:
   release:
-    types: [published]
+    types: [published, edited, deleted, unpublished]
   workflow_dispatch:
   workflow_run:
     workflows: ["Version and Release"]
@@ -15,7 +15,7 @@ jobs:
   notify:
     if: >-
       (github.event_name == 'workflow_dispatch' && github.ref_name == github.event.repository.default_branch) ||
-      (github.event_name == 'release' && !github.event.release.prerelease) ||
+      (github.event_name == 'release') ||
       (github.event_name == 'workflow_run' &&
        github.event.workflow_run.event == 'workflow_dispatch' &&
        github.event.workflow_run.head_repository.full_name == github.repository &&
@@ -40,7 +40,7 @@ jobs:
           GH_TOKEN: ${{ secrets.ZENSTREAM_SITE_ACTIONS_TOKEN }}
         run: |
           if [[ -z "$GH_TOKEN" ]]; then
-            echo "::error::Configure ZENSTREAM_SITE_ACTIONS_TOKEN for immediate refresh. The site still checks hourly."
-            exit 1
+            echo "::notice::Configure ZENSTREAM_SITE_ACTIONS_TOKEN for immediate refresh. The site still checks hourly."
+            exit 0
           fi
           gh workflow run releases.yml --repo Loco-CTO/zenstream-site --ref main

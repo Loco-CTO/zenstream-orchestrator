@@ -60,12 +60,10 @@ def _normalized_origin(value: str | None) -> str | None:
 
 
 def browser_origins() -> list[str]:
-    values = [
-        value.strip()
-        for value in os.getenv("CORS_ORIGINS", "").split(",")
-        if value.strip()
-    ]
-    public_web_url = os.getenv("ZENSTREAM_PUBLIC_WEB_URL", "").strip()
+    from app.server_settings import current
+
+    values = list(current("corsOrigins"))
+    public_web_url = current("publicWebUrl")
     if public_web_url:
         values.append(public_web_url)
     values.extend(_DEFAULT_BROWSER_ORIGINS)

@@ -224,7 +224,7 @@ def _sample(
             return "movie"
         if owner == "PlaybackNegotiationResponse" and normalized == "mimetype":
             return "application/vnd.apple.mpegurl"
-        if normalized in {
+        if (owner == "Claim" and normalized == "code") or normalized in {
             "password",
             "currentpassword",
             "newpassword",
@@ -241,7 +241,8 @@ def _sample(
             "authorization",
             "access",
         }:
-            return REDACTED
+            # Retain redaction while satisfying the declared credential length.
+            return REDACTED.ljust(int(schema.get("minLength", 0)), "*")
         string_format = schema.get("format")
         if string_format == "uuid":
             return "00000000-0000-4000-8000-000000000001"

@@ -157,9 +157,9 @@ artist, release, or recording identity types.
 
 ## Optional artist artwork
 
-In **Dashboard → Metadata → Artist artwork**, you can independently enable **Use Deezer artist images** or **Use UtaiteDB artist images**. Both are off by default. Saving does not require restarting the server. No environment variable can enable artist images in place of these administrator settings.
+Deezer and UtaiteDB each have one switch in **Admin → Providers**. Both are off by default. Deezer provides linked artist portraits. UtaiteDB provides linked artist names, profile links and portraits. Enabling either provider enables every capability listed on its card. Changes take effect without a server restart.
 
-The checkbox confirms existing permission; it doesn't grant rights. Enable a provider only if your permission covers automatic reuse from that provider, downloading and keeping original images on the server, display, and normal client caching. For Deezer, use only with written approval for this application and use, and see the [Deezer Developer Terms](https://developers.deezer.com/termsofuse). The [UtaiteDB database license](https://wiki.vocadb.net/docs/license) excludes user-uploaded pictures. Leave that option off if you lack permission for automatic reuse; a public API image alone is not permission.
+Before enabling either provider, review the terms for the intended image use, including server storage and normal client caching. See the [Deezer Developer Terms](https://developers.deezer.com/termsofuse) and [UtaiteDB license information](https://wiki.vocadb.net/docs/license).
 
 To update links for existing artists, run **Refresh media metadata** with **Refresh all indexed media metadata** and **Preserve cached assets**. The server uses a single active MusicBrainz artist relationship for each provider, never a name search or a reused or expired link. Local, custom and existing provider artwork take priority.
 
@@ -169,13 +169,13 @@ Turning a provider off stops new server reads and downloads from it, but does no
 
 ## Optional UtaiteDB artist enrichment
 
-Set `ZENSTREAM_UTAITE_METADATA=1` in the backend environment or `.env` to opt in, then restart the native backend or recreate the Docker Compose service. The default is off. No UtaiteDB account or key is needed.
+Enable UtaiteDB in **Admin → Providers**. No UtaiteDB account or key is needed.
 
-On a fresh MusicBrainz artist lookup, ZenStream follows a single exact, active UtaiteDB artist relationship. It does not search UtaiteDB by name, follow redirects or merged IDs, or send local filenames, tags, or credentials. The optional import keeps Japanese, romanized, and English names and the canonical UtaiteDB profile link. It does not change the artist's MusicBrainz ID, title, artwork, or local tags. This text setting does not fetch images, lyrics, or media.
+On a fresh MusicBrainz artist lookup, ZenStream follows a single exact, active UtaiteDB artist relationship. The optional import keeps Japanese, romanized, and English names and the canonical UtaiteDB profile link. Local titles, tags, and MusicBrainz IDs remain intact. A linked portrait can fill a missing primary image using the same provider switch.
 
 Imported fields are available on the existing full artist detail endpoint, `GET /api/catalog/music/artists/{artist_id}`, under `artist.metadata.providers.musicbrainz.utaitedb`. The nested `source` and `profileUrl` identify UtaiteDB as the source; the MusicBrainz namespace records how the artist was linked. This is backend data only; the shared Web and Desktop artist screen and the Android artist screen do not yet render these fields.
 
-Existing MusicBrainz cache entries are not fetched again just by enabling the option. Use the **Refresh media metadata** task with **Refresh all indexed media metadata** and **Preserve cached assets**, or wait for a future refresh that fetches the artist from MusicBrainz. If a fresh UtaiteDB lookup is unavailable, artist metadata still loads from MusicBrainz and local data; the optional UtaiteDB fields are absent until a later successful lookup. Set `ZENSTREAM_UTAITE_METADATA=0` and restart or recreate the service to stop future requests. Previously imported details disappear after the next successful MusicBrainz refresh for that artist.
+Existing MusicBrainz cache entries are reused. Use **Refresh media metadata** with **Refresh all indexed media metadata** and **Preserve cached assets** if you want to refresh those links immediately. If UtaiteDB is unavailable, artist metadata still loads from MusicBrainz and local data. Disable UtaiteDB in **Admin → Providers** to stop new lookups. Previously imported data and files remain stored.
 
 ## Local artwork
 
@@ -199,3 +199,32 @@ releases read their own directory-level artwork.
 Local artwork takes precedence over provider artwork for the served image, and
 the previous provider selection is retained as a fallback if the local file is
 removed.
+
+## Bundled metadata plugins
+
+Manage the server at `/admin/providers/`. Use the Metadata page for language, matching, refresh and local artwork preferences. The server ships a fixed registry in `orchestrator/app/metadata_plugins.py`. Administrators cannot upload code or change credential destinations.
+
+| ID | Role and data sent | Credential | New setup | Storage and fallback |
+| --- | --- | --- | --- | --- |
+| local | Embedded tags, NFO, local images, FFmpeg probing and extraction, embedded and sidecar lyrics. No provider request. | None | Always available | Files stay in place. Local metadata cache and catalogue projections retain titles including unmatched albums. |
+| tmdb | Primary film, series and episode searches and IDs, localized details, posters and backdrops | Personal v3 key or v4 read token | Enabled but inactive without credentials | Server metadata and image cache. Use existing matches, other configured sources or local files on misses. |
+| tvdb | Primary series, episode and film searches and IDs, details and artwork | API key and optional subscriber PIN | Enabled but inactive without credentials | Same server caches. Keep local corrections and existing IDs. |
+| musicbrainz | Music search terms and IDs for artists, releases, recordings and relationships | None | Off | Normalized server cache and provider associations. Local tags remain usable independently. |
+| coverartarchive | Release or release-group IDs during MusicBrainz lookups | None | Off | Requires MusicBrainz for discovery. Server image cache with local cover fallback. |
+| utaitedb | Artist names, profile and portraits from an exact MusicBrainz relationship | None | Off | Existing nested provenance and licensed image cache. Never replaces the primary match. |
+| deezer | Linked artist ID and licensed portrait only | No user API key in this adapter. Written authorization required. | Off | Server original only. Use local or fallback artwork when unavailable. |
+| netease | Existing lyrics fallback sends artist and title on a local miss | None | Off | On-demand result and client download where supported. No catalogue matching or new scraping. |
+
+### Upgrade from 1.12.1
+
+Back up the database, original `SECRET_KEY`, settings, artwork and download directories together. Keep the originals for rollback. No reimport, credential rotation or cache purge is needed. New setup stores explicit false values for MusicBrainz and Cover Art Archive. On an existing installation, the migration preserves the previous rules for those providers, TMDB and TheTVDB. Deezer keeps its portrait setting. UtaiteDB stays enabled only if both metadata and portraits were enabled. If just one was enabled, the migration switches UtaiteDB off and explains the change on its provider card. NetEase keeps its previous explicit choice and defaults to off without one. The old NetEase and UtaiteDB environment variables are read once during upgrade, then the server uses the persisted provider switches.
+
+Last.fm has no active client, lookup, scan job or key editor. Historical associations, cached provenance and encrypted credential rows are retained without exporting secrets. Deezer does not replace Last.fm biography, tag, similarity or name matching. Use local corrections or MusicBrainz. Review [Deezer terms](https://developers.deezer.com/termsofuse) and [image exclusions](https://wiki.vocadb.net/docs/license) before enabling portraits. Provider consent alone grants no distribution rights. Neither portrait source enters offline manifests. Keep existing client files and use eligible server artwork or placeholders. Trailer links, update checks and external sharing are separate from catalogue providers.
+
+### Administration and refresh
+
+Use **Test new key** before replacement or **Test saved key** without retrieving the value. Enable the provider before validation and re-enter any TheTVDB PIN on replacement. Check account authorization for rejected credentials and retry later for rate limits or outages. Do not ship private application keys. Encrypted keys require the original server secret. See [TMDB](https://developer.themoviedb.org/docs/faq) and [TheTVDB](https://thetvdb.com/api-information) for external registration.
+
+Administrator GET `/api/admin/metadata/plugins` reports capabilities, switches and process-local observations. PUT `/api/admin/metadata/providers/{provider}` accepts a standalone boolean field `enabled` for every optional provider, or the existing credential or clear payload for keyed providers. POST the same path with `/test` and `{"useStored":true}` to test a saved key. Credential responses omit stored secrets. The deprecated artist-artwork endpoint reports current provider states for older tools. It rejects attempts to enable UtaiteDB with HTTP 409 because the old request authorizes only portraits.
+
+A running request may finish. Switches and credential changes govern subsequent lookups. Enabling does not force refresh. Preserve assets during normal refresh and verify corrections before replacing caches. Adapters use bounded timeouts and provider-specific retry policies. Rate limits can delay enrichment. Failed optional enrichment leaves primary metadata usable. New remote image fetches and redirects are restricted to recognized HTTPS provider and archive hosts. Unrecognized custom image hosts may require local artwork. Existing files remain on disk.

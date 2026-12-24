@@ -62,6 +62,7 @@ export const ENVIRONMENT_KEYS = [
   "MAX_TRANSCODES",
   "MAX_TRANSCODES_PER_USER",
   "PLAYBACK_SESSION_IDLE_TIMEOUT_SECONDS",
+  // Stored launcher values reach the backend for the one-time provider migration.
   "ZENSTREAM_NETEASE_LYRICS",
   "FOREGROUND_WORKERS",
   "CONTROL_WORKERS",
@@ -124,6 +125,7 @@ export interface LauncherBridge {
   restart(): Promise<LauncherState>;
   quit(): Promise<void>;
   hideWindow(): Promise<void>;
+  openPlayer(): Promise<void>;
   openDashboard(): Promise<void>;
   chooseDirectory(key: EnvironmentKey): Promise<string | null>;
   chooseExecutable(key: EnvironmentKey): Promise<string | null>;
@@ -134,8 +136,10 @@ export interface LauncherBridge {
   clearLogs(): Promise<void>;
   exportLogs(): Promise<boolean>;
   copyAndAcknowledgeCredentials(): Promise<void>;
+  setupState(): Promise<"unclaimed" | "configuring" | "ready">;
   signInForSetup(
     credentials?: BootstrapCredentials,
+    create?: boolean,
   ): Promise<SetupLibrary | null>;
   chooseSetupLibraryFolder(): Promise<string | null>;
   addSetupLibrary(input: SetupLibraryInput): Promise<SetupLibrary>;

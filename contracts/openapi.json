@@ -4146,6 +4146,39 @@
         "title": "CatalogWatchlistStatus",
         "type": "object"
       },
+      "Claim": {
+        "additionalProperties": false,
+        "properties": {
+          "code": {
+            "format": "password",
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Code",
+            "type": "string",
+            "writeOnly": true
+          },
+          "password": {
+            "format": "password",
+            "maxLength": 128,
+            "minLength": 12,
+            "title": "Password",
+            "type": "string",
+            "writeOnly": true
+          },
+          "username": {
+            "pattern": "^[a-zA-Z0-9_.-]{1,64}$",
+            "title": "Username",
+            "type": "string"
+          }
+        },
+        "required": [
+          "code",
+          "username",
+          "password"
+        ],
+        "title": "Claim",
+        "type": "object"
+      },
       "ClearMaintenanceResponse": {
         "additionalProperties": true,
         "properties": {
@@ -4328,6 +4361,89 @@
           }
         },
         "title": "DeviceMetadata",
+        "type": "object"
+      },
+      "DownloadOverview": {
+        "additionalProperties": true,
+        "properties": {
+          "counts": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "title": "Counts",
+            "type": "object"
+          },
+          "jobs": {
+            "items": {
+              "$ref": "#/components/schemas/DownloadPreparation"
+            },
+            "title": "Jobs",
+            "type": "array"
+          },
+          "more": {
+            "title": "More",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "counts",
+          "jobs",
+          "more"
+        ],
+        "title": "DownloadOverview",
+        "type": "object"
+      },
+      "DownloadPreparation": {
+        "additionalProperties": true,
+        "properties": {
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "item": {
+            "title": "Item",
+            "type": "string"
+          },
+          "profile": {
+            "title": "Profile",
+            "type": "string"
+          },
+          "reservations": {
+            "title": "Reservations",
+            "type": "integer"
+          },
+          "state": {
+            "title": "State",
+            "type": "string"
+          },
+          "updatedMs": {
+            "title": "Updatedms",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "item",
+          "state",
+          "updatedMs",
+          "profile",
+          "reservations"
+        ],
+        "title": "DownloadPreparation",
+        "type": "object"
+      },
+      "DownloadRetry": {
+        "additionalProperties": true,
+        "properties": {
+          "queued": {
+            "title": "Queued",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "queued"
+        ],
+        "title": "DownloadRetry",
         "type": "object"
       },
       "ErrorResponse": {
@@ -6973,6 +7089,124 @@
         "title": "MetadataLanguagesResponse",
         "type": "object"
       },
+      "MetadataPluginStatus": {
+        "additionalProperties": true,
+        "properties": {
+          "capabilities": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Capabilities",
+            "type": "array"
+          },
+          "configured": {
+            "title": "Configured",
+            "type": "boolean"
+          },
+          "credentialType": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Credentialtype"
+          },
+          "credentialTypes": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Credentialtypes",
+            "type": "array"
+          },
+          "enabled": {
+            "title": "Enabled",
+            "type": "boolean"
+          },
+          "health": {
+            "title": "Health",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "requiresEnablementReview": {
+            "default": false,
+            "title": "Requiresenablementreview",
+            "type": "boolean"
+          },
+          "supportsPin": {
+            "title": "Supportspin",
+            "type": "boolean"
+          },
+          "toggle": {
+            "title": "Toggle",
+            "type": "boolean"
+          },
+          "updatedAt": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Updatedat"
+          },
+          "validatedAt": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Validatedat"
+          }
+        },
+        "required": [
+          "health",
+          "capabilities",
+          "enabled",
+          "toggle",
+          "id",
+          "name",
+          "credentialTypes",
+          "supportsPin",
+          "configured"
+        ],
+        "title": "MetadataPluginStatus",
+        "type": "object"
+      },
+      "MetadataPlugins": {
+        "additionalProperties": true,
+        "properties": {
+          "plugins": {
+            "items": {
+              "$ref": "#/components/schemas/MetadataPluginStatus"
+            },
+            "title": "Plugins",
+            "type": "array"
+          }
+        },
+        "required": [
+          "plugins"
+        ],
+        "title": "MetadataPlugins",
+        "type": "object"
+      },
       "MetadataProviderSettings": {
         "additionalProperties": true,
         "properties": {
@@ -8882,6 +9116,28 @@
         "title": "PasswordResetRequest",
         "type": "object"
       },
+      "PendingServerSettings": {
+        "additionalProperties": true,
+        "properties": {
+          "revision": {
+            "title": "Revision",
+            "type": "integer"
+          },
+          "settings": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Settings",
+            "type": "array"
+          }
+        },
+        "required": [
+          "revision",
+          "settings"
+        ],
+        "title": "PendingServerSettings",
+        "type": "object"
+      },
       "PlayStartRequest": {
         "additionalProperties": true,
         "properties": {
@@ -10348,6 +10604,24 @@
         "title": "PlaylistUpdateRequest",
         "type": "object"
       },
+      "Progress": {
+        "additionalProperties": false,
+        "properties": {
+          "step": {
+            "enum": [
+              "library",
+              "review"
+            ],
+            "title": "Step",
+            "type": "string"
+          }
+        },
+        "required": [
+          "step"
+        ],
+        "title": "Progress",
+        "type": "object"
+      },
       "ProgressPatchRequest": {
         "additionalProperties": true,
         "properties": {
@@ -10403,6 +10677,19 @@
       "ProviderCredentialRequest": {
         "additionalProperties": true,
         "properties": {
+          "apiKey": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Apikey",
+            "writeOnly": true
+          },
           "clear": {
             "anyOf": [
               {
@@ -10428,9 +10715,70 @@
               }
             ],
             "default": null,
-            "description": "Provider API key or credential. It is never returned.",
+            "description": "Write-only provider key or token.",
             "title": "Credential",
             "writeOnly": true
+          },
+          "credentialType": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Credentialtype"
+          },
+          "enabled": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Enabled"
+          },
+          "pin": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Pin",
+            "writeOnly": true
+          },
+          "useStored": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Usestored"
+          },
+          "validate": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Validate"
           }
         },
         "title": "ProviderCredentialRequest",
@@ -10996,6 +11344,70 @@
         "title": "RegisterRequest",
         "type": "object"
       },
+      "ServerSetting": {
+        "additionalProperties": true,
+        "properties": {
+          "editable": {
+            "title": "Editable",
+            "type": "boolean"
+          },
+          "restartRequired": {
+            "title": "Restartrequired",
+            "type": "boolean"
+          },
+          "source": {
+            "title": "Source",
+            "type": "string"
+          },
+          "value": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "string"
+              },
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              }
+            ],
+            "title": "Value"
+          }
+        },
+        "required": [
+          "value",
+          "source",
+          "editable",
+          "restartRequired"
+        ],
+        "title": "ServerSetting",
+        "type": "object"
+      },
+      "ServerSettingsResponse": {
+        "additionalProperties": true,
+        "properties": {
+          "revision": {
+            "title": "Revision",
+            "type": "integer"
+          },
+          "settings": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/ServerSetting"
+            },
+            "title": "Settings",
+            "type": "object"
+          }
+        },
+        "required": [
+          "revision",
+          "settings"
+        ],
+        "title": "ServerSettingsResponse",
+        "type": "object"
+      },
       "SessionResponse": {
         "additionalProperties": true,
         "properties": {
@@ -11119,6 +11531,125 @@
           }
         },
         "title": "SessionResponse",
+        "type": "object"
+      },
+      "SettingsChange": {
+        "additionalProperties": false,
+        "properties": {
+          "revision": {
+            "minimum": 0,
+            "title": "Revision",
+            "type": "integer"
+          },
+          "settings": {
+            "additionalProperties": {
+              "anyOf": [
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "string"
+                },
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "number"
+                }
+              ]
+            },
+            "maxProperties": 5,
+            "minProperties": 1,
+            "propertyNames": {
+              "enum": [
+                "playbackIdleSeconds",
+                "publicWebUrl",
+                "corsOrigins",
+                "metadataProviderTimeout",
+                "metadataImageTimeout"
+              ]
+            },
+            "title": "Settings",
+            "type": "object"
+          }
+        },
+        "required": [
+          "revision",
+          "settings"
+        ],
+        "title": "SettingsChange",
+        "type": "object"
+      },
+      "SetupProgress": {
+        "additionalProperties": true,
+        "properties": {
+          "library": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Library"
+          },
+          "state": {
+            "enum": [
+              "configuring",
+              "ready"
+            ],
+            "title": "State",
+            "type": "string"
+          },
+          "step": {
+            "enum": [
+              "library",
+              "review",
+              "complete"
+            ],
+            "title": "Step",
+            "type": "string"
+          }
+        },
+        "required": [
+          "state",
+          "step",
+          "library"
+        ],
+        "title": "SetupProgress",
+        "type": "object"
+      },
+      "SetupStatus": {
+        "additionalProperties": true,
+        "properties": {
+          "claimRequired": {
+            "title": "Claimrequired",
+            "type": "boolean"
+          },
+          "setupRequired": {
+            "title": "Setuprequired",
+            "type": "boolean"
+          },
+          "state": {
+            "enum": [
+              "unclaimed",
+              "configuring",
+              "ready"
+            ],
+            "title": "State",
+            "type": "string"
+          }
+        },
+        "required": [
+          "state",
+          "setupRequired",
+          "claimRequired"
+        ],
+        "title": "SetupStatus",
         "type": "object"
       },
       "SonarrCalendarConnectionStatus": {
@@ -15925,6 +16456,265 @@
         ]
       }
     },
+    "/api/admin/downloads": {
+      "get": {
+        "description": "List download preparations. Administrator authentication is required; existing cookie and legacy-header clients remain supported. Method: `GET`; path: `/api/admin/downloads`.",
+        "operationId": "get_api_admin_downloads",
+        "parameters": [
+          {
+            "description": "offset value supplied in the query component.",
+            "example": 0,
+            "in": "query",
+            "name": "offset",
+            "required": false,
+            "schema": {
+              "default": 0,
+              "minimum": 0,
+              "title": "Offset",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Legacy administrator identity header retained for dashboard compatibility.",
+            "in": "header",
+            "name": "Username",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Username"
+            }
+          },
+          {
+            "description": "Sensitive legacy administrator credential; never log this value.",
+            "in": "header",
+            "name": "TOKEN",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Token",
+              "writeOnly": true
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DownloadOverview"
+                }
+              }
+            },
+            "description": "The operation completed successfully."
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is malformed or contains an unsupported value."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Authentication is required or the supplied credential has expired."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The authenticated principal is not allowed to perform this operation."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The requested resource is not available to this principal."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The resource is in conflict or the supplied revision is stale."
+          }
+        },
+        "security": [
+          {
+            "AdminSessionCookie": []
+          },
+          {
+            "AdminTokenHeader": [],
+            "AdminUsernameHeader": []
+          }
+        ],
+        "summary": "List download preparations",
+        "tags": [
+          "Admin · Identity & Access"
+        ]
+      }
+    },
+    "/api/admin/downloads/{asset_id}/retry": {
+      "post": {
+        "description": "Retry a reserved failed preparation. Administrator authentication is required; existing cookie and legacy-header clients remain supported. Method: `POST`; path: `/api/admin/downloads/{asset_id}/retry`.",
+        "operationId": "post_api_admin_downloads_by_asset_id_retry",
+        "parameters": [
+          {
+            "description": "asset_id value supplied in the path component.",
+            "in": "path",
+            "name": "asset_id",
+            "required": true,
+            "schema": {
+              "title": "Asset Id",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Legacy administrator identity header retained for dashboard compatibility.",
+            "in": "header",
+            "name": "Username",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Username"
+            }
+          },
+          {
+            "description": "Sensitive legacy administrator credential; never log this value.",
+            "in": "header",
+            "name": "TOKEN",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Token",
+              "writeOnly": true
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DownloadRetry"
+                }
+              }
+            },
+            "description": "The operation completed successfully."
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is malformed or contains an unsupported value."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Authentication is required or the supplied credential has expired."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The authenticated principal is not allowed to perform this operation."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The requested resource is not available to this principal."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The resource is in conflict or the supplied revision is stale."
+          }
+        },
+        "security": [
+          {
+            "AdminSessionCookie": []
+          },
+          {
+            "AdminTokenHeader": [],
+            "AdminUsernameHeader": []
+          }
+        ],
+        "summary": "Retry a reserved failed preparation",
+        "tags": [
+          "Admin · Identity & Access"
+        ]
+      }
+    },
     "/api/admin/intro-outro/clear": {
       "post": {
         "description": "Clear intro/outro analysis. This administrator operation controls playback capacity or bounded maintenance work. Method: `POST`; path: `/api/admin/intro-outro/clear`.",
@@ -20224,6 +21014,16 @@
               }
             },
             "description": "The authenticated principal is not allowed to perform this operation."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request rate limit has been exceeded."
           }
         },
         "security": [],
@@ -21628,6 +22428,7 @@
     },
     "/api/admin/metadata/artist-artwork": {
       "get": {
+        "deprecated": true,
         "description": "Get artist artwork settings. This administrator operation manages provider, locale, refresh, or calendar integration state. Method: `GET`; path: `/api/admin/metadata/artist-artwork`.",
         "operationId": "get_api_admin_metadata_artist_artwork",
         "responses": {
@@ -21703,6 +22504,7 @@
         ]
       },
       "patch": {
+        "deprecated": true,
         "description": "Update artist artwork settings. This administrator operation manages provider, locale, refresh, or calendar integration state. Method: `PATCH`; path: `/api/admin/metadata/artist-artwork`.",
         "operationId": "patch_api_admin_metadata_artist_artwork",
         "requestBody": {
@@ -22032,6 +22834,124 @@
         ]
       }
     },
+    "/api/admin/metadata/plugins": {
+      "get": {
+        "description": "List bundled metadata plugins. This administrator operation manages provider, locale, refresh, or calendar integration state. Method: `GET`; path: `/api/admin/metadata/plugins`.",
+        "operationId": "get_api_admin_metadata_plugins",
+        "parameters": [
+          {
+            "description": "Legacy administrator identity header retained for dashboard compatibility.",
+            "in": "header",
+            "name": "Username",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Username"
+            }
+          },
+          {
+            "description": "Sensitive legacy administrator credential; never log this value.",
+            "in": "header",
+            "name": "TOKEN",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Token",
+              "writeOnly": true
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MetadataPlugins"
+                }
+              }
+            },
+            "description": "The operation completed successfully."
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is malformed or contains an unsupported value."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Authentication is required or the supplied credential has expired."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The authenticated principal is not allowed to perform this operation."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The requested resource is not available to this principal."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The resource is in conflict or the supplied revision is stale."
+          }
+        },
+        "security": [
+          {
+            "AdminSessionCookie": []
+          },
+          {
+            "AdminTokenHeader": [],
+            "AdminUsernameHeader": []
+          }
+        ],
+        "summary": "List bundled metadata plugins",
+        "tags": [
+          "Admin · Metadata & Integrations"
+        ]
+      }
+    },
     "/api/admin/metadata/providers": {
       "get": {
         "description": "Get metadata provider status. This administrator operation manages provider, locale, refresh, or calendar integration state. Method: `GET`; path: `/api/admin/metadata/providers`.",
@@ -22165,10 +23085,23 @@
               "enum": [
                 "tmdb",
                 "tvdb",
-                "lastfm"
+                "musicbrainz",
+                "coverartarchive"
               ],
               "title": "Provider",
               "type": "string"
+            }
+          },
+          {
+            "description": "redact value supplied in the query component.",
+            "example": false,
+            "in": "query",
+            "name": "redact",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Redact",
+              "type": "boolean"
             }
           },
           {
@@ -22309,7 +23242,8 @@
               "enum": [
                 "tmdb",
                 "tvdb",
-                "lastfm"
+                "musicbrainz",
+                "coverartarchive"
               ],
               "title": "Provider",
               "type": "string"
@@ -23853,6 +24787,764 @@
         "summary": "Send a playback command",
         "tags": [
           "Admin · Playback & Maintenance"
+        ]
+      }
+    },
+    "/api/admin/settings": {
+      "get": {
+        "description": "Get server settings and deployment overrides. Root administrator access is required. Supply the current revision when saving or validating. Network changes take effect after restart. Environment overrides cannot be edited.",
+        "operationId": "get_api_admin_settings",
+        "parameters": [
+          {
+            "description": "Legacy administrator identity header retained for dashboard compatibility.",
+            "in": "header",
+            "name": "Username",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Username"
+            }
+          },
+          {
+            "description": "Sensitive legacy administrator credential; never log this value.",
+            "in": "header",
+            "name": "TOKEN",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Token",
+              "writeOnly": true
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ServerSettingsResponse"
+                }
+              }
+            },
+            "description": "The operation completed successfully."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Authentication is required or the supplied credential has expired."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The authenticated principal is not allowed to perform this operation."
+          }
+        },
+        "security": [
+          {
+            "AdminSessionCookie": []
+          },
+          {
+            "AdminTokenHeader": [],
+            "AdminUsernameHeader": []
+          }
+        ],
+        "summary": "Get server settings and deployment overrides",
+        "tags": [
+          "Admin · Identity & Access"
+        ]
+      },
+      "patch": {
+        "description": "Update server settings at the current revision. Root administrator access is required. Supply the current revision when saving or validating. Network changes take effect after restart. Environment overrides cannot be edited.",
+        "operationId": "patch_api_admin_settings",
+        "parameters": [
+          {
+            "description": "Legacy administrator identity header retained for dashboard compatibility.",
+            "in": "header",
+            "name": "Username",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Username"
+            }
+          },
+          {
+            "description": "Sensitive legacy administrator credential; never log this value.",
+            "in": "header",
+            "name": "TOKEN",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Token",
+              "writeOnly": true
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SettingsChange"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ServerSettingsResponse"
+                }
+              }
+            },
+            "description": "The operation completed successfully."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Authentication is required or the supplied credential has expired."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The authenticated principal is not allowed to perform this operation."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The resource is in conflict or the supplied revision is stale."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "example": {
+                  "detail": [
+                    {
+                      "loc": [
+                        "query",
+                        "page"
+                      ],
+                      "msg": "Input should be greater than or equal to 1",
+                      "type": "greater_than_equal"
+                    }
+                  ]
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ValidationErrorResponse"
+                }
+              }
+            },
+            "description": "Request validation failed."
+          }
+        },
+        "security": [
+          {
+            "AdminSessionCookie": []
+          },
+          {
+            "AdminTokenHeader": [],
+            "AdminUsernameHeader": []
+          }
+        ],
+        "summary": "Update server settings at the current revision",
+        "tags": [
+          "Admin · Identity & Access"
+        ]
+      }
+    },
+    "/api/admin/settings/restart-required": {
+      "get": {
+        "description": "List pending server settings. Root administrator access is required. Supply the current revision when saving or validating. Network changes take effect after restart. Environment overrides cannot be edited.",
+        "operationId": "get_api_admin_settings_restart_required",
+        "parameters": [
+          {
+            "description": "Legacy administrator identity header retained for dashboard compatibility.",
+            "in": "header",
+            "name": "Username",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Username"
+            }
+          },
+          {
+            "description": "Sensitive legacy administrator credential; never log this value.",
+            "in": "header",
+            "name": "TOKEN",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Token",
+              "writeOnly": true
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PendingServerSettings"
+                }
+              }
+            },
+            "description": "The operation completed successfully."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Authentication is required or the supplied credential has expired."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The authenticated principal is not allowed to perform this operation."
+          }
+        },
+        "security": [
+          {
+            "AdminSessionCookie": []
+          },
+          {
+            "AdminTokenHeader": [],
+            "AdminUsernameHeader": []
+          }
+        ],
+        "summary": "List pending server settings",
+        "tags": [
+          "Admin · Identity & Access"
+        ]
+      }
+    },
+    "/api/admin/settings/validate": {
+      "post": {
+        "description": "Preview server settings without saving. Root administrator access is required. Supply the current revision when saving or validating. Network changes take effect after restart. Environment overrides cannot be edited.",
+        "operationId": "post_api_admin_settings_validate",
+        "parameters": [
+          {
+            "description": "Legacy administrator identity header retained for dashboard compatibility.",
+            "in": "header",
+            "name": "Username",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Username"
+            }
+          },
+          {
+            "description": "Sensitive legacy administrator credential; never log this value.",
+            "in": "header",
+            "name": "TOKEN",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Token",
+              "writeOnly": true
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SettingsChange"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ServerSettingsResponse"
+                }
+              }
+            },
+            "description": "The operation completed successfully."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Authentication is required or the supplied credential has expired."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The authenticated principal is not allowed to perform this operation."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The resource is in conflict or the supplied revision is stale."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "example": {
+                  "detail": [
+                    {
+                      "loc": [
+                        "query",
+                        "page"
+                      ],
+                      "msg": "Input should be greater than or equal to 1",
+                      "type": "greater_than_equal"
+                    }
+                  ]
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ValidationErrorResponse"
+                }
+              }
+            },
+            "description": "Request validation failed."
+          }
+        },
+        "security": [
+          {
+            "AdminSessionCookie": []
+          },
+          {
+            "AdminTokenHeader": [],
+            "AdminUsernameHeader": []
+          }
+        ],
+        "summary": "Preview server settings without saving",
+        "tags": [
+          "Admin · Identity & Access"
+        ]
+      }
+    },
+    "/api/admin/setup": {
+      "get": {
+        "description": "Read root administrator setup progress. Administrator authentication is required; existing cookie and legacy-header clients remain supported. Method: `GET`; path: `/api/admin/setup`.",
+        "operationId": "get_api_admin_setup",
+        "parameters": [
+          {
+            "description": "Legacy administrator identity header retained for dashboard compatibility.",
+            "in": "header",
+            "name": "Username",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Username"
+            }
+          },
+          {
+            "description": "Sensitive legacy administrator credential; never log this value.",
+            "in": "header",
+            "name": "TOKEN",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Token",
+              "writeOnly": true
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SetupProgress"
+                }
+              }
+            },
+            "description": "The operation completed successfully."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Authentication is required or the supplied credential has expired."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The authenticated principal is not allowed to perform this operation."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The resource is in conflict or the supplied revision is stale."
+          }
+        },
+        "security": [
+          {
+            "AdminSessionCookie": []
+          },
+          {
+            "AdminTokenHeader": [],
+            "AdminUsernameHeader": []
+          }
+        ],
+        "summary": "Read root administrator setup progress",
+        "tags": [
+          "Admin · Identity & Access"
+        ]
+      },
+      "patch": {
+        "description": "Save root administrator setup progress. Administrator authentication is required; existing cookie and legacy-header clients remain supported. Method: `PATCH`; path: `/api/admin/setup`.",
+        "operationId": "patch_api_admin_setup",
+        "parameters": [
+          {
+            "description": "Legacy administrator identity header retained for dashboard compatibility.",
+            "in": "header",
+            "name": "Username",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Username"
+            }
+          },
+          {
+            "description": "Sensitive legacy administrator credential; never log this value.",
+            "in": "header",
+            "name": "TOKEN",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Token",
+              "writeOnly": true
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Progress"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SetupProgress"
+                }
+              }
+            },
+            "description": "The operation completed successfully."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Authentication is required or the supplied credential has expired."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The authenticated principal is not allowed to perform this operation."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The resource is in conflict or the supplied revision is stale."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "example": {
+                  "detail": [
+                    {
+                      "loc": [
+                        "query",
+                        "page"
+                      ],
+                      "msg": "Input should be greater than or equal to 1",
+                      "type": "greater_than_equal"
+                    }
+                  ]
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ValidationErrorResponse"
+                }
+              }
+            },
+            "description": "Request validation failed."
+          }
+        },
+        "security": [
+          {
+            "AdminSessionCookie": []
+          },
+          {
+            "AdminTokenHeader": [],
+            "AdminUsernameHeader": []
+          }
+        ],
+        "summary": "Save root administrator setup progress",
+        "tags": [
+          "Admin · Identity & Access"
+        ]
+      }
+    },
+    "/api/admin/setup/complete": {
+      "post": {
+        "description": "Finish setup after connecting a library. Administrator authentication is required; existing cookie and legacy-header clients remain supported. Method: `POST`; path: `/api/admin/setup/complete`.",
+        "operationId": "post_api_admin_setup_complete",
+        "parameters": [
+          {
+            "description": "Legacy administrator identity header retained for dashboard compatibility.",
+            "in": "header",
+            "name": "Username",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Username"
+            }
+          },
+          {
+            "description": "Sensitive legacy administrator credential; never log this value.",
+            "in": "header",
+            "name": "TOKEN",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Token",
+              "writeOnly": true
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SetupProgress"
+                }
+              }
+            },
+            "description": "The operation completed successfully."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Authentication is required or the supplied credential has expired."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The authenticated principal is not allowed to perform this operation."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The resource is in conflict or the supplied revision is stale."
+          }
+        },
+        "security": [
+          {
+            "AdminSessionCookie": []
+          },
+          {
+            "AdminTokenHeader": [],
+            "AdminUsernameHeader": []
+          }
+        ],
+        "summary": "Finish setup after connecting a library",
+        "tags": [
+          "Admin · Identity & Access"
         ]
       }
     },
@@ -34648,6 +36340,112 @@
         "summary": "Set watch-history preferences",
         "tags": [
           "Account & Preferences"
+        ]
+      }
+    },
+    "/api/setup/claim": {
+      "post": {
+        "description": "Create the first root administrator with a one-time code. Use this endpoint during client startup or registration. Method: `POST`; path: `/api/setup/claim`.",
+        "operationId": "post_api_setup_claim",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Claim"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminProfile"
+                }
+              }
+            },
+            "description": "The operation completed successfully."
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is malformed or contains an unsupported value."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The authenticated principal is not allowed to perform this operation."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The resource is in conflict or the supplied revision is stale."
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request body is too large."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request rate limit has been exceeded."
+          }
+        },
+        "security": [],
+        "summary": "Create the first root administrator with a one-time code",
+        "tags": [
+          "System & Client Bootstrap"
+        ]
+      }
+    },
+    "/api/setup/status": {
+      "get": {
+        "description": "Check first-run setup state. Use this endpoint during client startup or registration. Method: `GET`; path: `/api/setup/status`.",
+        "operationId": "get_api_setup_status",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SetupStatus"
+                }
+              }
+            },
+            "description": "The operation completed successfully."
+          }
+        },
+        "security": [],
+        "summary": "Check first-run setup state",
+        "tags": [
+          "System & Client Bootstrap"
         ]
       }
     },

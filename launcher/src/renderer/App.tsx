@@ -149,15 +149,8 @@ const groups: FieldGroup[] = [
         key: "PLAYBACK_SESSION_IDLE_TIMEOUT_SECONDS",
         label: "Playback idle timeout",
         description:
-          "Seconds before abandoned FFmpeg sessions are reaped (15–3600).",
+          "Leave blank to use /admin. Override in seconds (15–3600).",
         type: "number",
-      },
-      {
-        key: "ZENSTREAM_NETEASE_LYRICS",
-        label: "NetEase lyrics",
-        description:
-          "Look up lyrics on NetEase when local lyrics are missing. Takes effect after restart.",
-        type: "checkbox",
       },
     ],
   },
@@ -247,7 +240,7 @@ const emptyState: LauncherState = {
   error: null,
   restartRequired: false,
   backendVersion: null,
-  dashboardUrl: "http://127.0.0.1:9088/web/",
+  dashboardUrl: "http://127.0.0.1:9088/admin/",
   startedAt: null,
 };
 
@@ -452,6 +445,15 @@ export default function App() {
           </div>
         </div>
         <div className="header-actions">
+          <button
+            className="button secondary"
+            disabled={state.status !== "running" || busy}
+            onClick={() =>
+              void run(() => window.zenstreamLauncher.openPlayer())
+            }
+          >
+            <IconExternalLink size={17} /> Open player
+          </button>
           <button
             className="button secondary"
             disabled={state.status !== "running" || busy}

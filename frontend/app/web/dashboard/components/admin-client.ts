@@ -37,7 +37,7 @@ export async function adminFetch(
 	if (response.status === 401 && typeof window !== "undefined") {
 		clearSession();
 		if (!window.location.pathname.endsWith("/login"))
-			window.location.replace("/web/login");
+			window.location.replace("/admin/login");
 	}
 	return response;
 }

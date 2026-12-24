@@ -1,5 +1,5 @@
 import unittest
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 
 from app.database import DatabaseHandler
 from app.models.invite import Invite
@@ -42,6 +42,15 @@ class InviteTest(unittest.TestCase):
     def tearDown(self):
         self.db.close()
 
+    def test_registration_uses_session_expiry_for_nonrefreshing_access(self):
+        self.db.execute("ALTER TABLE user_sessions ADD COLUMN access_expires_at TEXT")
+        invite = self.invites.create(["movies"])
+        session = self.invites.register(invite["token"], "alice", "password123")
+        self.assertEqual(
+            self.db.execute("SELECT access_expires_at,expires_at FROM user_sessions"),
+            [(session["sessionExpiresAt"], session["sessionExpiresAt"])],
+        )
+
     def test_registration_assigns_libraries_and_consumes_finite_invite(self):
         created = self.invites.create(["movies"], max_uses=1, expires_in_seconds=None)
         self.assertTrue(self.invites.validate(created["token"]))
@@ -77,7 +86,7 @@ class InviteTest(unittest.TestCase):
 
     def test_expired_invite_is_not_usable_and_revoke_deletes_it(self):
         created = self.invites.create([], max_uses=1, expires_in_seconds=None)
-        expired = (datetime.now(timezone.utc) - timedelta(seconds=1)).isoformat()
+        expired = (datetime.now(UTC) - timedelta(seconds=1)).isoformat()
         self.db.execute("UPDATE invites SET expires_at=?", (expired,))
         self.assertFalse(self.invites.validate(created["token"]))
 

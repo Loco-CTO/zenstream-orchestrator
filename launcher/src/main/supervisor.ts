@@ -31,7 +31,7 @@ export function dashboardUrlFor(environment: NodeJS.ProcessEnv): string {
   let host = environment.ORCHESTRATOR_HOST || "127.0.0.1";
   if (["0.0.0.0", "::", "[::]"].includes(host)) host = "127.0.0.1";
   if (host.includes(":") && !host.startsWith("[")) host = `[${host}]`;
-  return `http://${host}:${environment.ORCHESTRATOR_PORT || "9088"}/web/`;
+  return `http://${host}:${environment.ORCHESTRATOR_PORT || "9088"}/admin/`;
 }
 
 export function buildBackendEnvironment(
@@ -56,7 +56,9 @@ export function crashRetryDelay(attempt: number): number | null {
 
 export function launcherLogLine(message: string): string {
   const credentialLabel = /^(Username|Password):\s*/i.exec(message)?.[1];
-  return credentialLabel ? `${credentialLabel}: <redacted>` : message;
+  if (credentialLabel) return `${credentialLabel}: <redacted>`;
+  // Access logs can include temporary media and WebSocket tickets.
+  return message.replace(/(\/[^\s?"']*)\?[^\s"']+/g, "$1?<redacted>");
 }
 
 export class BackendSupervisor extends EventEmitter {
@@ -66,6 +68,7 @@ export class BackendSupervisor extends EventEmitter {
   private retryTimer: NodeJS.Timeout | null = null;
   private stableTimer: NodeJS.Timeout | null = null;
   private intentionalStop = false;
+  private playerReady = false;
   private recentOutput: string[] = [];
   private credentials: Partial<BootstrapCredentials> = {};
   private state: LauncherState = {
@@ -74,7 +77,7 @@ export class BackendSupervisor extends EventEmitter {
     error: null,
     restartRequired: false,
     backendVersion: null,
-    dashboardUrl: "http://127.0.0.1:9088/web/",
+    dashboardUrl: "http://127.0.0.1:9088/admin/",
     startedAt: null,
   };
 
@@ -102,6 +105,7 @@ export class BackendSupervisor extends EventEmitter {
     const environment = buildBackendEnvironment(process.env, configured);
     const dashboardUrl = dashboardUrlFor(configured);
     this.credentials = {};
+    this.playerReady = false;
     this.recentOutput = [];
     this.update({
       status: "starting",
@@ -143,7 +147,11 @@ export class BackendSupervisor extends EventEmitter {
       }
     });
     child.once("exit", (code, signal) => this.handleExit(child, code, signal));
-    void this.pollReadiness(child, ++this.readinessGeneration);
+    void this.pollReadiness(
+      child,
+      ++this.readinessGeneration,
+      command.args.includes("--unified"),
+    );
     return this.snapshot();
   }
 
@@ -201,6 +209,7 @@ export class BackendSupervisor extends EventEmitter {
     void (async () => {
       for await (const message of reader) {
         if (this.child !== child) break;
+        if (/^Web .+ ready \(pid \d+\)/.test(message)) this.playerReady = true;
         this.captureCredentials(message);
         const safeMessage = launcherLogLine(message);
         this.recentOutput.push(safeMessage);
@@ -226,9 +235,14 @@ export class BackendSupervisor extends EventEmitter {
   private async pollReadiness(
     child: ChildProcessWithoutNullStreams,
     generation: number,
+    unified: boolean,
   ): Promise<void> {
     const versionUrl = new URL("/api/version", this.state.dashboardUrl);
     while (this.child === child && generation === this.readinessGeneration) {
+      if (unified && !this.playerReady) {
+        await delay(500);
+        continue;
+      }
       try {
         const response = await fetch(versionUrl, {
           signal: AbortSignal.timeout(1_500),
@@ -240,6 +254,8 @@ export class BackendSupervisor extends EventEmitter {
           };
           const version =
             typeof payload.version === "string" ? payload.version : "unknown";
+          if (this.child !== child || generation !== this.readinessGeneration)
+            return;
           const main =
             typeof payload.main === "number" && payload.main > 0
               ? `+main.${payload.main}`
@@ -296,7 +312,9 @@ export class BackendSupervisor extends EventEmitter {
         startedAt: null,
         error: portConflict
           ? "The configured port is already in use. Choose another port and restart."
-          : description,
+          : (this.recentOutput.find((line) =>
+              line.startsWith("Server error:"),
+            ) ?? description),
       });
       return;
     }

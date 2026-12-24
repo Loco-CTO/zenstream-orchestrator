@@ -6,12 +6,36 @@ import {
 } from "./config-model";
 
 describe("launcher environment configuration", () => {
+  it("keeps existing metadata timeout overrides and leaves new profiles managed", () => {
+    const defaults = defaultEnvironment("C:/Data");
+    for (const key of [
+      "METADATA_PROVIDER_TIMEOUT_SECONDS",
+      "METADATA_IMAGE_TIMEOUT_SECONDS",
+    ] as const) {
+      expect(defaults[key]).toBe("");
+      expect(normalizeEnvironment({ [key]: "20" }, defaults)[key]).toBe("20");
+      expect(validateEnvironment({ ...defaults, [key]: "0" })).not.toEqual([]);
+    }
+    expect(validateEnvironment(defaults)).toEqual([]);
+  });
+
+  it("leaves the dashboard in control unless a launcher override is saved", () => {
+    const defaults = defaultEnvironment("C:/Data");
+    const key = "PLAYBACK_SESSION_IDLE_TIMEOUT_SECONDS";
+    expect(defaults[key]).toBe("");
+    expect(validateEnvironment(defaults)).toEqual([]);
+    for (const value of ["45", "120", ""]) {
+      expect(normalizeEnvironment({ [key]: value }, defaults)[key]).toBe(value);
+    }
+    expect(validateEnvironment({ ...defaults, [key]: "0" })).not.toEqual([]);
+  });
+
   it("uses local-only defaults with persistent Windows metadata", () => {
     const values = defaultEnvironment("C:\\Users\\Alice\\AppData\\Local");
     expect(values.ORCHESTRATOR_HOST).toBe("127.0.0.1");
     expect(values.ORCHESTRATOR_PORT).toBe("9088");
     expect(values.ZENSTREAM_PUBLIC_WEB_URL).toBe("");
-    expect(values.ZENSTREAM_NETEASE_LYRICS).toBe("1");
+    expect(values.ZENSTREAM_NETEASE_LYRICS).toBe("");
     expect(values.METADATA_PATH).toContain("ZenStream Orchestrator");
     expect(values.MAX_TRANSCODES).toBe("0");
     expect(values.CONTROL_WORKERS).toBe("8");
@@ -27,7 +51,7 @@ describe("launcher environment configuration", () => {
       defaults,
     );
     expect(normalized.ORCHESTRATOR_PORT).toBe("9191");
-    expect(normalized.ZENSTREAM_NETEASE_LYRICS).toBe("1");
+    expect(normalized.ZENSTREAM_NETEASE_LYRICS).toBe("");
     expect(normalized.FOREGROUND_WORKERS).toBe("16");
     expect(normalized.CONTROL_WORKERS).toBe("8");
     expect(normalized.AUTH_WORKERS).toBe("4");

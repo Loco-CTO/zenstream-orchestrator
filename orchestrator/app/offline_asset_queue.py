@@ -77,6 +77,63 @@ class OfflineAssetQueue:
             )
         return identity
 
+    def overview(self, offset=0):
+        """Count shared preparations once, regardless of reservation count."""
+        now = now_ms()
+        with self.db.transaction() as cursor:
+            counts = dict(
+                cursor.execute(
+                    "SELECT state,count(*) FROM offline_assets GROUP BY state"
+                ).fetchall()
+            )
+            rows = cursor.execute(
+                """
+                SELECT a.id,a.entity_id,a.state,a.updated_ms,
+                    json_extract(a.request_json,'$.profile'),
+                    (SELECT count(*) FROM offline_asset_reservations r
+                     JOIN offline_selections s ON s.id=r.selection_id
+                     WHERE r.asset_id=a.id AND r.expires_ms>? AND s.state='ready')
+                FROM offline_assets a WHERE a.state IN ('failed','queued','preparing')
+                ORDER BY a.updated_ms DESC,a.id LIMIT 51 OFFSET ?
+            """,
+                (now, offset),
+            ).fetchall()
+        return {
+            "counts": counts,
+            "more": len(rows) > 50,
+            "jobs": [
+                {
+                    "id": identity,
+                    "item": entity,
+                    "state": state,
+                    "updatedMs": updated,
+                    "profile": profile or "original",
+                    "reservations": reservations,
+                }
+                for identity, entity, state, updated, profile, reservations in rows[:50]
+            ],
+        }
+
+    def retry_failed(self, identity):
+        """Never resurrect expired requests or extend an existing reservation."""
+        with self.db.transaction() as cursor:
+            cursor.execute(
+                """
+                UPDATE offline_assets SET state='queued',error_code=NULL,updated_ms=?,lease_until=0
+                WHERE id=? AND state='failed'
+                AND (SELECT count(*) FROM offline_assets WHERE state IN ('queued','preparing'))<200
+                AND EXISTS (SELECT 1 FROM offline_asset_reservations r
+                    JOIN offline_selections s ON s.id=r.selection_id
+                    WHERE r.asset_id=offline_assets.id AND r.expires_ms>? AND s.state='ready')
+            """,
+                (now_ms(), identity, now_ms()),
+            )
+            if cursor.rowcount != 1:
+                raise HTTPException(
+                    409, "Preparation changed, expired or the queue is full."
+                )
+        return {"queued": True}
+
     def active(self, identity):
         return bool(
             self.db.read_execute(

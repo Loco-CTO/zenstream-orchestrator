@@ -133,7 +133,11 @@ async function preparePackagedBackend(): Promise<void> {
   );
   packagedBackendCommand = {
     command: path.join(runtimeVenv, "Scripts", "python.exe"),
-    args: [path.join(sourceRoot, "orchestrator", "launcher_entry.py")],
+    args: [
+      path.join(sourceRoot, "orchestrator", "launcher_entry.py"),
+      "--unified",
+      path.join(app.getPath("userData"), "players"),
+    ],
     cwd: sourceRoot,
   };
 }
@@ -262,6 +266,12 @@ function registerIpc(): void {
   registerHandler("launcher:hide-window", () => {
     mainWindow?.hide();
   });
+  registerHandler("launcher:open-player", async () => {
+    const state = supervisor.snapshot();
+    if (configStore.firstRunPending() || state.status !== "running")
+      throw new Error("Complete setup and start ZenStream Server first.");
+    await shell.openExternal(new URL("/", state.dashboardUrl).href);
+  });
   registerHandler("launcher:open-dashboard", async () => {
     if (configStore.firstRunPending()) {
       throw new Error("Complete first-run setup to open the dashboard.");
@@ -355,14 +365,27 @@ function registerIpc(): void {
     }
     pendingCredentials = null;
   });
+  registerHandler("launcher:setup-state", () =>
+    firstRunAdmin.state(requireRunningFirstSetup()),
+  );
   registerHandler(
     "launcher:sign-in-for-setup",
-    async (_event, credentials?: BootstrapCredentials) => {
+    async (_event, credentials?: BootstrapCredentials, create = false) => {
       const origin = requireRunningFirstSetup();
       const generated = pendingCredentials;
       const signIn = generated ?? credentials;
       if (!signIn) throw new Error("Enter your administrator sign-in.");
-      const library = await firstRunAdmin.signIn(origin, signIn);
+      const state = await firstRunAdmin.state(origin);
+      if (create !== (state === "unclaimed") || (create && generated)) {
+        throw new Error(
+          "Server setup has changed. Reopen the launcher to continue.",
+        );
+      }
+      const library = await firstRunAdmin.signIn(
+        origin,
+        signIn,
+        create ? configStore.environment().METADATA_PATH : undefined,
+      );
       if (generated) {
         clipboard.writeText(
           `Username: ${generated.username}\nPassword: ${generated.password}`,
@@ -398,6 +421,7 @@ function registerIpc(): void {
     if (!(await firstRunAdmin.firstLibrary(origin))) {
       throw new Error("Add your first media library before finishing setup.");
     }
+    await firstRunAdmin.complete(origin);
     await configStore.completeFirstRun();
     rebuildTray();
     firstRunAdmin.signOut(origin).catch(() => {

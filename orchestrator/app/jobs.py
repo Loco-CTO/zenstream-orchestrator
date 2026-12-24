@@ -2815,7 +2815,7 @@ class MetadataMissingJob:
         rows = self.db.execute(
             "SELECT DISTINCT p.provider,p.identifier_type,p.provider_id "
             "FROM entity_provider_ids p JOIN library_entities e ON e.id=p.entity_id "
-            "WHERE p.provider IN ('tmdb','tvdb','musicbrainz','lastfm') "
+            "WHERE p.provider IN ('tmdb','tvdb','musicbrainz') "
             # MusicBrainz release-group, release-track, and work IDs are
             # supporting identities attached to an admitted release/track;
             # they are not catalog metadata documents. Treating them as
@@ -2825,16 +2825,11 @@ class MetadataMissingJob:
             "('release_group','release_track','work')) "
             "ORDER BY p.provider,e.entity_type,p.provider_id"
         )
-        items = list(rows)
-        try:
-            lastfm_configured = bool(ingest.metadata_service.credentials.get("lastfm"))
-        except (AttributeError, ValueError, RuntimeError):
-            lastfm_configured = False
-        if not lastfm_configured:
-            # Clearing the optional key disables future network work while
-            # deliberately retaining Last.fm identities, cached documents,
-            # artwork, and the projected enrichment already on the catalog.
-            items = [item for item in items if item[0] != "lastfm"]
+        from app.metadata_plugins import permitted
+
+        active = {row[0] for row in rows if row[0] in {"tmdb", "tvdb", "musicbrainz"}}
+        active = {key for key in active if permitted(key)}
+        items = [row for row in rows if row[0] in active]
         items, locales_by_item = self._select_metadata_items(
             items,
             locales,

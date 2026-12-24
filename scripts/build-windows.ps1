@@ -1,5 +1,6 @@
 param(
     [string]$PythonExecutable = "python",
+    [string]$WebRoot = $env:ZENSTREAM_WEB_CONTEXT,
     [switch]$SkipFfmpegDownload,
     [switch]$SkipInstaller
 )
@@ -78,6 +79,23 @@ if ($LASTEXITCODE -ne 0 -or $chromaprintHelp -notmatch "fp_format") {
     throw "The bundled FFmpeg must expose the Chromaprint muxer and raw fingerprint format."
 }
 
+if (!$WebRoot) { $WebRoot = Join-Path $projectRoot ".build\web" }
+$WebRoot = (Resolve-Path -LiteralPath $WebRoot).Path
+$webSha = (Get-Content -LiteralPath (Join-Path $projectRoot "deploy/web-revision.txt") -Raw).Trim()
+if ((git -C $WebRoot rev-parse HEAD) -ne $webSha -or (git -C $WebRoot status --porcelain)) {
+    throw "Build from a clean Web checkout at $webSha"
+}
+Push-Location $WebRoot
+try {
+    & pnpm.cmd install --frozen-lockfile
+    if ($LASTEXITCODE) { throw "Player dependencies failed" }
+    $declarations = Join-Path $WebRoot "next-env.d.ts"
+    $original = [IO.File]::ReadAllBytes($declarations)
+    try {
+        & pnpm.cmd build
+        if ($LASTEXITCODE) { throw "Player build failed" }
+    } finally { [IO.File]::WriteAllBytes($declarations, $original) }
+} finally { Pop-Location }
 Write-Host "Building the exported administrator dashboard..."
 Push-Location (Join-Path $projectRoot "frontend")
 try {
@@ -116,6 +134,12 @@ Copy-Item -LiteralPath (Join-Path $projectRoot ".main-version.json") -Destinatio
 Copy-Item -LiteralPath (Join-Path $projectRoot "LICENSE") -Destination $sourceRoot
 Copy-ReleaseTree -Source (Join-Path $projectRoot "frontend\out") -Destination (Join-Path $sourceRoot "orchestrator\web")
 
+Push-Location $projectRoot
+try {
+    & node scripts/bundle-player.mjs $WebRoot $backendDist $webSha
+    if ($LASTEXITCODE) { throw "Could not stage standalone Web" }
+} finally { Pop-Location }
+
 $pythonBase = (& $PythonExecutable -c "import sys; print(sys.base_prefix)").Trim()
 $pythonVersion = (& $PythonExecutable -c "import sys; print('.'.join(map(str, sys.version_info[:3])))").Trim()
 if (-not (Test-Path -LiteralPath (Join-Path $pythonBase "python.exe"))) {
@@ -142,13 +166,7 @@ try {
     else {
         & npm.cmd run pack:windows
         if ($LASTEXITCODE -ne 0) { throw "Windows installer packaging failed." }
-        $releaseRoot = Join-Path $projectRoot "launcher\release"
-        $artifacts = Get-ChildItem -LiteralPath $releaseRoot -File -Filter "*.exe"
-        $checksums = $artifacts | ForEach-Object {
-            $hash = (Get-FileHash -LiteralPath $_.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
-            "$hash  $($_.Name)"
-        }
-        Set-Content -LiteralPath (Join-Path $releaseRoot "SHA256SUMS.txt") -Value $checksums -Encoding utf8
+        & (Join-Path $PSScriptRoot "pack-player.ps1")
     }
 }
 finally { Pop-Location }

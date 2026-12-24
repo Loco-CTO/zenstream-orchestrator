@@ -1,12 +1,12 @@
 import asyncio
 import contextlib
 import math
-import os
 import threading
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from app import server_settings, setup
 from app.client_auth import (
     DEV_CLIENT_SESSION_COOKIE,
     administrator_origin_allowed,
@@ -33,6 +33,7 @@ from app.models.syncplay import (
     pause,
     schedule,
 )
+from app.offline_asset_queue import OfflineAssetQueue
 from app.offline_assets import OfflineAssets
 from app.paths import PROJECT_ROOT
 from app.playback import (
@@ -791,8 +792,32 @@ async def favicon():
     return FileResponse(path)
 
 
+@router.head("/web/{path:path}", include_in_schema=False)
 @router.get("/web/{path:path}", include_in_schema=False)
-async def dashboard(path: str = ""):
+async def dashboard(request: Request, path: str = ""):
+    # Keep legacy bookmarks and query parameters, including library and job IDs.
+    route = path.strip("/")
+    if route in {"login", "setup", "dashboard"} or route.startswith("dashboard/"):
+        target = (
+            route.removeprefix("dashboard").strip("/")
+            if route.startswith("dashboard")
+            else route
+        )
+        if all(
+            part.isascii()
+            and any(character.isalnum() for character in part)
+            and all(character.isalnum() or character == "-" for character in part)
+            for part in target.split("/")
+            if part
+        ):
+            page = await run_control(
+                _contained_static_file, web_root, "admin", target, "index.html"
+            )
+            if page is not None:
+                location = "/admin/" + (target + "/" if target else "")
+                return RedirectResponse(
+                    location + ("?" + request.url.query if request.url.query else "")
+                )
     requested, page, fallback = await run_control(_dashboard_files, path)
     if requested is not None:
         return FileResponse(requested)
@@ -805,6 +830,95 @@ async def dashboard(path: str = ""):
     )
 
 
+@router.get("/admin/setup", include_in_schema=False)
+@router.get("/admin/setup/", include_in_schema=False)
+async def setup_alias():
+    page = await run_control(
+        _contained_static_file, web_root, "admin", "setup", "index.html"
+    )
+    if page is not None:
+        return FileResponse(page)
+    return RedirectResponse("/web/setup/")
+
+
+@router.head("/admin/{path:path}", include_in_schema=False)
+@router.get("/admin/{path:path}", include_in_schema=False)
+async def central_dashboard(path: str = ""):
+    root = web_root / "admin"
+    asset = await run_control(_contained_static_file, root, path)
+    if asset is None:
+        asset = await run_control(_contained_static_file, root, path, "index.html")
+    if asset is None:
+        raise HTTPException(404)
+    return FileResponse(asset)
+
+
+@router.get("/api/setup/status")
+async def setup_status():
+    result = await run_control(setup.status, Config().database)
+    return JSONResponse(result, headers={"Cache-Control": "no-store"})
+
+
+@router.post("/api/setup/claim")
+async def claim_server(request: Request):
+    if not administrator_origin_allowed(request):
+        raise HTTPException(403, "Cross-site setup request rejected.")
+    _enforce_rate_limit(request, "server-claim", 8)
+    try:
+        data = setup.Claim.model_validate(await _bounded_json_object(request))
+        username = await run_auth(setup.claim, Config().database, data)
+    except PermissionError:
+        raise HTTPException(
+            403,
+            "Invalid or expired setup code. Restart the server for a new code if it expired.",
+        ) from None
+    except setup.SetupConflict as error:
+        raise HTTPException(409, str(error)) from None
+    except ValueError:
+        raise HTTPException(
+            400, "Check your setup code, username and password requirements."
+        ) from None
+    return await _admin_session(
+        request, username, data.password.get_secret_value(), 200
+    )
+
+
+async def _setup_progress(request, username, token, step=None):
+    await _root_admin_request_async(request, username, token)
+    try:
+        return await run_control(setup.progress, Config().database, step)
+    except setup.SetupConflict as error:
+        raise HTTPException(409, str(error)) from None
+
+
+@router.get("/api/admin/setup")
+async def read_setup(
+    request: Request,
+    Username: str | None = Header(None),
+    TOKEN: str | None = Header(None),
+):
+    return await _setup_progress(request, Username, TOKEN)
+
+
+@router.patch("/api/admin/setup")
+async def update_setup(
+    request: Request,
+    change: setup.Progress,
+    Username: str | None = Header(None),
+    TOKEN: str | None = Header(None),
+):
+    return await _setup_progress(request, Username, TOKEN, change.step)
+
+
+@router.post("/api/admin/setup/complete")
+async def complete_setup(
+    request: Request,
+    Username: str | None = Header(None),
+    TOKEN: str | None = Header(None),
+):
+    return await _setup_progress(request, Username, TOKEN, "complete")
+
+
 @router.post("/api/admin/login")
 async def admin_login(
     request: Request,
@@ -812,10 +926,19 @@ async def admin_login(
     Password: str | None = Header(None),
 ):
     username, password = _user_headers(Username, Password)
+    _enforce_rate_limit(request, "administrator-login", 30)
+    return await _admin_session(request, username, password, 202)
+
+
+async def _admin_session(request, username, password, status):
     token = await run_auth(Admin(username).login, password)
     if not token:
         raise HTTPException(403, "Invalid administrator credentials.")
-    response = JSONResponse({"username": username}, status_code=202)
+    response = JSONResponse(
+        {"username": username},
+        status_code=status,
+        headers={"Cache-Control": "no-store"},
+    )
     response.set_cookie(
         ADMIN_SESSION_COOKIE if cookie_secure(request) else "zenstream-admin-session",
         token,
@@ -886,6 +1009,31 @@ async def admin_update_profile(
     except ValueError as error:
         raise HTTPException(400, str(error)) from error
     return {"username": result["username"]}
+
+
+@router.get("/api/admin/downloads")
+async def download_preparations(
+    request: Request,
+    offset: int = Query(0, ge=0),
+    Username: str | None = Header(None),
+    TOKEN: str | None = Header(None),
+):
+    await _root_admin_request_async(request, Username, TOKEN)
+    result = await run_control(OfflineAssetQueue(Config().database).overview, offset)
+    return JSONResponse(result, headers={"Cache-Control": "no-store"})
+
+
+@router.post("/api/admin/downloads/{asset_id}/retry")
+async def retry_download(
+    request: Request,
+    asset_id: str,
+    Username: str | None = Header(None),
+    TOKEN: str | None = Header(None),
+):
+    await _root_admin_request_async(request, Username, TOKEN)
+    return await run_control(
+        OfflineAssetQueue(Config().database).retry_failed, asset_id
+    )
 
 
 @router.get("/api/admin/storage", response_model=StorageOverview)
@@ -1284,11 +1432,7 @@ async def version():
 
 @router.get("/api/config/public-web-url")
 async def public_web_url():
-    return {
-        "publicWebUrl": os.environ.get("ZENSTREAM_PUBLIC_WEB_URL", "")
-        .strip()
-        .rstrip("/")
-    }
+    return {"publicWebUrl": server_settings.current("publicWebUrl")}
 
 
 @router.get("/api/config")
@@ -1938,3 +2082,64 @@ async def syncplay_socket(websocket: WebSocket):
         await _close_syncplay_socket_busy(websocket)
     finally:
         await _finish_syncplay_socket(websocket)
+
+
+async def _server_settings(request, username, token, change=None, *, preview=False):
+    actor, _ = await _root_admin_request_async(request, username, token)
+    try:
+        result = await run_control(
+            lambda: server_settings.settings(
+                Config().database, change, actor, preview=preview
+            )
+        )
+    except server_settings.Conflict as error:
+        raise HTTPException(409, str(error)) from None
+    except ValueError:
+        raise HTTPException(
+            422, "Invalid or externally managed server setting."
+        ) from None
+    return result
+
+
+@router.get("/api/admin/settings")
+async def read_server_settings(
+    request: Request,
+    Username: str | None = Header(None),
+    TOKEN: str | None = Header(None),
+):
+    return await _server_settings(request, Username, TOKEN)
+
+
+@router.patch("/api/admin/settings")
+async def change_server_settings(
+    request: Request,
+    change: server_settings.SettingsChange,
+    Username: str | None = Header(None),
+    TOKEN: str | None = Header(None),
+):
+    return await _server_settings(request, Username, TOKEN, change)
+
+
+@router.post("/api/admin/settings/validate")
+async def validate_server_settings(
+    request: Request,
+    change: server_settings.SettingsChange,
+    Username: str | None = Header(None),
+    TOKEN: str | None = Header(None),
+):
+    return await _server_settings(request, Username, TOKEN, change, preview=True)
+
+
+@router.get("/api/admin/settings/restart-required")
+async def settings_restart_required(
+    request: Request,
+    Username: str | None = Header(None),
+    TOKEN: str | None = Header(None),
+):
+    result = await _server_settings(request, Username, TOKEN)
+    return {
+        "revision": result["revision"],
+        "settings": [
+            key for key, value in result["settings"].items() if value["restartRequired"]
+        ],
+    }

@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import os
 import time
 import uuid
 from collections.abc import Callable, Iterable
@@ -347,13 +346,10 @@ class CalendarConnectionStore:
 
 class ArrCalendarClient:
     def __init__(self, connection: dict):
+        from app.server_settings import current
+
         self.connection = connection
-        try:
-            configured_timeout = float(
-                os.getenv("METADATA_PROVIDER_TIMEOUT_SECONDS", "20")
-            )
-        except ValueError:
-            configured_timeout = 20
+        configured_timeout = current("metadataProviderTimeout")
         self.timeout = max(3.0, min(60.0, configured_timeout))
 
     @property

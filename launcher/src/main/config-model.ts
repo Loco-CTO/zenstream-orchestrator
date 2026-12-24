@@ -7,6 +7,7 @@ import {
 } from "../shared";
 
 function neteaseSetting(value: string): string {
+  if (value === "") return "";
   return ["1", "true", "yes", "on"].includes(value.trim().toLowerCase())
     ? "1"
     : "0";
@@ -14,7 +15,7 @@ function neteaseSetting(value: string): string {
 
 export function defaultEnvironment(
   localAppData: string,
-  inheritedNetEase = "1",
+  inheritedNetEase = "",
 ): EnvironmentConfig {
   return {
     ORCHESTRATOR_HOST: "127.0.0.1",
@@ -32,7 +33,7 @@ export function defaultEnvironment(
     FFPROBE_PATH: "",
     MAX_TRANSCODES: "0",
     MAX_TRANSCODES_PER_USER: "0",
-    PLAYBACK_SESSION_IDLE_TIMEOUT_SECONDS: "45",
+    PLAYBACK_SESSION_IDLE_TIMEOUT_SECONDS: "",
     ZENSTREAM_NETEASE_LYRICS: neteaseSetting(inheritedNetEase),
     FOREGROUND_WORKERS: "16",
     CONTROL_WORKERS: "8",
@@ -42,8 +43,8 @@ export function defaultEnvironment(
     METADATA_ROOT_WORKERS: "12",
     METADATA_FETCH_WORKERS: "12",
     METADATA_ASSET_WORKERS: "12",
-    METADATA_PROVIDER_TIMEOUT_SECONDS: "20",
-    METADATA_IMAGE_TIMEOUT_SECONDS: "20",
+    METADATA_PROVIDER_TIMEOUT_SECONDS: "",
+    METADATA_IMAGE_TIMEOUT_SECONDS: "",
   };
 }
 
@@ -125,6 +126,13 @@ export function validateEnvironment(environment: EnvironmentConfig): string[] {
     EnvironmentKey,
     [number, number],
   ][]) {
+    if (
+      !environment[key] &&
+      (key === "PLAYBACK_SESSION_IDLE_TIMEOUT_SECONDS" ||
+        key === "METADATA_PROVIDER_TIMEOUT_SECONDS" ||
+        key === "METADATA_IMAGE_TIMEOUT_SECONDS")
+    )
+      continue;
     const value = Number(environment[key]);
     if (!Number.isFinite(value) || value < minimum || value > maximum) {
       errors.push(`${key} must be from ${minimum} to ${maximum}.`);

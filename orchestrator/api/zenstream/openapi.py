@@ -20,6 +20,8 @@ from app.offline_bundle import OfflineBundleResponse, OfflineItemBundleResponse
 from app.offline_reconcile import OfflineReconcileRequest, OfflineReconcileResponse
 from app.offline_selections import OfflineSelectionRequest, OfflineSelectionResponse
 from app.offline_sync import AccountSyncRequest, AccountSyncResponse
+from app.server_settings import SettingsChange
+from app.setup import Claim, Progress
 from app.storage_overview import StorageOverview
 from app.video_streaming import MobileStreamingProfile, VideoStreamingProfile
 from fastapi import FastAPI
@@ -869,6 +871,26 @@ class IntroOutroInspection(DocsModel):
     fingerprints: list[Any] = Field(default_factory=list)
 
 
+class MetadataPluginStatus(DocsModel):
+    health: str
+    capabilities: list[str]
+    enabled: bool
+    toggle: bool
+    requiresEnablementReview: bool = False
+    id: str
+    name: str
+    credentialTypes: list[str]
+    supportsPin: bool
+    configured: bool
+    credentialType: str | None = None
+    validatedAt: str | None = None
+    updatedAt: str | None = None
+
+
+class MetadataPlugins(DocsModel):
+    plugins: list[MetadataPluginStatus]
+
+
 class ProviderTestResponse(DocsModel):
     ok: bool = Field(default=True, examples=[True])
 
@@ -1394,9 +1416,15 @@ class MetadataRefreshRequest(DocsModel):
 
 
 class ProviderCredentialRequest(DocsModel):
+    enabled: bool | None = None
+    apiKey: str | None = Field(default=None, json_schema_extra={"writeOnly": True})
+    pin: str | None = Field(default=None, json_schema_extra={"writeOnly": True})
+    credentialType: str | None = None
+    useStored: bool | None = None
+    validate_key: bool | None = Field(default=None, alias="validate")
     credential: str | None = Field(
         default=None,
-        description="Provider API key or credential. It is never returned.",
+        description="Write-only provider key or token.",
         json_schema_extra={"writeOnly": True},
     )
     clear: bool | None = Field(default=None, examples=[False])
@@ -1564,6 +1592,54 @@ class AdminDevicesResponse(DocsModel):
 class AdminDeviceMutationResponse(DocsModel):
     deviceId: str | None = Field(default=None, examples=["device-0001"])
     removed: bool | None = Field(default=None, examples=[True])
+
+
+class SetupStatus(DocsModel):
+    state: Literal["unclaimed", "configuring", "ready"]
+    setupRequired: bool
+    claimRequired: bool
+
+
+class DownloadPreparation(DocsModel):
+    id: str
+    item: str
+    state: str
+    updatedMs: int
+    profile: str
+    reservations: int
+
+
+class DownloadOverview(DocsModel):
+    counts: dict[str, int]
+    jobs: list[DownloadPreparation]
+    more: bool
+
+
+class DownloadRetry(DocsModel):
+    queued: bool
+
+
+class SetupProgress(DocsModel):
+    state: Literal["configuring", "ready"]
+    step: Literal["library", "review", "complete"]
+    library: str | None
+
+
+class ServerSetting(DocsModel):
+    value: bool | str | list[str]
+    source: str
+    editable: bool
+    restartRequired: bool
+
+
+class ServerSettingsResponse(DocsModel):
+    revision: int
+    settings: dict[str, ServerSetting]
+
+
+class PendingServerSettings(DocsModel):
+    revision: int
+    settings: list[str]
 
 
 class AdminPlaybackSettings(DocsModel):
@@ -1763,6 +1839,8 @@ DOC_MODELS: tuple[type[BaseModel], ...] = (
     AdminUserUpdateRequest,
     MatchesResponse,
     IntroOutroInspection,
+    MetadataPluginStatus,
+    MetadataPlugins,
     ProviderTestResponse,
     RefreshQueueResponse,
     MetadataResponse,
@@ -1842,6 +1920,17 @@ DOC_MODELS: tuple[type[BaseModel], ...] = (
     AdminSessionsResponse,
     AdminDevicesResponse,
     AdminDeviceMutationResponse,
+    Claim,
+    Progress,
+    SetupStatus,
+    DownloadPreparation,
+    DownloadOverview,
+    DownloadRetry,
+    SetupProgress,
+    SettingsChange,
+    ServerSetting,
+    ServerSettingsResponse,
+    PendingServerSettings,
     AdminPlaybackSettings,
     AdminIntroOutroSettings,
     ClearMaintenanceResponse,
@@ -2281,13 +2370,26 @@ _PARAMETER_ENUMS = {
     "image_type": ("Primary", "Backdrop", "Logo"),
     "kind": ("intro", "outro"),
     "action": ("media", "play", "pause", "seek"),
-    "provider": ("tmdb", "tvdb", "lastfm"),
+    "provider": ("tmdb", "tvdb", "musicbrainz", "coverartarchive"),
     "imageType": ("Primary", "Backdrop", "Logo"),
 }
 
 
 _SUMMARY_OVERRIDES = {
     ("GET", "/"): "Check API health",
+    ("GET", "/api/setup/status"): "Check first-run setup state",
+    (
+        "POST",
+        "/api/setup/claim",
+    ): "Create the first root administrator with a one-time code",
+    ("GET", "/api/admin/downloads"): "List download preparations",
+    (
+        "POST",
+        "/api/admin/downloads/{asset_id}/retry",
+    ): "Retry a reserved failed preparation",
+    ("GET", "/api/admin/setup"): "Read root administrator setup progress",
+    ("PATCH", "/api/admin/setup"): "Save root administrator setup progress",
+    ("POST", "/api/admin/setup/complete"): "Finish setup after connecting a library",
     ("GET", "/health/ready"): "Check database readiness",
     ("POST", "/api/auth/login"): "Create a bearer session",
     ("GET", "/api/auth/me"): "Get the current user",
@@ -2465,6 +2567,7 @@ _SUMMARY_OVERRIDES = {
     ("DELETE", "/api/notifications/{notification_id}"): "Delete a notification",
     ("POST", "/api/notifications/read-all"): "Mark all notifications read",
     ("GET", "/api/notifications/summary"): "Get the notification summary",
+    ("GET", "/api/admin/metadata/plugins"): "List bundled metadata plugins",
     ("GET", "/api/admin/metadata/providers"): "Get metadata provider status",
     ("GET", "/api/admin/metadata/languages"): "Get metadata language settings",
     ("PUT", "/api/admin/metadata/languages"): "Update metadata language settings",
@@ -2532,6 +2635,10 @@ _SUMMARY_OVERRIDES = {
     ("POST", "/api/admin/logout"): "End an administrator session",
     ("GET", "/api/admin/profile"): "Get the administrator profile",
     ("PATCH", "/api/admin/profile"): "Update the administrator profile",
+    ("GET", "/api/admin/settings"): "Get server settings and deployment overrides",
+    ("PATCH", "/api/admin/settings"): "Update server settings at the current revision",
+    ("POST", "/api/admin/settings/validate"): "Preview server settings without saving",
+    ("GET", "/api/admin/settings/restart-required"): "List pending server settings",
     ("GET", "/api/admin/overview"): "Get administrator overview counts",
     ("GET", "/api/admin/sessions"): "List active playback sessions",
     ("GET", "/api/admin/sessions/{viewer_id}"): "Get an active playback session",
@@ -2591,6 +2698,8 @@ def _tag_for_path(path: str) -> str:
         return "Lumi"
     if path == "/" or path in {
         "/health/ready",
+        "/api/setup/status",
+        "/api/setup/claim",
         "/api/version",
         "/api/config",
         "/api/config/public-web-url",
@@ -2644,6 +2753,12 @@ def _tag_for_path(path: str) -> str:
 
 
 def _description_for(tag: str, method: str, path: str, summary: str) -> str:
+    if path.startswith("/api/admin/settings"):
+        return (
+            f"{summary}. Root administrator access is required. Supply the current revision "
+            "when saving or validating. Network changes take effect after restart. "
+            "Environment overrides cannot be edited."
+        )
     if path == "/api/offline/assets/{asset_id}" and method == "GET":
         return "Download preparation status and immutable output manifest, including video color metadata and HDR recovery restrictions."
     details = {
@@ -2812,6 +2927,10 @@ _REQUEST_MODELS: dict[tuple[str, str], type[BaseModel]] = {
     ("POST", "/api/admin/jobs/{job_id}/run"): FlexibleObject,
     ("POST", "/api/admin/library-items/{entity_id}/match"): FlexibleObject,
     ("POST", "/api/admin/sessions/{viewer_id}/command"): FlexibleObject,
+    ("POST", "/api/setup/claim"): Claim,
+    ("PATCH", "/api/admin/setup"): Progress,
+    ("PATCH", "/api/admin/settings"): SettingsChange,
+    ("POST", "/api/admin/settings/validate"): SettingsChange,
     ("PUT", "/api/admin/playback/settings"): AdminPlaybackSettings,
     ("PUT", "/api/admin/intro-outro/settings"): AdminIntroOutroSettings,
     ("POST", "/api/admin/intro-outro/clear"): FlexibleObject,
@@ -2850,6 +2969,8 @@ _NO_REQUEST_BODY = frozenset(
         ("DELETE", "/api/playback/viewers/{viewer_id}"),
         ("DELETE", "/api/playback/sessions/{session_id}"),
         ("DELETE", "/api/notifications/{notification_id}"),
+        ("POST", "/api/admin/downloads/{asset_id}/retry"),
+        ("POST", "/api/admin/setup/complete"),
         ("POST", "/api/admin/login"),
         ("POST", "/api/admin/logout"),
         ("POST", "/api/admin/lumi/models/{model_id}/download"),
@@ -2902,6 +3023,13 @@ _RESPONSE_MODELS: dict[tuple[str, str], type[BaseModel]] = {
     ("POST", "/api/account/sync"): AccountSyncResponse,
     ("GET", "/api/offline/capabilities"): OfflineCapabilities,
     ("GET", "/"): HealthResponse,
+    ("GET", "/api/setup/status"): SetupStatus,
+    ("POST", "/api/setup/claim"): AdminProfile,
+    ("GET", "/api/admin/downloads"): DownloadOverview,
+    ("POST", "/api/admin/downloads/{asset_id}/retry"): DownloadRetry,
+    ("GET", "/api/admin/setup"): SetupProgress,
+    ("PATCH", "/api/admin/setup"): SetupProgress,
+    ("POST", "/api/admin/setup/complete"): SetupProgress,
     ("GET", "/health/ready"): HealthResponse,
     ("POST", "/api/auth/login"): SessionResponse,
     ("GET", "/api/auth/me"): UserResponse,
@@ -3022,6 +3150,7 @@ _RESPONSE_MODELS: dict[tuple[str, str], type[BaseModel]] = {
     ("DELETE", "/api/notifications/{notification_id}"): NotificationDeleteResponse,
     ("POST", "/api/notifications/read-all"): NotificationSummary,
     ("GET", "/api/notifications/summary"): NotificationSummary,
+    ("GET", "/api/admin/metadata/plugins"): MetadataPlugins,
     ("GET", "/api/admin/metadata/providers"): MetadataProviderSettings,
     ("GET", "/api/admin/metadata/languages"): MetadataLanguageSettingsResponse,
     ("PUT", "/api/admin/metadata/languages"): MetadataLanguageSettingsResponse,
@@ -3056,6 +3185,10 @@ _RESPONSE_MODELS: dict[tuple[str, str], type[BaseModel]] = {
     ("POST", "/api/admin/login"): AdminProfile,
     ("GET", "/api/admin/profile"): AdminProfile,
     ("PATCH", "/api/admin/profile"): AdminProfile,
+    ("GET", "/api/admin/settings"): ServerSettingsResponse,
+    ("PATCH", "/api/admin/settings"): ServerSettingsResponse,
+    ("POST", "/api/admin/settings/validate"): ServerSettingsResponse,
+    ("GET", "/api/admin/settings/restart-required"): PendingServerSettings,
     ("GET", "/api/admin/overview"): AdminOverview,
     ("GET", "/api/admin/storage"): StorageOverview,
     ("GET", "/api/admin/sessions"): AdminSessionsResponse,
@@ -3620,6 +3753,8 @@ def _security_for(path: str, method: str) -> list[dict[str, list[Any]]] | list[A
     if path in {
         "/",
         "/health/ready",
+        "/api/setup/status",
+        "/api/setup/claim",
         "/api/version",
         "/api/config",
         "/api/config/public-web-url",
@@ -3927,6 +4062,14 @@ def _response_for(path: str, method: str) -> dict[str, Any]:
 
 
 def _error_statuses(path: str, method: str) -> tuple[int, ...]:
+    if path.startswith("/api/admin/settings"):
+        return (401, 403) if method == "GET" else (401, 403, 409, 422)
+    if path == "/api/setup/status":
+        return ()
+    if path == "/api/setup/claim":
+        return (400, 403, 409, 413, 429)
+    if path.startswith("/api/admin/setup"):
+        return (401, 403, 409, 422) if method == "PATCH" else (401, 403, 409)
     if path == "/health/ready":
         return (503,)
     if path == "/api/admin/storage":
@@ -3946,7 +4089,7 @@ def _error_statuses(path: str, method: str) -> tuple[int, ...]:
     if path == "/api/user/register":
         return (403, 409, 429)
     if path == "/api/admin/login":
-        return (403,)
+        return (403, 429)
     if path.endswith("/stream") and method in {"GET", "HEAD"}:
         return (401, 403, 404)
     if (
@@ -3992,7 +4135,7 @@ def _apply_operation_contract(
     ):
         model = _REQUEST_MODELS.get((method, path), FlexibleObject)
         body: dict[str, Any] = {
-            "required": False,
+            "required": model in (SettingsChange, Claim, Progress),
             "content": _json_content(model, _REQUEST_EXAMPLES.get(model)),
         }
         if (method, path) == ("PATCH", "/api/admin/metadata/artist-artwork"):

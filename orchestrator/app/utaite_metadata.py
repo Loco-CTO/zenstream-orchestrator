@@ -4,12 +4,12 @@ from __future__ import annotations
 
 import copy
 import json
-import os
 import re
 import threading
 import time
 
 import httpx
+from app.metadata_plugins import observe, permitted
 from version import __version__
 
 _BASE_URL = "https://utaitedb.net"
@@ -19,10 +19,6 @@ _PROFILE = re.compile(
 _LANGUAGES = {"Japanese": "ja", "Romaji": "ja-Latn", "English": "en"}
 _TIMEOUT = 3.0
 _MAX_RESPONSE_BYTES = 128 * 1024
-
-
-def enabled() -> bool:
-    return os.getenv("ZENSTREAM_UTAITE_METADATA", "").strip() == "1"
 
 
 def linked_artist_id(payload: dict, musicbrainz_id: str) -> int | None:
@@ -105,7 +101,7 @@ class ArtistLookup:
             cached = self._cache.get(artist_id)
             if cached and cached[0] > now:
                 return copy.deepcopy(cached[1])
-            if now < self._retry_at:
+            if now < self._retry_at or not permitted("utaitedb"):
                 return None
             if self._client is None:
                 self._client = httpx.Client(
@@ -117,7 +113,8 @@ class ArtistLookup:
                 )
             try:
                 result = self._fetch(artist_id)
-            except (httpx.HTTPError, ValueError):
+            except (httpx.HTTPError, ValueError, RecursionError):
+                observe("utaitedb", 0)
                 result = None
             self._cache[artist_id] = (
                 time.monotonic() + (86400 if result is not None else 900),
@@ -130,8 +127,9 @@ class ArtistLookup:
             self._lock.release()
 
     def _fetch(self, artist_id: int) -> dict | None:
-        if self._client is None:
+        if self._client is None or not permitted("utaitedb"):
             return None
+
         deadline = time.monotonic() + _TIMEOUT
         with self._client.stream(
             "GET",
@@ -139,6 +137,7 @@ class ArtistLookup:
             params={"fields": "Names"},
             follow_redirects=False,
         ) as response:
+            observe("utaitedb", response.status_code)
             if response.status_code == 429:
                 try:
                     delay = min(86400, int(response.headers.get("retry-after", "60")))
@@ -156,7 +155,10 @@ class ArtistLookup:
                 ):
                     return None
                 body.extend(chunk)
-        return _artist_metadata(json.loads(body), artist_id)
+        result = _artist_metadata(json.loads(body), artist_id)
+        if not result:
+            observe("utaitedb", 0)
+        return result
 
 
 artist_lookup = ArtistLookup()

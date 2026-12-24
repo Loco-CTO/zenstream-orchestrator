@@ -1322,7 +1322,7 @@ class MetadataServicesTest(unittest.TestCase):
         self.assertEqual(calls[1].args[0:3], ("lastfm", "artist", "lastfm-artist"))
         self.assertEqual(set(calls[1].args[3]), {"en", "ja"})
 
-    def test_public_image_hosts_are_accepted_without_a_host_allowlist(self):
+    def test_only_recognized_public_provider_image_hosts_are_accepted(self):
         with (
             patch.dict(os.environ, {}, clear=True),
             patch(
@@ -1330,12 +1330,32 @@ class MetadataServicesTest(unittest.TestCase):
                 return_value=[(None, None, None, None, ("8.8.8.8", 443))],
             ),
         ):
-            MetadataImageIngestService._validate_provider_url(
-                "https://lastfm-img.freetls.fastly.net/artist.jpg"
-            )
-            MetadataImageIngestService._validate_provider_url(
-                "https://unrelated.example/artist.jpg"
-            )
+            validate = MetadataImageIngestService._validate_provider_url
+            for host in (
+                "image.tmdb.org",
+                "artworks.thetvdb.com",
+                "coverartarchive.org",
+                "ia801.example.archive.org",
+            ):
+                validate("https://" + host + "/poster.jpg")
+            for url in (
+                "https://lastfm-img.freetls.fastly.net/artist.jpg",
+                "https://unrelated.example/artist.jpg",
+                "https://image.tmdb.org.example.org/a",
+                "https://token@image.tmdb.org/a",
+                "http://image.tmdb.org/a",
+                "https://image.tmdb.org:8443/a",
+            ):
+                with self.subTest(url=url), self.assertRaises(ValueError):
+                    validate(url)
+            with (
+                patch(
+                    "app.metadata_services.socket.getaddrinfo",
+                    return_value=[(None, None, None, None, ("127.0.0.1", 443))],
+                ),
+                self.assertRaises(ValueError),
+            ):
+                validate("https://image.tmdb.org/a")
 
     def test_neutral_image_writes_use_one_non_null_identity(self):
         self.db.execute(
@@ -2333,14 +2353,14 @@ class MetadataServicesTest(unittest.TestCase):
                         },
                         project=False,
                     )
-                self.assertEqual(result["failed"], 1)
+                self.assertEqual(result["failed"], 0 if provider == "lastfm" else 1)
                 self.assertEqual(
                     self.db.execute(
                         "SELECT state,attempts FROM metadata_missing_state "
                         "WHERE provider=? AND entity_type=? AND provider_id=? AND locale=?",
                         (provider, entity_type, "10", locale),
                     ),
-                    [("queued", 0)],
+                    [("completed", 3)] if provider == "lastfm" else [("queued", 0)],
                 )
 
     def test_image_ingest_tries_only_one_native_fallback_after_winner_failure(self):

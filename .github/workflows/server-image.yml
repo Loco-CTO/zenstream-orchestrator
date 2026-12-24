@@ -1,0 +1,55 @@
+name: Prepare server image
+on:
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: Publish the verified server image to GHCR
+        type: boolean
+        default: false
+permissions:
+  contents: read
+  packages: write
+jobs:
+  linux:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Read coordinated revisions
+        run: |
+          echo "WEB_SHA=$(cat deploy/web-revision.txt)" >> "$GITHUB_ENV"
+          echo "VERSION=$(node -p 'require("./launcher/package.json").version')" >> "$GITHUB_ENV"
+      - uses: actions/checkout@v7
+        with:
+          repository: Loco-CTO/zenstream
+          ref: ${{ env.WEB_SHA }}
+          path: .build/web
+          persist-credentials: false
+      - name: Build and exercise the selected pair
+        run: |
+          set -euo pipefail
+          test "$(git -C .build/web rev-parse HEAD)" = "$WEB_SHA"
+          docker build -t zenstream-api:verify .
+          docker build -t zenstream-player:verify .build/web
+          python3 scripts/smoke-unified.py --release --web .build/web --images zenstream-api:verify zenstream-player:verify
+      - name: Publish only a tagged build or its sealed preview draft
+        if: inputs.publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-rc\.[1-9][0-9]*)?$ ]]
+          tag="v$VERSION"
+          if [[ "$GITHUB_REF" == "refs/heads/release-candidate/$tag" && "$VERSION" == *-rc.* ]]; then
+            gh release view "$tag" --repo "$GITHUB_REPOSITORY" --json isDraft,isPrerelease,targetCommitish,assets |
+              jq -e '.isDraft and .isPrerelease and .targetCommitish == env.GITHUB_SHA and any(.assets[]; .name == "release-verification.txt")'
+          else
+            test "$GITHUB_REF" = "refs/tags/$tag"
+          fi
+          image=ghcr.io/loco-cto/zenstream-orchestrator
+          echo "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          docker tag zenstream-api:verify "$image:v$VERSION"
+          docker push "$image:v$VERSION"
+          docker logout ghcr.io
+          docker buildx imagetools inspect "$image:v$VERSION"

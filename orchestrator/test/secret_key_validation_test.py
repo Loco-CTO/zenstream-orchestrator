@@ -3,7 +3,8 @@ import os
 import unittest
 from unittest.mock import patch
 
-from app.app import _SECRET_KEY_PLACEHOLDER, _validate_secret_key, lifespan
+from app.app import lifespan
+from app.config import _SECRET_KEY_PLACEHOLDER, _validate_secret_key
 
 
 class SecretKeyValidationTest(unittest.TestCase):
@@ -32,7 +33,7 @@ class SecretKeyValidationTest(unittest.TestCase):
     def test_lifespan_rejects_placeholder_before_starting_catalog_or_workers(self):
         with (
             patch.dict(os.environ, {"SECRET_KEY": _SECRET_KEY_PLACEHOLDER}),
-            patch("app.app.load_config") as load_config,
+            patch("app.config.Config.open") as open_database,
             patch("app.app.CatalogReadModel") as catalog_read_model,
             patch("app.app.library_runtime.start") as library_start,
             patch("app.app.job_scheduler.start") as scheduler_start,
@@ -40,7 +41,7 @@ class SecretKeyValidationTest(unittest.TestCase):
             with self.assertRaisesRegex(RuntimeError, "documented placeholder"):
                 asyncio.run(lifespan(None).__aenter__())
 
-        load_config.assert_called_once_with()
+        open_database.assert_not_called()
         catalog_read_model.assert_not_called()
         library_start.assert_not_called()
         scheduler_start.assert_not_called()

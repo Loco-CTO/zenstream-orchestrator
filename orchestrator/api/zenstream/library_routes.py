@@ -15,9 +15,9 @@ from app.library import LibraryStore, runtime
 from app.local_metadata import local_artwork_type
 from app.logging_config import get_logger
 from app.metadata_domain import choose_artwork
+from app.metadata_plugins import PLUGINS, permitted, set_enabled
 from app.metadata_services import MetadataIngestService, MetadataReadService
 from app.models.admin import ADMIN_SESSION_COOKIE, Admin
-from app.models.artist_artwork import ArtistArtworkSettings
 from app.models.metadata import (
     IMAGE_LANGUAGE_SCHEMA,
     MetadataCredentials,
@@ -694,6 +694,36 @@ def _rank_library_item_ids(
     return [value[3] for value in ranked]
 
 
+@router.get("/metadata/plugins")
+async def metadata_plugins(
+    Username: str | None = Header(None), TOKEN: str | None = Header(None)
+):
+    require_admin(Username, TOKEN)
+    status = await run_control(lambda: credentials.configured(redact=True))
+    return await run_control(
+        lambda: {
+            "plugins": [plugin.describe(status[key]) for key, plugin in PLUGINS.items()]
+        }
+    )
+
+
+def _credential_plugin(provider):
+    plugin = PLUGINS.get(provider)
+    if not plugin or not plugin.types:
+        raise HTTPException(400, "Unsupported credential provider.")
+    return plugin
+
+
+async def _provider_payload(request):
+    try:
+        data = await request.json()
+    except ValueError:
+        data = None
+    if not isinstance(data, dict):
+        raise HTTPException(400, "Expected a credential object.")
+    return data
+
+
 @router.get("/metadata/providers")
 async def provider_status(
     Username: str | None = Header(None), TOKEN: str | None = Header(None)
@@ -737,18 +767,44 @@ async def update_metadata_languages(
     return {**saved, "backfill": run}
 
 
-@router.get("/metadata/artist-artwork")
+def _legacy_artwork_provider_status():
+    return {provider: permitted(provider) for provider in ("deezer", "utaitedb")}
+
+
+@router.get("/metadata/artist-artwork", deprecated=True)
 async def metadata_artist_artwork():
     require_admin()
-    return await run_control(ArtistArtworkSettings().get)
+    return await run_control(_legacy_artwork_provider_status)
 
 
-@router.patch("/metadata/artist-artwork")
+def _update_legacy_artwork_providers(values):
+    if (
+        not isinstance(values, dict)
+        or not values
+        or any(
+            provider not in ("deezer", "utaitedb") or type(enabled) is not bool
+            for provider, enabled in values.items()
+        )
+    ):
+        raise HTTPException(400, "Expected a Deezer or UtaiteDB boolean.")
+    # Old clients only authorized portraits. They cannot enable the broader
+    # UtaiteDB provider. An echoed true value is a no-op.
+    if values.get("utaitedb") is True and not permitted("utaitedb"):
+        raise HTTPException(
+            409, "Enable UtaiteDB and review its capabilities in Admin → Providers."
+        )
+    for provider, enabled in values.items():
+        if provider != "utaitedb" or not enabled:
+            set_enabled(provider, enabled)
+    return _legacy_artwork_provider_status()
+
+
+@router.patch("/metadata/artist-artwork", deprecated=True)
 async def update_metadata_artist_artwork(request: Request):
     require_admin()
     try:
         values = await request.json()
-        return await run_control(ArtistArtworkSettings().update, values)
+        return await run_control(_update_legacy_artwork_providers, values)
     except (TypeError, ValueError) as error:
         raise HTTPException(400, str(error)) from error
 
@@ -813,62 +869,50 @@ async def update_provider(
     request: Request,
     Username: str | None = Header(None),
     TOKEN: str | None = Header(None),
+    redact: bool = False,
 ):
     require_admin(Username, TOKEN)
     provider = provider.lower()
-    if provider not in {"tmdb", "tvdb", "lastfm"}:
-        raise HTTPException(
-            400, "Only TMDB, TheTVDB, and Last.fm credentials can be configured."
+    data = await _provider_payload(request)
+    if "enabled" in data:
+        if (
+            set(data) != {"enabled"}
+            or type(data["enabled"]) is not bool
+            or provider not in PLUGINS
+            or not PLUGINS[provider].toggle
+        ):
+            raise HTTPException(400, "Invalid provider switch.")
+        await run_control(set_enabled, provider, data["enabled"])
+        return await run_control(
+            lambda: PLUGINS[provider].describe(
+                credentials.configured(redact=True)[provider]
+            )
         )
-    data = await request.json()
-    if data.get("clear"):
+    plugin = _credential_plugin(provider)
+    if data.get("clear") is True:
 
         def clear_provider():
             credentials.clear(provider)
-            return credentials.configured()[provider]
+            return credentials.configured(redact=redact)[provider]
 
         return await run_control(clear_provider)
-    if provider == "tmdb":
-        value = str(data.get("credential") or data.get("apiKey") or "").strip()
-        credential_type = str(data.get("credentialType") or "api_key")
-        if not value or credential_type not in {
-            "api_key",
-            "read_access_token",
-            "bearer",
-            "v4",
-        }:
-            raise HTTPException(400, "A valid TMDB credential and type are required.")
-        credential = {"value": value}
-    elif provider == "tvdb":
-        value = str(data.get("apiKey") or data.get("credential") or "").strip()
-        if not value:
-            raise HTTPException(400, "A TheTVDB API key is required.")
-        credential_type = "api_key"
-        credential = {"apiKey": value, "pin": str(data.get("pin") or "").strip()}
-    else:
-        value = str(data.get("apiKey") or data.get("credential") or "").strip()
-        if not value:
-            raise HTTPException(400, "A Last.fm API key is required.")
-        credential_type = "api_key"
-        credential = {"apiKey": value}
+    try:
+        credential, credential_type = plugin.parse(data)
+    except ValueError as error:
+        raise HTTPException(400, str(error)) from None
     if data.get("validate", True):
         try:
             await run_foreground(
                 MetadataService().test, provider, credential, credential_type
             )
-        except ProviderError as error:
-            raise HTTPException(400, f"Provider validation failed: {error}") from error
+        except ProviderError:
+            raise HTTPException(400, "Provider validation failed.") from None
 
     def save_provider():
         credentials.set(provider, credential, credential_type)
-        return credentials.configured()[provider]
+        return credentials.configured(redact=redact)[provider]
 
     saved = await run_control(save_provider)
-    if provider == "lastfm":
-        saved = {
-            **saved,
-            "backfill": await run_control(scheduler.enqueue_metadata_missing),
-        }
     return saved
 
 
@@ -881,35 +925,16 @@ async def test_provider(
 ):
     require_admin(Username, TOKEN)
     provider = provider.lower()
-    data = await request.json()
+    plugin = _credential_plugin(provider)
+    data = await _provider_payload(request)
     try:
-        if provider == "tmdb":
-            credential = {"value": str(data.get("credential") or "")}
-            await run_foreground(
-                MetadataService().test,
-                provider,
-                credential,
-                str(data.get("credentialType") or "api_key"),
-            )
-        elif provider == "tvdb":
-            await run_foreground(
-                MetadataService().test,
-                provider,
-                {
-                    "apiKey": str(data.get("apiKey") or ""),
-                    "pin": str(data.get("pin") or ""),
-                },
-            )
-        elif provider == "lastfm":
-            await run_foreground(
-                MetadataService().test,
-                provider,
-                {"apiKey": str(data.get("apiKey") or data.get("credential") or "")},
-            )
+        if data.get("useStored") is True:
+            await run_foreground(MetadataService().test, provider)
         else:
-            raise ProviderError("Unsupported provider")
-    except ProviderError as error:
-        raise HTTPException(400, str(error)) from error
+            credential, kind = plugin.parse(data)
+            await run_foreground(MetadataService().test, provider, credential, kind)
+    except (ProviderError, ValueError):
+        raise HTTPException(400, "Provider validation failed.") from None
     return {"ok": True}
 
 

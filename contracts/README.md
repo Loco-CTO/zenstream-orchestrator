@@ -7,7 +7,7 @@ clients a superset of their consumed operations while keeping Orchestrator-only
 admin routes in the OpenAPI breaking-change gate.
 
 Fixtures contain deterministic synthetic values. Credential-shaped values are
-`<redacted>`, user identifiers are fixture IDs, URLs use `example.invalid`, and
+`<redacted>` (padded with asterisks when required by a minimum length), user identifiers are fixture IDs, URLs use `example.invalid`, and
 media paths are relative fixture names. The fixtures must not contain real
 credentials, account data, or absolute media paths.
 
@@ -31,8 +31,8 @@ which is outside the HTTP OpenAPI paths.
 
 The Orchestrator pull request gate compares the refreshed OpenAPI document to
 the base snapshot with `oasdiff breaking --fail-on WARN`, which blocks definite
-and potential breaking changes. No exceptions are configured. Any future
-exception must be tied to an exact HTTP method and path, documented with its
+and potential breaking changes. Each exception must be tied to an
+exact HTTP method and path, documented with its
 reason in `contracts/breaking-change-exceptions.md`, and reviewed with the
 Orchestrator API change.
 

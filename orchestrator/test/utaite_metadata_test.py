@@ -1,5 +1,4 @@
 import json
-import os
 import tempfile
 import unittest
 from contextlib import ExitStack
@@ -13,6 +12,7 @@ from api.zenstream import client_routes
 from app import utaite_metadata
 from app.catalog import Catalog
 from app.database import DatabaseHandler
+from app.metadata_plugins import set_enabled
 from app.metadata_services import MetadataIngestService
 from app.models.metadata import MetadataCache, MetadataLanguageSettings
 from app.providers import MetadataService, MusicBrainzClient
@@ -53,6 +53,15 @@ def _source_fixture():
 
 
 class UtaiteMetadataTest(unittest.TestCase):
+    def setUp(self):
+        db = DatabaseHandler("sqlite", {}, ":memory:")
+        self.addCleanup(db.close)
+        db.execute(
+            "CREATE TABLE metadata_settings(key TEXT PRIMARY KEY,value TEXT,updated_at TEXT)"
+        )
+        self.enterContext(patch("app.config.Config")).return_value.database = db
+        set_enabled("utaitedb", True)
+
     def test_relationship_gate_rejects_names_ambiguous_or_other_artist(self):
         for payload in (
             _musicbrainz(),
@@ -157,7 +166,6 @@ class UtaiteMetadataTest(unittest.TestCase):
             with (
                 self.subTest(rate_limited=rate_limited),
                 httpx.Client(transport=httpx.MockTransport(upstream)) as http,
-                patch.dict(os.environ, {"ZENSTREAM_UTAITE_METADATA": "1"}),
                 patch.object(
                     utaite_metadata, "artist_lookup", utaite_metadata.ArtistLookup(http)
                 ) as lookup,
@@ -168,8 +176,12 @@ class UtaiteMetadataTest(unittest.TestCase):
                 ),
             ):
                 musicbrainz = MusicBrainzClient()
-                result = musicbrainz.normalize(
-                    "artist", _MBID, musicbrainz.details("artist", _MBID, "")
+                result = MetadataService._normalize(
+                    "musicbrainz",
+                    musicbrainz,
+                    "artist",
+                    _MBID,
+                    musicbrainz.details("artist", _MBID, ""),
                 )
                 self.assertEqual(result["title"], "Synthetic Artist")
                 self.assertNotIn("providers", result)
@@ -179,12 +191,12 @@ class UtaiteMetadataTest(unittest.TestCase):
 
     def test_opt_in_and_unlinked_artist_never_request_utaite(self):
         for enabled, payload, expected_includes in (
-            ("0", _musicbrainz(_relation(_PROFILE)), "aliases+tags"),
-            ("1", _musicbrainz(artist_id=_OTHER_MBID), "aliases+tags+url-rels"),
+            (False, _musicbrainz(_relation(_PROFILE)), "aliases+tags"),
+            (True, _musicbrainz(artist_id=_OTHER_MBID), "aliases+tags+url-rels"),
         ):
+            set_enabled("utaitedb", enabled)
             with (
                 self.subTest(enabled=enabled),
-                patch.dict(os.environ, {"ZENSTREAM_UTAITE_METADATA": enabled}),
                 patch.object(
                     MusicBrainzClient, "_request", return_value=payload
                 ) as request,
@@ -210,6 +222,7 @@ class UtaiteCatalogIntegrationTest(unittest.TestCase):
             command.upgrade(config, "head")
             db = DatabaseHandler("sqlite", {}, str(database_path))
             stack.callback(db.close)
+            stack.enter_context(patch("app.config.Config")).return_value.database = db
             db.execute(
                 "INSERT INTO libraries(id,name,type,directory,created_at,updated_at) "
                 "VALUES('music','Music','music',?,'now','now')",
@@ -280,17 +293,15 @@ class UtaiteCatalogIntegrationTest(unittest.TestCase):
                 lookup = utaite_metadata.ArtistLookup(http)
                 previous_projection = None
                 for flag, fetch, unavailable, has_utaite in (
-                    ("1", True, False, True),
-                    ("1", False, False, True),
-                    ("1", True, True, False),
-                    ("0", True, False, False),
+                    (True, True, False, True),
+                    (True, False, False, True),
+                    (True, True, True, True),
+                    (False, True, False, True),
                 ):
                     if unavailable:
                         lookup = utaite_metadata.ArtistLookup(http)
-                    with (
-                        patch.dict(os.environ, {"ZENSTREAM_UTAITE_METADATA": flag}),
-                        patch.object(utaite_metadata, "artist_lookup", lookup),
-                    ):
+                    set_enabled("utaitedb", flag)
+                    with patch.object(utaite_metadata, "artist_lookup", lookup):
                         ingest.ingest_locales(
                             "musicbrainz", "artist", _MBID, ["en"], force=fetch
                         )
@@ -301,7 +312,12 @@ class UtaiteCatalogIntegrationTest(unittest.TestCase):
                     metadata = response.json()["artist"]["metadata"]
                     self.assertEqual(metadata["title"], "Tagged Name")
                     self.assertIn("local-tag", metadata["tags"])
-                    self.assertEqual(metadata["images"], {})
+                    if flag:
+                        self.assertEqual(
+                            metadata["images"]["Primary"]["provider"], "utaitedb"
+                        )
+                    else:
+                        self.assertEqual(metadata["images"], {})
                     utaite = (
                         metadata.get("providers", {})
                         .get("musicbrainz", {})

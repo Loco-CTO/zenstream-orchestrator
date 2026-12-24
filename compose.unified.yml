@@ -1,0 +1,49 @@
+# Overlay for docker-compose.yml. Compose 2.24.4+ supports !override.
+services:
+  orchestrator:
+    ports: !reset []
+    environment:
+      CORS_ORIGINS:
+    volumes: !override
+      - type: bind
+        source: ${LIBRARY_PATH:?Set LIBRARY_PATH}
+        target: /media
+        read_only: true
+        bind:
+          create_host_path: false
+      - type: bind
+        source: ${METADATA_PATH:?Set METADATA_PATH to an existing directory}
+        target: /app/sqlite
+        bind:
+          create_host_path: false
+
+  player:
+    build:
+      context: ${ZENSTREAM_WEB_CONTEXT:-../zenstream}
+    environment:
+      ZENSTREAM_SAME_ORIGIN: "1"
+      HOSTNAME: 0.0.0.0
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:9086/runtime-config.js').then(r=>r.text()).then(s=>process.exit(s.includes('window.location.origin')?0:1))"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+    restart: unless-stopped
+
+  gateway:
+    image: caddy:2-alpine
+    ports:
+      - "${ZENSTREAM_BIND:-127.0.0.1}:${ZENSTREAM_PORT:-9086}:8080"
+    configs:
+      - source: gateway
+        target: /etc/caddy/Caddyfile
+    depends_on:
+      orchestrator:
+        condition: service_healthy
+      player:
+        condition: service_healthy
+    restart: unless-stopped
+
+configs:
+  gateway:
+    file: ./deploy/Caddyfile

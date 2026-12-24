@@ -830,6 +830,14 @@ class LibraryMetadataTest(unittest.TestCase):
                 file_id, first_fingerprint, first_mtime = db.execute(
                     "SELECT id,quick_fingerprint,modified_ns FROM media_files"
                 )[0]
+                db.execute(
+                    "CREATE TABLE media_sources(media_file_id TEXT,probe_payload TEXT,"
+                    "probed_at TEXT,container,duration_seconds,bitrate,width,height,video_codec,audio_codec)"
+                )
+                db.execute(
+                    "INSERT INTO media_sources(media_file_id,probe_payload,probed_at) VALUES(?,?,?)",
+                    (file_id, "old tracks", "old time"),
+                )
                 first_entity_updated_at = db.execute(
                     "SELECT updated_at FROM library_entities"
                 )[0][0]
@@ -861,6 +869,10 @@ class LibraryMetadataTest(unittest.TestCase):
                     )
                     playback.return_value.probe_entity.assert_not_called()
 
+                    self.assertEqual(
+                        db.execute("SELECT probe_payload FROM media_sources"),
+                        [("old tracks",)],
+                    )
                     video.write_bytes(b"changed content")
                     self._prepare_incremental_scan(scanner)
                     scanner._scan_movies("library-1", root, "job-1", lambda: False)
@@ -869,6 +881,12 @@ class LibraryMetadataTest(unittest.TestCase):
                         db.execute("SELECT id FROM media_files")[0][0], file_id
                     )
                     playback.return_value.probe_entity.assert_called_once()
+                    self.assertEqual(
+                        db.execute(
+                            "SELECT media_file_id,probe_payload,probed_at FROM media_sources"
+                        ),
+                        [(file_id, "{}", "")],
+                    )
         finally:
             db.close()
 
@@ -2840,7 +2858,6 @@ class LibraryMetadataTest(unittest.TestCase):
             self._prepare_incremental_scan(scanner)
             with (
                 patch("app.providers.MetadataService", return_value=service),
-                patch.object(scanner, "_enrich_music_lastfm_group"),
                 patch("app.playback.PlaybackManager"),
             ):
                 scanner._scan_music("lib", root, "job", lambda: False)
@@ -4442,6 +4459,31 @@ class LibraryMetadataTest(unittest.TestCase):
                         set(LibraryScanner._flat_movie_nfos(entries)),
                         {movie} if event == "edit" else set(),
                     )
+
+    def test_embedded_album_title_survives_local_only_scan(self):
+        db, scanner = self._scanner_db()
+        self.addCleanup(db.close)
+        self._prepare_incremental_scan(scanner)
+        scanner._music_local_metadata = {}
+        db.execute(
+            "INSERT INTO library_entities(id,library_id,entity_type,relative_path) "
+            "VALUES('album','library-1','release','Release')"
+        )
+        with (
+            tempfile.TemporaryDirectory() as directory,
+            patch.object(scanner, "_project_local_nfo") as project,
+        ):
+            root = Path(directory)
+
+            def persist():
+                return scanner._persist_nfo_metadata(
+                    "album", "release", root, [], base_document={"title": "Local Album"}
+                )
+
+            self.assertTrue(persist())
+            self.assertEqual(project.call_args.args[2]["title"], "Local Album")
+            self.assertFalse(persist())
+            project.assert_called_once()
 
     def test_removing_nfo_reprojects_before_unlinking_local_identity(self):
         db, scanner = self._scanner_db()

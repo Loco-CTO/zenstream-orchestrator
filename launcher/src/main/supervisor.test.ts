@@ -13,7 +13,7 @@ describe("backend supervisor helpers", () => {
         ORCHESTRATOR_HOST: "0.0.0.0",
         ORCHESTRATOR_PORT: "9088",
       }),
-    ).toBe("http://127.0.0.1:9088/web/");
+    ).toBe("http://127.0.0.1:9088/admin/");
   });
 
   it("removes inherited managed values before applying saved configuration", () => {
@@ -59,6 +59,9 @@ describe("backend supervisor helpers", () => {
   });
 
   it("keeps one-time bootstrap credentials out of launcher logs", () => {
+    expect(
+      launcherLogLine("GET /api/ws/catalog?ticket=private&x=y HTTP/1.1"),
+    ).toBe("GET /api/ws/catalog?<redacted> HTTP/1.1");
     expect(launcherLogLine("Username: root-admin")).toBe(
       "Username: <redacted>",
     );

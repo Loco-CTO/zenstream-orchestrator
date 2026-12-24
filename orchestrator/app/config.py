@@ -1,8 +1,10 @@
-import time
-from pathlib import Path
+import os
+import threading
 
 from alembic import command
 from alembic.config import Config as AlembicConfig
+from alembic.script import ScriptDirectory
+from app import installation, server_settings
 
 from .database import DatabaseHandler
 from .paths import PROJECT_ROOT, metadata_directory
@@ -13,154 +15,71 @@ class Config:
     _instance = None
     _isDev = True
 
-    def __new__(
-        cls,
-    ):
-        """Create a new instance of the configuration handler."""
-        if cls._instance is None:
-            cls._instance = super().__new__(cls)
+    _lock = threading.RLock()
 
-            cls._instance._initialize()
-        return cls._instance
+    def __new__(cls):
+        with cls._lock:
+            if cls._instance is None:
+                cls._instance = super().__new__(cls)
+                cls._instance._database = _DeferredDatabase()
+            return cls._instance
 
-    def _initialize(
-        self,
-    ):
-        """
-        Initialize the configuration handler.
+    def open(self):
+        with self._lock:
+            if isinstance(self._database, _DeferredDatabase):
+                directory = metadata_directory()
+                directory.mkdir(parents=True, exist_ok=True)
+                with installation.startup_lock(directory):
+                    try:
+                        self._initialize()
+                    except Exception:
+                        if not isinstance(self._database, _DeferredDatabase):
+                            self._database.close()
+                        self._database = _DeferredDatabase()
+                        raise
+            return self._database
 
-        Args:
-            logger (Logger): The logger instance.
-        """
+    def _initialize(self):
         self._base_addresses = {
             "development": "http://172.0.0.1:3000",
             "production": "https://google.com",
         }
 
-        self.create_database()
-        from app.models.admin import Admin
+        previous = self.create_database()
+        from app import setup
 
-        credentials = Admin.bootstrap()
-        if credentials:
-            print("\n=== ZENSTREAM ORCHESTRATOR ROOT ADMIN ===")
-            print(f"Username: {credentials[0]}")
-            print(f"Password: {credentials[1]}")
-            print("Save these credentials now; they are shown only once.\n")
+        server_settings.initialize(self._database)
+        self.instance_id = installation.confirm_identity(self._database, previous)
+        setup.initialize(self._database)
 
     def create_database(self):
         """Create the database handler."""
         database_directory = metadata_directory()
         database_directory.mkdir(parents=True, exist_ok=True)
         database_file = database_directory / "orchestrator.db"
+        alembic = self._alembic(database_file)
+        scripts = ScriptDirectory.from_config(alembic)
+        previous = installation.preflight(
+            database_file, self.SCHEMA_GENERATION, scripts
+        )
+        alembic.attributes["fresh_installation"] = not database_file.exists()
+        command.upgrade(alembic, "head")
         self._database = DatabaseHandler(
-            db_type="sqlite",
-            create_query={
-                "sqlite": {
-                    "users": {
-                        "create": """
-                    CREATE TABLE IF NOT EXISTS users (
-                        username TEXT UNIQUE NOT NULL,
-                        password TEXT NOT NULL
-                    )
-                """,
-                        "columns": {
-                            "username": "TEXT UNIQUE NOT NULL",
-                            "password": "TEXT NOT NULL",
-                        },
-                    },
-                    "invites": {
-                        "create": """
-                        CREATE TABLE IF NOT EXISTS invites (
-                            url TEXT UNIQUE NOT NULL
-                            )""",
-                        "columns": {"url": "TEXT UNIQUE NOT NULL"},
-                    },
-                    "syncplay_groups": {
-                        "create": """CREATE TABLE IF NOT EXISTS syncplay_groups (id TEXT PRIMARY KEY, host_user_id TEXT NOT NULL, host_name TEXT NOT NULL, allow_controls INTEGER NOT NULL DEFAULT 0, item_id TEXT, position REAL NOT NULL DEFAULT 0, playing INTEGER NOT NULL DEFAULT 0, resume INTEGER NOT NULL DEFAULT 0, revision INTEGER NOT NULL DEFAULT 0, timeline_revision INTEGER NOT NULL DEFAULT 0, media_generation INTEGER NOT NULL DEFAULT 0, media_source_id TEXT, media_source_revision TEXT, playback_rate REAL NOT NULL DEFAULT 1, anchor_position REAL NOT NULL DEFAULT 0, anchor_time REAL NOT NULL DEFAULT 0, effective_at REAL NOT NULL DEFAULT 0, playback_state TEXT NOT NULL DEFAULT 'paused', pause_reason TEXT, host_disconnected_at REAL, ended INTEGER NOT NULL DEFAULT 0, updated REAL NOT NULL)""",
-                        "columns": {
-                            "id": "TEXT",
-                            "host_user_id": "TEXT",
-                            "host_name": "TEXT",
-                            "allow_controls": "INTEGER NOT NULL DEFAULT 0",
-                            "item_id": "TEXT",
-                            "position": "REAL NOT NULL DEFAULT 0",
-                            "playing": "INTEGER NOT NULL DEFAULT 0",
-                            "resume": "INTEGER NOT NULL DEFAULT 0",
-                            "revision": "INTEGER NOT NULL DEFAULT 0",
-                            "timeline_revision": "INTEGER NOT NULL DEFAULT 0",
-                            "media_generation": "INTEGER NOT NULL DEFAULT 0",
-                            "media_source_id": "TEXT",
-                            "media_source_revision": "TEXT",
-                            "playback_rate": "REAL NOT NULL DEFAULT 1",
-                            "anchor_position": "REAL NOT NULL DEFAULT 0",
-                            "anchor_time": "REAL NOT NULL DEFAULT 0",
-                            "effective_at": "REAL NOT NULL DEFAULT 0",
-                            "playback_state": "TEXT NOT NULL DEFAULT 'paused'",
-                            "pause_reason": "TEXT",
-                            "host_disconnected_at": "REAL",
-                            "ended": "INTEGER NOT NULL DEFAULT 0",
-                            "updated": "REAL NOT NULL DEFAULT 0",
-                        },
-                    },
-                    "syncplay_members": {
-                        "create": """CREATE TABLE IF NOT EXISTS syncplay_members (group_id TEXT NOT NULL, user_id TEXT NOT NULL, participant_id TEXT NOT NULL DEFAULT '', username TEXT NOT NULL, watching_together INTEGER NOT NULL DEFAULT 1, viewing INTEGER NOT NULL DEFAULT 0, loading INTEGER NOT NULL DEFAULT 0, ready_generation INTEGER NOT NULL DEFAULT -1, presence_sequence INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (group_id, participant_id))""",
-                        "columns": {
-                            "group_id": "TEXT",
-                            "user_id": "TEXT",
-                            "participant_id": "TEXT NOT NULL DEFAULT ''",
-                            "username": "TEXT",
-                            "watching_together": "INTEGER NOT NULL DEFAULT 1",
-                            "viewing": "INTEGER NOT NULL DEFAULT 0",
-                            "loading": "INTEGER NOT NULL DEFAULT 0",
-                            "ready_generation": "INTEGER NOT NULL DEFAULT -1",
-                            "presence_sequence": "INTEGER NOT NULL DEFAULT 0",
-                        },
-                    },
-                    "syncplay_operations": {
-                        "create": """CREATE TABLE IF NOT EXISTS syncplay_operations (operation_id TEXT PRIMARY KEY, group_id TEXT NOT NULL, user_id TEXT NOT NULL, state TEXT NOT NULL)""",
-                        "columns": {
-                            "operation_id": "TEXT",
-                            "group_id": "TEXT",
-                            "user_id": "TEXT",
-                            "state": "TEXT NOT NULL",
-                        },
-                    },
-                },
-            },
-            db_file=str(database_file),
+            db_type="sqlite", create_query={}, db_file=str(database_file)
         )
 
-        # This release intentionally starts from a clean SQLAlchemy schema.
-        # Preserve the old file for recovery/debugging, then let Alembic build
-        # the fresh baseline below. WAL sidecars must move with the database.
-        if database_file.exists() and database_file.stat().st_size:
-            generation_rows = []
-            try:
-                has_schema_metadata = self._database.execute(
-                    "SELECT 1 FROM sqlite_master WHERE type='table' AND name='schema_metadata'"
-                )
-                if has_schema_metadata:
-                    generation_rows = self._database.execute(
-                        "SELECT value FROM schema_metadata WHERE key='generation'"
-                    )
-            except Exception:
-                generation_rows = []
-            generation = generation_rows[0][0] if generation_rows else None
-            if generation != self.SCHEMA_GENERATION:
-                self._database.close()
-                archive = database_file.with_name(
-                    f"{database_file.name}.pre-{time.strftime('%Y%m%d%H%M%S')}"
-                )
-                database_file.replace(archive)
-                for suffix in ("-wal", "-shm"):
-                    sidecar = Path(f"{database_file}{suffix}")
-                    if sidecar.exists():
-                        sidecar.replace(Path(f"{archive}{suffix}"))
-                self._database = DatabaseHandler(
-                    db_type="sqlite", create_query={}, db_file=str(database_file)
-                )
+        return previous
 
-        self._run_migrations()
+    @staticmethod
+    def _alembic(path):
+        alembic = AlembicConfig(str(PROJECT_ROOT / "alembic.ini"))
+        alembic.set_main_option(
+            "script_location", str(PROJECT_ROOT / "migrations").replace("%", "%%")
+        )
+        alembic.set_main_option(
+            "sqlalchemy.url", f"sqlite:///{path}".replace("%", "%%")
+        )
+        return alembic
 
     @property
     def database(self):
@@ -169,10 +88,7 @@ class Config:
 
     def _run_migrations(self):
         """Bring the configured database to the latest Alembic revision."""
-        alembic = AlembicConfig(str(PROJECT_ROOT / "alembic.ini"))
-        alembic.set_main_option("script_location", str(PROJECT_ROOT / "migrations"))
-        alembic.set_main_option("sqlalchemy.url", f"sqlite:///{self._database.db_file}")
-        command.upgrade(alembic, "head")
+        command.upgrade(self._alembic(self._database.db_file), "head")
 
     def _migrate_syncplay_members_participant_key(self):
         """Compatibility entry point for callers of the former one-off migration."""
@@ -251,9 +167,32 @@ class Config:
         return self._base_addresses["production"]
 
 
-config = Config()
+class _DeferredDatabase:
+    """Route singletons can retain this reference without opening SQLite at import."""
+
+    def __getattr__(self, name):
+        config = Config()
+        database = config.database
+        if isinstance(database, _DeferredDatabase):
+            database = config.open()
+        return getattr(database, name)
+
+
+_SECRET_KEY_PLACEHOLDER = "replace-with-a-random-secret"
+
+
+def _validate_secret_key(secret_key: str | None) -> None:
+    if not secret_key or not secret_key.strip():
+        raise RuntimeError("Environment variable `SECRET_KEY` not set")
+    if secret_key.strip() == _SECRET_KEY_PLACEHOLDER:
+        raise RuntimeError(
+            "Environment variable `SECRET_KEY` must be replaced with a random secret; "
+            "the documented placeholder is not allowed"
+        )
 
 
 def load_config() -> Config:
-    """Load the configuration handler."""
-    return Config()
+    _validate_secret_key(os.getenv("SECRET_KEY"))
+    config = Config()
+    config.open()
+    return config

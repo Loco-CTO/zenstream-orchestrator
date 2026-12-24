@@ -6,6 +6,7 @@ import { useEffect, useRef, useState } from "react";
 import {
 	IconAdjustments,
 	IconChartDonut,
+	IconDownload,
 	IconCalendar,
 	IconClock,
 	IconBrain,
@@ -24,31 +25,35 @@ import {
 	IconWebhook,
 	IconX,
 } from "@tabler/icons-react";
-import { adminFetch, clearSession, readSession, Session } from "./admin-client";
+import { apiUrl } from "../../api-url";
+import { saveSession, adminFetch, clearSession, Session } from "./admin-client";
 
 const links = [
-	["Dashboard", "/web/dashboard", IconChartDonut],
-	["Tasks", "/web/dashboard/jobs", IconClock],
-	["Libraries", "/web/dashboard/libraries", IconLibrary],
-	["Storage", "/web/dashboard/storage", IconServer],
-	["Calendar", "/web/dashboard/calendar", IconCalendar],
-	["Bazarr", "/web/dashboard/bazarr", IconLanguage],
-	["Webhooks", "/web/dashboard/webhooks", IconWebhook],
-	["Metadata", "/web/dashboard/metadata", IconDatabase],
-	["Playback", "/web/dashboard/playback", IconPlayerPlay],
-	["Lumi", "/web/dashboard/lumi", IconBrain],
-	["Intro & Outro", "/web/dashboard/intro-outro", IconSparkles],
-	["Users", "/web/dashboard/users", IconUsers],
-	["Devices", "/web/dashboard/devices", IconDeviceDesktop],
-	["Administrators", "/web/dashboard/administrators", IconShieldLock],
-	["Invites", "/web/dashboard/invites", IconKey],
-	["Profile", "/web/dashboard/profile", IconAdjustments],
+	["Dashboard", "/admin", IconChartDonut],
+	["Server settings", "/admin/settings", IconAdjustments],
+	["Tasks", "/admin/jobs", IconClock],
+	["Libraries", "/admin/libraries", IconLibrary],
+	["Downloads", "/admin/downloads", IconDownload],
+	["Storage", "/admin/storage", IconServer],
+	["Calendar", "/admin/calendar", IconCalendar],
+	["Bazarr", "/admin/bazarr", IconLanguage],
+	["Webhooks", "/admin/webhooks", IconWebhook],
+	["Providers", "/admin/providers", IconKey],
+	["Metadata", "/admin/metadata", IconDatabase],
+	["Playback", "/admin/playback", IconPlayerPlay],
+	["Lumi", "/admin/lumi", IconBrain],
+	["Intro & Outro", "/admin/intro-outro", IconSparkles],
+	["Users", "/admin/users", IconUsers],
+	["Devices", "/admin/devices", IconDeviceDesktop],
+	["Administrators", "/admin/administrators", IconShieldLock],
+	["Invites", "/admin/invites", IconKey],
+	["Profile", "/admin/profile", IconAdjustments],
 ] as const;
 
 function current(pathname: string | null, href: string) {
 	return (
-		pathname === href ||
-		(href !== "/web/dashboard" && !!pathname?.startsWith(href + "/"))
+		pathname?.replace(/\/$/, "") === href ||
+		(href !== "/admin" && !!pathname?.startsWith(href + "/"))
 	);
 }
 
@@ -61,21 +66,55 @@ export default function AdminShell({
 }: {
 	children: React.ReactNode;
 }) {
+	const pathname = usePathname()?.replace(/\/$/, "");
+	if (pathname === "/admin/login" || pathname === "/admin/setup")
+		return children;
+	return (
+		<AuthenticatedShell key={pathname?.startsWith("/web/") ? "legacy" : "admin"}>
+			{children}
+		</AuthenticatedShell>
+	);
+}
+function AuthenticatedShell({ children }: { children: React.ReactNode }) {
 	const router = useRouter();
 	const pathname = usePathname();
 	const wideContent =
-		routeMatches(pathname, "/web/dashboard/libraries/view") ||
-		routeMatches(pathname, "/web/dashboard/libraries/preview") ||
-		routeMatches(pathname, "/web/dashboard/devices");
+		routeMatches(pathname, "/admin/libraries/view") ||
+		routeMatches(pathname, "/admin/libraries/preview") ||
+		routeMatches(pathname, "/admin/devices");
+	const [root, setRoot] = useState(false);
+	const [failed, setFailed] = useState(false);
 	const [session, setSession] = useState<Session | null>(null);
 	const [drawerOpen, setDrawerOpen] = useState(false);
 	const trigger = useRef<HTMLButtonElement>(null);
 	const drawer = useRef<HTMLElement>(null);
 
 	useEffect(() => {
-		const value = readSession();
-		if (!value) router.replace("/web/login");
-		else setSession(value);
+		const controller = new AbortController();
+		const options = {
+			credentials: "include",
+			cache: "no-store",
+			signal: controller.signal,
+		} as const;
+		async function restore() {
+			const response = await fetch(apiUrl("/api/admin/profile"), options);
+			if (response.status === 401 || response.status === 403) {
+				router.replace("/admin/login/");
+
+				return;
+			}
+			if (!response.ok) throw new Error();
+			const profile = await response.json();
+			if (controller.signal.aborted) return;
+			const identity = { username: profile.username };
+			saveSession(identity);
+			setRoot(profile.is_root === true);
+			setSession(identity);
+		}
+		restore().catch(() => {
+			if (!controller.signal.aborted) setFailed(true);
+		});
+		return () => controller.abort();
 	}, [router]);
 
 	useEffect(() => {
@@ -121,7 +160,13 @@ export default function AdminShell({
 					placeItems: "center",
 				}}
 			>
-				Loading console…
+				{failed ? (
+					<button onClick={() => window.location.reload()}>
+						Unable to load administrator profile. Retry
+					</button>
+				) : (
+					"Loading console…"
+				)}
 			</main>
 		);
 	}
@@ -130,51 +175,56 @@ export default function AdminShell({
 		if (!session) return;
 		await adminFetch("/api/admin/logout", session, { method: "POST" });
 		clearSession();
-		router.replace("/web/login");
+		router.replace("/admin/login");
 	}
 
 	const renderLinks = (mobile = false) =>
-		links.map(([label, href, Icon]) => {
-			const active = current(pathname, href);
-			return (
-				<Link
-					key={href}
-					href={href}
-					aria-label={label}
-					aria-current={active ? "page" : undefined}
-					onClick={() => mobile && setDrawerOpen(false)}
-					style={
-						mobile
-							? {
-									display: "flex",
-									alignItems: "center",
-									gap: 12,
-									height: 44,
-									padding: "0 14px",
-									borderRadius: 8,
-									color: active ? "var(--primary)" : "#606060",
-									textDecoration: "none",
-								}
-							: {
-									position: "relative",
-									display: "flex",
-									alignItems: "center",
-									justifyContent: "center",
-									width: 36,
-									height: 36,
-									border: "none",
-									borderRadius: 8,
-									background: active ? "#111" : "none",
-									color: active ? "var(--primary)" : "#606060",
-									transition: "color 0.15s, background 0.15s",
-								}
-					}
-				>
-					<Icon size={16} stroke={1.6} />
-					{mobile && <span style={{ fontSize: 13 }}>{label}</span>}
-				</Link>
-			);
-		});
+		links
+			.filter(
+				([, href]) =>
+					root || (href !== "/admin/settings" && href !== "/admin/downloads"),
+			)
+			.map(([label, href, Icon]) => {
+				const active = current(pathname, href);
+				return (
+					<Link
+						key={href}
+						href={href}
+						aria-label={label}
+						aria-current={active ? "page" : undefined}
+						onClick={() => mobile && setDrawerOpen(false)}
+						style={
+							mobile
+								? {
+										display: "flex",
+										alignItems: "center",
+										gap: 12,
+										height: 44,
+										padding: "0 14px",
+										borderRadius: 8,
+										color: active ? "var(--primary)" : "#606060",
+										textDecoration: "none",
+									}
+								: {
+										position: "relative",
+										display: "flex",
+										alignItems: "center",
+										justifyContent: "center",
+										width: 36,
+										height: 36,
+										border: "none",
+										borderRadius: 8,
+										background: active ? "#111" : "none",
+										color: active ? "var(--primary)" : "#606060",
+										transition: "color 0.15s, background 0.15s",
+									}
+						}
+					>
+						<Icon size={16} stroke={1.6} />
+						{mobile && <span style={{ fontSize: 13 }}>{label}</span>}
+					</Link>
+				);
+			});
 
 	return (
 		<div
@@ -209,7 +259,7 @@ export default function AdminShell({
 						marginBottom: 10,
 					}}
 				>
-					<Link href="/web/dashboard/" aria-label="ZenStream dashboard">
+					<Link href="/admin/" aria-label="ZenStream dashboard">
 						<img
 							src="/icons/icon.png"
 							alt="ZenStream"
@@ -279,7 +329,7 @@ export default function AdminShell({
 				>
 					<IconMenu2 size={20} />
 				</button>
-				<Link href="/web/dashboard/" aria-label="ZenStream dashboard">
+				<Link href="/admin/" aria-label="ZenStream dashboard">
 					<img
 						src="/icons/icon.png"
 						alt="ZenStream"
@@ -330,7 +380,7 @@ export default function AdminShell({
 								padding: 20,
 							}}
 						>
-							<Link href="/web/dashboard/" aria-label="ZenStream dashboard">
+							<Link href="/admin/" aria-label="ZenStream dashboard">
 								<img
 									src="/icons/icon.png"
 									alt="ZenStream"

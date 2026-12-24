@@ -66,6 +66,8 @@ write_release_notes() {
 
 <!-- Include any limitations or workarounds that affect this release. -->
 
+[Downloads and release history](https://zenstream.dev/download/installer/) · [Documentation](https://zenstream.dev/docs/)
+
 ## Full changelog
 
 <details>

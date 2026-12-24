@@ -114,7 +114,66 @@ def main() -> int:
         daemon=True,
     )
     watcher.start()
-    server.run()
+    if "--unified" not in sys.argv:
+        server.run()
+        return 0 if server.started else 1
+
+    from contextlib import ExitStack
+    from pathlib import Path
+
+    from app.windows_player import route_player, running_player
+
+    root = Path(__file__).resolve().parents[2]
+    # This profile belongs to the launcher, never to the writable media mounts.
+    profile = Path(sys.argv[sys.argv.index("--unified") + 1])
+    with ExitStack() as stack:
+        try:
+            import socket
+
+            # Uvicorn's SO_REUSEADDR allows a second listener on Windows.
+            family = socket.AF_INET6 if ":" in config.host else socket.AF_INET
+            sock = stack.enter_context(socket.socket(family, socket.SOCK_STREAM))
+            if sys.platform == "win32":
+                sock.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
+            try:
+                sock.bind((config.host, config.port))
+            except OSError as exc:
+                print(
+                    f"Server error: attempting to bind {config.host}:{config.port}: {exc}",
+                    flush=True,
+                )
+                return 1
+            origin = None
+            pointer = profile / "active-player"
+            if pointer.is_file():
+                import re
+
+                digest = pointer.read_text(encoding="ascii").strip()
+                if re.fullmatch("[a-f0-9]{64}", digest):
+                    try:
+                        origin = stack.enter_context(
+                            running_player(root, server, profile / digest)
+                        )
+                    except (OSError, ValueError, RuntimeError, KeyError) as exc:
+                        print(
+                            f"Web update rejected, using bundled player: {exc}",
+                            flush=True,
+                        )
+            if origin is None:
+                origin = stack.enter_context(
+                    running_player(root, server, root / "player")
+                )
+            from app.app import app
+
+            config.app = route_player(app, origin)
+            config.interface = "asgi3"
+            # A disconnected stream can leave a pending ASGI task. Allow the
+            # lifespan hooks to flush sessions before the launcher deadline.
+            config.timeout_graceful_shutdown = 5
+            server.run(sockets=[sock])
+        except (OSError, ValueError, RuntimeError, KeyError) as exc:
+            print(f"Server error: {exc}", flush=True)
+            return 1
     return 0 if server.started else 1
 
 

@@ -1118,7 +1118,17 @@ async def catalog_socket(websocket: WebSocket):
                     await websocket.send_json({"type": "catalog.status", **payload})
                 previous = fingerprint
                 last_sent = current
-            await asyncio.sleep(2)
+            # Notice browser shutdown between status updates. Sending only
+            # every 15 seconds otherwise leaves stale tasks blocking restart.
+            try:
+                async with asyncio.timeout(2):
+                    while True:
+                        if (await websocket.receive())[
+                            "type"
+                        ] == "websocket.disconnect":
+                            return
+            except TimeoutError:
+                pass
     except (WebSocketDisconnect, RuntimeError):
         return
 
@@ -1925,18 +1935,38 @@ async def item_detail(
     limit: int | None = Query(None, ge=1, le=100),
 ):
     account, _ = await _require_account(request)
-    preferred = await run_foreground(_preferred, account, language)
     effective_page_size = min(pageSize, limit) if limit is not None else pageSize
-    result = await run_foreground(
-        catalog.detail,
-        account["id"],
-        entity_id,
-        preferred,
-        seasonId,
-        section,
-        page,
-        effective_page_size,
-    )
+
+    def load_detail():
+        # Resolve the locale in the same foreground job as the catalog reads.
+        result = catalog.detail(
+            account["id"],
+            entity_id,
+            _preferred(account, language),
+            seasonId,
+            section,
+            page,
+            effective_page_size,
+        )
+        if (
+            section in {None, "header"}
+            and view != "card"
+            and result.get("item", {}).get("type") in {"movie", "episode"}
+        ):
+            source = None
+            try:
+                source = media.stored_detail_source(entity_id)
+            except (ValueError, TypeError, AttributeError, KeyError):
+                logger.warning("Invalid stored track data for %s", entity_id)
+            if source:
+                result["playbackSource"] = source
+            else:
+                # Distinguish an unprobed item from a legacy server without this feature.
+                result["playbackSourcePending"] = True
+                media.schedule_detail_source(entity_id)
+        return result
+
+    result = await run_foreground(load_detail)
     return _catalog_response(result, view)
 
 

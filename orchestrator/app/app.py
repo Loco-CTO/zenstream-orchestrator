@@ -1,7 +1,6 @@
 import asyncio
 import contextlib
 import faulthandler
-import os
 import sys
 import time
 from contextlib import asynccontextmanager
@@ -15,7 +14,7 @@ from api.zenstream.application_routes import (
 )
 from api.zenstream.bazarr_routes import router as bazarr_router
 from api.zenstream.calendar_routes import router as calendar_router
-from api.zenstream.client_routes import prune_rate_limit_events
+from api.zenstream.client_routes import media, prune_rate_limit_events
 from api.zenstream.client_routes import router as client_router
 from api.zenstream.documentation_routes import router as documentation_router
 from api.zenstream.library_routes import router as library_router
@@ -29,6 +28,7 @@ from app.artwork_variants import stop_all as stop_artwork_variants
 from app.catalog_read_model import CatalogReadModel
 from app.client_auth import browser_origin_regex, browser_origins
 from app.config import Config, load_config
+from app.deployment_privacy import DeploymentFastAPI
 from app.discord_webhooks import run_dispatcher as run_discord_dispatcher
 from app.foreground import (
     active_auth_work,
@@ -69,28 +69,16 @@ def _database_metrics():
     return instance.database.metrics() if instance is not None else {}
 
 
-_SECRET_KEY_PLACEHOLDER = "replace-with-a-random-secret"
-
-
-def _validate_secret_key(secret_key: str | None) -> None:
-    if not secret_key or not secret_key.strip():
-        raise RuntimeError("Environment variable `SECRET_KEY` not set")
-    if secret_key.strip() == _SECRET_KEY_PLACEHOLDER:
-        raise RuntimeError(
-            "Environment variable `SECRET_KEY` must be replaced with a random secret; "
-            "the documented placeholder is not allowed"
-        )
-
-
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
     load_config()
-    _validate_secret_key(os.getenv("SECRET_KEY"))
+    _allowed_origins[:] = browser_origins()
     await asyncio.to_thread(CatalogReadModel().bootstrap)
     await lumi_host.load_saved_integration()
     library_runtime.start()
     job_scheduler.start()
     offline_runtime.start()
+    media.start_cleanup()
 
     async def maintain_sessions():
         while True:
@@ -215,7 +203,7 @@ async def lifespan(_app: FastAPI):
         await hub.shutdown()
 
 
-app = FastAPI(
+app = DeploymentFastAPI(
     title="ZenStream API",
     description=OPENAPI_DESCRIPTION,
     version=__version__,
@@ -226,9 +214,10 @@ app = FastAPI(
     openapi_tags=OPENAPI_TAGS,
 )
 
+_allowed_origins = browser_origins()
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=browser_origins(),
+    allow_origins=_allowed_origins,
     allow_origin_regex=browser_origin_regex(),
     allow_credentials=True,
     allow_methods=["*"],

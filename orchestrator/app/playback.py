@@ -183,19 +183,16 @@ class PlaybackManager:
 
     @staticmethod
     def _idle_timeout_seconds() -> float:
-        try:
-            value = float(os.getenv("PLAYBACK_SESSION_IDLE_TIMEOUT_SECONDS", "45"))
-        except (TypeError, ValueError):
-            value = 45.0
-        return max(15.0, min(value, 3600.0))
+        from app.server_settings import current
+
+        return float(current("playbackIdleSeconds"))
 
     def __init__(self, db=None, catalog=None):
         self.db = db if db is not None else Config().database
         self.catalog = catalog if catalog is not None else Catalog()
         self.access_leases = PlaybackAccessLeaseStore(self.db)
-        self._start_cleanup_thread()
 
-    def _start_cleanup_thread(self) -> None:
+    def start_cleanup(self) -> None:
         manager_type = type(self)
         with manager_type._cleanup_thread_lock:
             if manager_type._cleanup_thread and manager_type._cleanup_thread.is_alive():
@@ -662,16 +659,71 @@ class PlaybackManager:
 
     def sources(self, user_id: str, entity_id: str) -> list[dict]:
         self.catalog.require_entity(user_id, entity_id)
-        rows = self.db.execute(
-            "SELECT id,media_file_id,container,duration_seconds,bitrate,width,height,video_codec,audio_codec,probe_payload FROM media_sources WHERE entity_id=? ORDER BY id",
-            (entity_id,),
-        )
+        rows = self._source_rows(entity_id)
         if not rows:
             self.probe_entity(entity_id)
-            rows = self.db.execute(
-                "SELECT id,media_file_id,container,duration_seconds,bitrate,width,height,video_codec,audio_codec,probe_payload FROM media_sources WHERE entity_id=? ORDER BY id",
-                (entity_id,),
-            )
+            rows = self._source_rows(entity_id)
+        return self._describe_sources(entity_id, rows)
+
+    def _source_rows(self, entity_id: str, *, first_only: bool = False):
+        query = (
+            "SELECT id,media_file_id,container,duration_seconds,bitrate,width,height,"
+            "video_codec,audio_codec,probe_payload FROM media_sources "
+            "WHERE entity_id=? AND probed_at <> '' ORDER BY id"
+        )
+        return self.db.execute(query + (" LIMIT 1" if first_only else ""), (entity_id,))
+
+    def stored_detail_source(self, entity_id: str) -> dict | None:
+        """Describe the first source for an already authorized detail, without probing."""
+        rows = self._source_rows(entity_id, first_only=True)
+        if not rows:
+            return None
+        source = self._describe_sources(entity_id, rows, tracks_only=True)[0]
+        streams = []
+        for stream in source["streams"]:
+            descriptor = {
+                key: stream[key]
+                for key in (
+                    "index",
+                    "codec_type",
+                    "codec_name",
+                    "channels",
+                    "fileId",
+                    "kind",
+                )
+                if key in stream
+            }
+            descriptor["tags"] = {
+                key: stream["tags"][key]
+                for key in ("language", "title")
+                if key in stream["tags"]
+            }
+            descriptor["disposition"] = {
+                "default": (stream.get("disposition") or {}).get("default", 0)
+            }
+            streams.append(descriptor)
+        return {"id": source["id"], "streams": streams}
+
+    def schedule_detail_source(self, entity_id: str) -> None:
+        """Backfill an authorized video whose scan left no stored source."""
+        from app.metadata_services import asset_executor
+
+        def backfill():
+            # A scan or an explicit playback request may have supplied the
+            # projection while this work was queued.
+            manager = PlaybackManager()
+            if not manager._source_rows(entity_id, first_only=True):
+                manager.probe_entity(entity_id)
+
+        asset_executor.submit_once(
+            ("playback-detail-source", entity_id), backfill, blocking=False
+        )
+
+    def _describe_sources(
+        self, entity_id: str, rows, *, tracks_only: bool = False
+    ) -> list[dict]:
+        if not rows:
+            return []
 
         def normalize_stream(stream: dict) -> dict:
             value = dict(stream)
@@ -733,6 +785,8 @@ class PlaybackManager:
                 "streams": [
                     normalize_stream(stream)
                     for stream in (json.loads(row[9]).get("streams") or [])
+                    if not tracks_only
+                    or stream.get("codec_type") in {"audio", "subtitle"}
                 ]
                 + sidecars_for_media(media_paths_by_id.get(row[1], "")),
             }

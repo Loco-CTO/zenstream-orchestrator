@@ -23,6 +23,7 @@ from app.metadata_domain import (
     is_language_code_placeholder,
     locale_variants,
 )
+from app.metadata_plugins import permitted
 from app.metadata_services import (
     CATALOG_ITEM_PROJECTION_SCHEMA,
     MUSIC_ENTITY_TYPES,
@@ -31,7 +32,6 @@ from app.metadata_services import (
     _sanitize_lastfm_payload,
     merge_music_projection_fallback,
 )
-from app.models.artist_artwork import ArtistArtworkSettings
 from app.models.metadata import (
     MetadataLanguageSettings,
     iso_now,
@@ -1287,8 +1287,12 @@ class Catalog:
     def artist_artwork_references(
         self, user_id: str, entity_id: str
     ) -> list[tuple[str, int]]:
-        enabled = ArtistArtworkSettings(self.db).get()
-        if not any(enabled.values()):
+        providers = [
+            provider
+            for provider in (utaite_artwork, deezer_artwork)
+            if permitted(provider.NAME, self.db)
+        ]
+        if not providers:
             return []
         row = self.require_entity(user_id, entity_id)
         if row[3] != "artist" or not self._has_table("metadata_cache"):
@@ -1307,9 +1311,7 @@ class Catalog:
             "AND locale='' AND expires_at>?"
         )
         references = []
-        for provider in (utaite_artwork, deezer_artwork):
-            if not enabled[provider.NAME]:
-                continue
+        for provider in providers:
             field = f"$.{provider.RELATION_ID_FIELD}"
             relation = (
                 "CASE WHEN json_valid(payload) "

@@ -104,6 +104,34 @@ class CandidateFirstWorkflowTest(unittest.TestCase):
         self.assertLess(snapshot_check, stage_snapshot)
         self.assertLess(stage_snapshot, commit_candidate)
 
+    def test_coordinated_release_pins_the_verified_web_build(self) -> None:
+        workflow = RELEASE.read_text(encoding="utf-8")
+        candidate = job_block(workflow, "candidate")
+        version_check = candidate.index('if [[ "$web_version" != "$version" ]]')
+        stage_pin = candidate.index("git add deploy/web-revision.txt")
+        commit = candidate.index('git commit -m "chore: release $tag"')
+        self.assertIn("repos/Loco-CTO/zenstream/contents/package.json", candidate)
+        self.assertLess(version_check, stage_pin)
+        self.assertLess(stage_pin, commit)
+        self.assertIn("Get-Content deploy/web-revision.txt", workflow)
+
+    def test_preview_compose_uses_the_matching_sealed_images(self) -> None:
+        candidate = job_block(RELEASE.read_text(encoding="utf-8"), "candidate")
+        self.assertIn("image: ghcr.io/loco-cto/zenstream:$tag", candidate)
+        self.assertIn("image: ghcr.io/loco-cto/zenstream-orchestrator:$tag", candidate)
+        self.assertLess(
+            candidate.index("git add compose.server.yaml"),
+            candidate.index('git commit -m "chore: release $tag"'),
+        )
+        image_workflow = (
+            ROOT / ".github" / "workflows" / "server-image.yml"
+        ).read_text(encoding="utf-8")
+        self.assertIn(".isDraft and .isPrerelease", image_workflow)
+        self.assertIn(".targetCommitish == env.GITHUB_SHA", image_workflow)
+        self.assertIn('test "$GITHUB_REF" = "refs/tags/$tag"', image_workflow)
+        compose = (ROOT / "compose.server.yaml").read_text(encoding="utf-8")
+        self.assertIn("(preview && api.version !== web.version)", compose)
+
     def test_reusable_ci_checks_explicit_candidate_sha(self) -> None:
         coverage = (ROOT / ".github" / "workflows" / "coverage.yml").read_text(
             encoding="utf-8"

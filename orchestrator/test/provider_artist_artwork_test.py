@@ -16,9 +16,9 @@ from api.zenstream import client_routes, library_routes
 from app import deezer_artwork, utaite_artwork, utaite_metadata
 from app.catalog import Catalog
 from app.database import DatabaseHandler
+from app.metadata_plugins import permitted, set_enabled
 from app.metadata_services import MetadataIngestService
 from app.models.admin import ADMIN_SESSION_COOKIE, Admin
-from app.models.artist_artwork import ArtistArtworkSettings
 from app.models.metadata import MetadataCache, MetadataLanguageSettings
 from app.offline_bundle import artwork_descriptors
 from app.providers import MetadataService, MusicBrainzClient
@@ -99,7 +99,7 @@ class ProviderArtistArtworkTest(unittest.TestCase):
         )
 
         # Use the actual Admin database/login and router authentication boundary.
-        for target in ("app.models.admin.Config", "app.models.artist_artwork.Config"):
+        for target in ("app.models.admin.Config", "app.config.Config"):
             self.stack.enter_context(patch(target)).return_value.database = self.db
         root = Admin("fixture-root")
         self.assertTrue(root.create(root.username, "fixture-password"))
@@ -124,8 +124,8 @@ class ProviderArtistArtworkTest(unittest.TestCase):
         self.stack.enter_context(
             patch.object(client_routes, "_require_access", side_effect=self._access)
         )
-        self.stack.enter_context(
-            patch.dict(os.environ, {"ZENSTREAM_UTAITE_METADATA": "0"})
+        self.utaite_text = self.stack.enter_context(
+            patch.object(utaite_metadata.artist_lookup, "get", return_value=None)
         )
 
         app = FastAPI()
@@ -187,11 +187,15 @@ class ProviderArtistArtworkTest(unittest.TestCase):
         return response
 
     def _save(self, **settings):
-        result = self.client.patch(
-            _SETTINGS, json={**_OFF, **settings}, headers={"Origin": _ORIGIN}
-        )
-        self.assertEqual(result.status_code, 200, result.text)
-        return result.json()
+        for provider, enabled in {**_OFF, **settings}.items():
+            result = self.client.put(
+                "/api/admin/metadata/providers/" + provider,
+                json={"enabled": enabled},
+                headers={"Origin": _ORIGIN},
+            )
+            self.assertEqual(result.status_code, 200, result.text)
+            self.assertEqual(result.json()["enabled"], enabled)
+        return self.client.get(_SETTINGS).json()
 
     def _refresh(self):
         self.ingest.ingest_locales("musicbrainz", "artist", _MBID, ["en"], force=True)
@@ -268,58 +272,49 @@ class ProviderArtistArtworkTest(unittest.TestCase):
             ).status_code,
             401,
         )
-        self.assertEqual(ArtistArtworkSettings(self.db).get(), _OFF)
+        self.assertEqual({name: permitted(name, self.db) for name in _OFF}, _OFF)
 
-    def test_partial_saves_preserve_other_switch_and_return_full_state(self):
+    def test_legacy_artwork_endpoint_cannot_enable_utaite_text(self):
         headers = {"Origin": _ORIGIN}
-        for first, second in (
-            ({"deezer": False}, {"utaitedb": True}),
-            ({"utaitedb": True}, {"deezer": False}),
-        ):
-            with self.subTest(first=first):
-                initial = self._save(deezer=True)
-                first_response = self.client.patch(
-                    _SETTINGS, json=first, headers=headers
-                )
-                self.assertEqual(first_response.status_code, 200)
-                self.assertEqual(first_response.json(), {**initial, **first})
-                second_response = self.client.patch(
-                    _SETTINGS, json=second, headers=headers
-                )
-                self.assertEqual(second_response.status_code, 200)
-                self.assertEqual(
-                    second_response.json(), {"deezer": False, "utaitedb": True}
-                )
-                self.assertEqual(
-                    self.client.get(_SETTINGS).json(), second_response.json()
-                )
-                # A deliberately edited same switch still follows the latest explicit save.
-                explicit = self.client.patch(
-                    _SETTINGS, json={"deezer": True}, headers=headers
-                )
-                self.assertEqual(explicit.json(), {"deezer": True, "utaitedb": True})
+        blocked = self.client.patch(
+            _SETTINGS, json={"utaitedb": True, "deezer": True}, headers=headers
+        )
+        self.assertEqual(blocked.status_code, 409)
+        self.assertEqual(self.client.get(_SETTINGS).json(), _OFF)
+        self._save(utaitedb=True)
+        self.assertEqual(
+            self.client.patch(_SETTINGS, json={"deezer": True}, headers=headers).json(),
+            {"deezer": True, "utaitedb": True},
+        )
+        self.assertEqual(
+            self.client.patch(
+                _SETTINGS, json={"utaitedb": False}, headers=headers
+            ).json(),
+            {"deezer": True, "utaitedb": False},
+        )
 
     def test_partial_saves_are_atomic_across_sqlite_connections(self):
         other = DatabaseHandler("sqlite", {}, str(self.dbpath))
         self.addCleanup(other.close)
-        settings = ArtistArtworkSettings(self.db)
-        other_settings = ArtistArtworkSettings(other)
         with ThreadPoolExecutor(max_workers=2) as pool:
             for _ in range(6):
-                settings.update({"deezer": True, "utaitedb": False})
+                set_enabled("deezer", True, self.db)
+                set_enabled("utaitedb", False, self.db)
                 barrier = Barrier(2, timeout=5)
 
-                def update(writer, changes, barrier=barrier):
+                def update(db, provider, enabled, barrier=barrier):
                     barrier.wait()
-                    return writer.update(changes)
+                    set_enabled(provider, enabled, db)
 
-                disable = pool.submit(update, settings, {"deezer": False})
-                enable = pool.submit(update, other_settings, {"utaitedb": True})
-                results = [disable.result(timeout=5), enable.result(timeout=5)]
+                disable = pool.submit(update, self.db, "deezer", False)
+                enable = pool.submit(update, other, "utaitedb", True)
+                disable.result(timeout=5)
+                enable.result(timeout=5)
                 expected = {"deezer": False, "utaitedb": True}
-                self.assertIn(expected, results)
-                self.assertEqual(settings.get(), expected)
-                self.assertEqual(other_settings.get(), expected)
+                for db in (self.db, other):
+                    self.assertEqual(
+                        {name: permitted(name, db) for name in _OFF}, expected
+                    )
 
     def test_both_providers_persist_and_serve_marker_free_versioned_images(self):
         for provider, artist_id in (("deezer", 42), ("utaitedb", 52)):
@@ -328,9 +323,13 @@ class ProviderArtistArtworkTest(unittest.TestCase):
                     self._save(**{provider: True}), {**_OFF, provider: True}
                 )
                 reopened = DatabaseHandler("sqlite", {}, str(self.dbpath))
-                self.assertTrue(ArtistArtworkSettings(reopened).get()[provider])
+                self.assertTrue(permitted(provider, reopened))
                 reopened.close()
                 self._refresh()
+                if provider == "utaitedb":
+                    self.utaite_text.assert_called_once_with(artist_id)
+                else:
+                    self.utaite_text.assert_not_called()
                 self.assertEqual(
                     self.musicbrainz.call_args.args[1]["inc"], "aliases+tags+url-rels"
                 )
@@ -416,6 +415,25 @@ class ProviderArtistArtworkTest(unittest.TestCase):
                     )
                 self.assertTrue(saved.exists())
                 self.calls.clear()
+
+    def test_disabling_a_portrait_provider_stops_the_image_request(self):
+        for provider, artist_id, lookup in (
+            ("deezer", 42, deezer_artwork.DeezerArtwork),
+            ("utaitedb", 52, utaite_artwork.UtaiteArtwork),
+        ):
+            with self.subTest(provider=provider):
+                self._save(**{provider: True})
+
+                def respond(request, provider=provider):
+                    self.assertIn(request.url.host, {"api.deezer.com", "utaitedb.net"})
+                    set_enabled(provider, False, self.db)
+                    return self._vendor(request)
+
+                self.calls.clear()
+                self.assertIsNone(
+                    lookup(httpx.MockTransport(respond)).get(artist_id, self.db)
+                )
+                self.assertEqual(len(self.calls), 1)
 
     def test_existing_art_and_identity_conflicts_never_fetch_provider(self):
         self._save(deezer=True, utaitedb=True)

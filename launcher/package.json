@@ -1,5 +1,6 @@
 {
   "name": "zenstream-orchestrator-launcher",
+  "homepage": "https://zenstream.dev/download/installer/",
   "version": "1.12.1",
   "private": true,
   "description": "Windows launcher for ZenStream Orchestrator",

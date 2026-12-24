@@ -73,4 +73,25 @@ fi
 
 docker compose --project-name "$project_name" exec -T orchestrator python -c \
   "import sqlite3; connection=sqlite3.connect('/app/sqlite/orchestrator.db'); rows=connection.execute('SELECT version_num FROM alembic_version').fetchall(); assert len(rows) == 1 and rows[0][0], rows; print('SQLite initialized at Alembic revision', rows[0][0])"
-echo "Orchestrator production container passed the SQLite readiness smoke."
+python - "$port" <<'PY'
+import sys
+import urllib.request
+
+base_url = f"http://127.0.0.1:{sys.argv[1]}"
+for path, request_headers, status in (
+    ("/web/login/", {}, 200),
+    ("/web/login/", {"Range": "bytes=0-15"}, 206),
+    ("/assets/icons/icon.png", {}, 200),
+):
+    request = urllib.request.Request(base_url + path, headers=request_headers)
+    with urllib.request.urlopen(request, timeout=5) as response:
+        assert response.status == status, (path, response.status)
+        assert response.headers.get_all("X-Robots-Tag") == [
+            "noindex, nofollow, noarchive, nosnippet, noimageindex"
+        ], path
+        assert response.headers.get_all("Referrer-Policy") == ["no-referrer"], path
+        if status == 206:
+            assert response.headers["Content-Range"].startswith("bytes 0-15/"), path
+            assert len(response.read()) == 16, path
+PY
+echo "Orchestrator production container passed the SQLite readiness and deployment privacy checks."

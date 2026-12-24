@@ -12,37 +12,55 @@ on:
         default: ""
 permissions:
   contents: read
-  packages: write
 jobs:
-  linux:
+  verify-draft:
+    if: inputs.draft_tag != '' || (inputs.publish && startsWith(github.ref, 'refs/heads/release-candidate/'))
     runs-on: ubuntu-latest
+    permissions:
+      # GitHub exposes unpublished release assets only to a token that can edit releases.
+      contents: write
+    outputs:
+      sha: ${{ steps.verify.outputs.sha }}
+      tag: ${{ steps.verify.outputs.tag }}
     steps:
-      - name: Resolve the exact server source
-        id: source
+      - name: Verify the sealed preview draft
+        id: verify
         env:
           GH_TOKEN: ${{ github.token }}
           DRAFT_TAG: ${{ inputs.draft_tag }}
           PUBLISH: ${{ inputs.publish }}
         run: |
           set -euo pipefail
-          sha="$GITHUB_SHA"
-          if [[ -n "$DRAFT_TAG" ]]; then
-            [[ "$DRAFT_TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+-rc\.[1-9][0-9]*$ ]]
-            if [[ "$PUBLISH" == true ]]; then
-              test "$GITHUB_REF" = refs/heads/main
-            fi
-            sha="$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/release-candidate/$DRAFT_TAG" --jq .object.sha)"
+          tag="${DRAFT_TAG:-${GITHUB_REF#refs/heads/release-candidate/}}"
+          [[ "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+-rc\.[1-9][0-9]*$ ]]
+          if [[ "$PUBLISH" == true && "$GITHUB_REF" != "refs/heads/release-candidate/$tag" ]]; then
+            test "$GITHUB_REF" = refs/heads/main
           fi
+          sha="$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/release-candidate/$tag" --jq .object.sha)"
           [[ "$sha" =~ ^[a-f0-9]{40}$ ]]
+          export SOURCE_SHA="$sha"
+          gh release view "$tag" --repo "$GITHUB_REPOSITORY" --json isDraft,isPrerelease,targetCommitish,assets |
+            jq -e '.isDraft and .isPrerelease and .targetCommitish == env.SOURCE_SHA and any(.assets[]; .name == "release-verification.txt")'
+          seal="$(gh release download "$tag" --repo "$GITHUB_REPOSITORY" --pattern release-verification.txt --output -)"
+          test "${seal%%$'\n'*}" = "$SOURCE_SHA"
           echo "sha=$sha" >> "$GITHUB_OUTPUT"
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+  linux:
+    needs: verify-draft
+    if: ${{ !cancelled() && (needs.verify-draft.result == 'success' || needs.verify-draft.result == 'skipped') }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    steps:
       - uses: actions/checkout@v7
         with:
-          ref: ${{ steps.source.outputs.sha }}
+          ref: ${{ needs.verify-draft.outputs.sha || github.sha }}
           persist-credentials: false
       - name: Read coordinated revisions
         env:
-          DRAFT_TAG: ${{ inputs.draft_tag }}
-          SOURCE_SHA: ${{ steps.source.outputs.sha }}
+          DRAFT_TAG: ${{ needs.verify-draft.outputs.tag }}
+          SOURCE_SHA: ${{ needs.verify-draft.outputs.sha || github.sha }}
         run: |
           set -euo pipefail
           test "$(git rev-parse HEAD)" = "$SOURCE_SHA"
@@ -70,19 +88,15 @@ jobs:
         if: inputs.publish
         env:
           GH_TOKEN: ${{ github.token }}
-          DRAFT_TAG: ${{ inputs.draft_tag }}
-          SOURCE_SHA: ${{ steps.source.outputs.sha }}
+          DRAFT_TAG: ${{ needs.verify-draft.outputs.tag }}
+          SOURCE_SHA: ${{ needs.verify-draft.outputs.sha || github.sha }}
         run: |
           set -euo pipefail
           [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-rc\.[1-9][0-9]*)?$ ]]
           tag="v$VERSION"
-          if [[ "$GITHUB_REF" == "refs/heads/release-candidate/$tag" || "$DRAFT_TAG" == "$tag" ]]; then
-            [[ "$VERSION" == *-rc.* ]]
+          if [[ -n "$DRAFT_TAG" ]]; then
+            test "$DRAFT_TAG" = "$tag"
             test "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/release-candidate/$tag" --jq .object.sha)" = "$SOURCE_SHA"
-            gh release view "$tag" --repo "$GITHUB_REPOSITORY" --json isDraft,isPrerelease,targetCommitish,assets |
-              jq -e '.isDraft and .isPrerelease and .targetCommitish == env.SOURCE_SHA and any(.assets[]; .name == "release-verification.txt")'
-            seal="$(gh release download "$tag" --repo "$GITHUB_REPOSITORY" --pattern release-verification.txt --output -)"
-            test "${seal%%$'\n'*}" = "$SOURCE_SHA"
           else
             test "$GITHUB_REF" = "refs/tags/$tag"
           fi

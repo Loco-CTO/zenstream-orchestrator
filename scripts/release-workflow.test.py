@@ -130,6 +130,13 @@ class CandidateFirstWorkflowTest(unittest.TestCase):
         self.assertIn(".targetCommitish == env.SOURCE_SHA", image_workflow)
         self.assertIn('test "${seal%%$\'\\n\'*}" = "$SOURCE_SHA"', image_workflow)
         self.assertIn('test "$GITHUB_REF" = refs/heads/main', image_workflow)
+        seal_check = job_block(image_workflow, "verify-draft")
+        image_build = job_block(image_workflow, "linux")
+        self.assertIn("contents: write", seal_check)
+        self.assertNotIn("packages: write", seal_check)
+        self.assertIn("needs: verify-draft", image_build)
+        self.assertIn("contents: read", image_build)
+        self.assertNotIn("contents: write", image_build)
         self.assertIn(
             'sudo -- "$(command -v python3)" scripts/smoke-unified.py', image_workflow
         )

@@ -1,7 +1,6 @@
 import asyncio
 import contextlib
 import math
-import re
 import threading
 import time
 from dataclasses import dataclass, field
@@ -805,7 +804,7 @@ async def dashboard(request: Request, path: str = ""):
             else route
         )
         if all(
-            re.fullmatch(r"-*[a-zA-Z0-9][a-zA-Z0-9-]*", part)
+            part.isascii() and part.replace("-", "").isalnum()
             for part in target.split("/")
             if part
         ):

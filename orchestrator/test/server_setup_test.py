@@ -90,6 +90,20 @@ class ServerSetupTest(unittest.TestCase):
                 self.assertEqual(self.client.head(f"/{route}/").status_code, 200)
             response = self.client.get("/web/dashboard/?id=123", follow_redirects=False)
             self.assertEqual(response.headers["location"], "/admin/?id=123")
+            for segment in ("--legacy-2", "---", "日本語"):
+                folder = self.root / "admin" / segment
+                folder.mkdir()
+                (folder / "index.html").write_text(segment, encoding="utf-8")
+                response = self.client.get(
+                    f"/web/dashboard/{segment}/?id=123", follow_redirects=False
+                )
+                if segment == "--legacy-2":
+                    self.assertEqual(response.status_code, 307)
+                    self.assertEqual(
+                        response.headers["location"], "/admin/--legacy-2/?id=123"
+                    )
+                else:
+                    self.assertNotIn("location", response.headers)
             self.assertEqual(self.client.get("/admin").text, "admin")
             self.assertEqual(self.client.get("/admin/unknown/").status_code, 404)
             (self.root / "private.txt").write_text("private")

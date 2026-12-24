@@ -123,9 +123,9 @@ class CandidateFirstWorkflowTest(unittest.TestCase):
             candidate.index("git add compose.server.yaml"),
             candidate.index('git commit -m "chore: release $tag"'),
         )
-        image_workflow = (ROOT / ".github" / "workflows" / "server-image.yml").read_text(
-            encoding="utf-8"
-        )
+        image_workflow = (
+            ROOT / ".github" / "workflows" / "server-image.yml"
+        ).read_text(encoding="utf-8")
         self.assertIn(".isDraft and .isPrerelease", image_workflow)
         self.assertIn(".targetCommitish == env.GITHUB_SHA", image_workflow)
         self.assertIn('test "$GITHUB_REF" = "refs/tags/$tag"', image_workflow)

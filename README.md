@@ -171,6 +171,8 @@ Edit and save the draft's highlights, upgrade notes, features, fixes, and known 
 
 RCs are GitHub prereleases with Windows artifacts signed when signing is configured. To test a published RC on Windows, use its versioned installer or portable executable. Stable publication checks the recorded `main` and `stable` branch bases before promotion.
 
+To stage the Linux image for a sealed RC, run **Prepare server image** with `publish` enabled on its release-candidate branch. To use the workflow from `main`, also set `draft_tag` to the sealed draft's tag. The workflow builds the exact candidate and its pinned Web revision, exercises them together, and checks the draft seal before pushing the image.
+
 After publication, the workflow updates the `preview` branch to the highest published RC that includes the current `stable` commit and has a higher version. When no RC qualifies, `preview` points to `stable`. Use this workflow-managed branch for source deployments and keep independent changes on a separate branch.
 
 ## License

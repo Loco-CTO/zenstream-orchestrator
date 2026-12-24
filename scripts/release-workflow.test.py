@@ -127,7 +127,12 @@ class CandidateFirstWorkflowTest(unittest.TestCase):
             ROOT / ".github" / "workflows" / "server-image.yml"
         ).read_text(encoding="utf-8")
         self.assertIn(".isDraft and .isPrerelease", image_workflow)
-        self.assertIn(".targetCommitish == env.GITHUB_SHA", image_workflow)
+        self.assertIn(".targetCommitish == env.SOURCE_SHA", image_workflow)
+        self.assertIn('test "${seal%%$\'\\n\'*}" = "$SOURCE_SHA"', image_workflow)
+        self.assertIn('test "$GITHUB_REF" = refs/heads/main', image_workflow)
+        self.assertIn(
+            'sudo -- "$(command -v python3)" scripts/smoke-unified.py', image_workflow
+        )
         self.assertIn('test "$GITHUB_REF" = "refs/tags/$tag"', image_workflow)
         compose = (ROOT / "compose.server.yaml").read_text(encoding="utf-8")
         self.assertIn("(preview && api.version !== web.version)", compose)

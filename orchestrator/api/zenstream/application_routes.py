@@ -804,7 +804,9 @@ async def dashboard(request: Request, path: str = ""):
             else route
         )
         if all(
-            part.isascii() and part.replace("-", "").isalnum()
+            part.isascii()
+            and any(character.isalnum() for character in part)
+            and all(character.isalnum() or character == "-" for character in part)
             for part in target.split("/")
             if part
         ):

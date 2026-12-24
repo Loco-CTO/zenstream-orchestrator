@@ -46,6 +46,8 @@ On Windows stop the launcher. Obtain the release's verified `update-player.ps1` 
 ./update-player.ps1 -Profile $launcherDirectory -Archive $downloadedZip -Sha256 $officialDigest
 ```
 
+Stable servers accept stable players from the 1.13 line. For an RC server, pass its full version, for example `-ServerVersion '1.13.0-rc.1'`, and use a player archive with that exact version.
+
 The script checks the archive before extraction and atomically selects a new directory. The server verifies the player at startup and can fall back to its bundle. To recover stop the launcher, run `./update-player.ps1 -Profile $launcherDirectory -Rollback` and restart. Staged directories remain on disk.
 
 On Docker save any current override. Copy the official Web image digest from the verified release into `compose.player.yaml` and retain that file in future Compose commands.

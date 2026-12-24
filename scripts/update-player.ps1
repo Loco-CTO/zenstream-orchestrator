@@ -14,7 +14,10 @@ if ($Rollback) {
     if (Test-Path -LiteralPath $active) { Remove-Item -LiteralPath $active }
     return
 }
-if ($ServerVersion -notmatch '^1\.13\.\d+$') { throw 'This installer supports the stable 1.13 line only.' }
+$stableVersion = '^1\.13\.\d+$'
+$previewVersion = '^1\.13\.\d+-rc\.[1-9]\d*$'
+$previewServer = $ServerVersion -cmatch $previewVersion
+if (!$previewServer -and $ServerVersion -cnotmatch $stableVersion) { throw 'This installer supports the ZenStream 1.13 line only.' }
 $archivePath = (Resolve-Path -LiteralPath $Archive).Path
 $expected = $Sha256.ToLowerInvariant()
 Add-Type -AssemblyName System.IO.Compression.FileSystem
@@ -28,7 +31,8 @@ try {
     if (Test-Path -LiteralPath $target) { throw 'Already staged. Use a fresh verified archive or restore the bundled player.' }
     [IO.Compression.ZipFile]::ExtractToDirectory($archivePath,$pending)
     $version = (Get-Content -Raw -LiteralPath (Join-Path $pending 'player.json') | ConvertFrom-Json).version
-    if ($version -notmatch '^1\.13\.\d+$') { throw 'Incompatible player' }
+    if (($previewServer -and $version -cne $ServerVersion) -or
+        (!$previewServer -and $version -cnotmatch $stableVersion)) { throw 'Incompatible player' }
     foreach ($file in @('server.js','.next/BUILD_ID','public/sw.js','node_modules/next/package.json')) {
         if (!(Test-Path -LiteralPath (Join-Path $pending $file) -PathType Leaf)) { throw "Missing $file" }
     }

@@ -66,8 +66,10 @@ services:
             const web=await (await fetch("http://127.0.0.1:9086/zenstream-web.json")).json()
             const api=await (await fetch("http://orchestrator:9088/api/version")).json()
             const runtime=await (await fetch("http://127.0.0.1:9086/runtime-config.js")).text()
-            if(web.apiVersion!==2 || !/^1\.13\.\d+$$/.test(api.version) ||
-               !/^1\.13\.\d+$$/.test(web.version) || !runtime.includes("window.location.origin"))
+            const version = /^1\.13\.\d+(?:-rc\.[1-9]\d*)?$$/
+            const preview = api.version?.includes("-rc.") || web.version?.includes("-rc.")
+            if(web.apiVersion!==2 || !version.test(api.version) || !version.test(web.version) ||
+               (preview && api.version !== web.version) || !runtime.includes("window.location.origin"))
               throw Error("Incompatible server and Web player")
           })()
       interval: 10s

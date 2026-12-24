@@ -33,14 +33,20 @@ jobs:
           docker build -t zenstream-api:verify .
           docker build -t zenstream-player:verify .build/web
           python3 scripts/smoke-unified.py --release --web .build/web --images zenstream-api:verify zenstream-player:verify
-      - name: Publish only on explicitly approved version tags
+      - name: Publish only a tagged build or its sealed preview draft
         if: inputs.publish
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
-          test "$GITHUB_REF" = "refs/tags/v$VERSION"
+          [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-rc\.[1-9][0-9]*)?$ ]]
+          tag="v$VERSION"
+          if [[ "$GITHUB_REF" == "refs/heads/release-candidate/$tag" && "$VERSION" == *-rc.* ]]; then
+            gh release view "$tag" --repo "$GITHUB_REPOSITORY" --json isDraft,isPrerelease,targetCommitish,assets |
+              jq -e '.isDraft and .isPrerelease and .targetCommitish == env.GITHUB_SHA and any(.assets[]; .name == "release-verification.txt")'
+          else
+            test "$GITHUB_REF" = "refs/tags/$tag"
+          fi
           image=ghcr.io/loco-cto/zenstream-orchestrator
           echo "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
           docker tag zenstream-api:verify "$image:v$VERSION"

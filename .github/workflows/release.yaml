@@ -223,6 +223,12 @@ jobs:
               fi
               printf '%s\n' "$web_sha" > deploy/web-revision.txt
               git add deploy/web-revision.txt
+              if [[ "$RELEASE_ACTION" == prepare-rc ]]; then
+                sed -i -E 's#(image: ghcr.io/loco-cto/zenstream(-orchestrator)?):v[0-9]+\.[0-9]+\.[0-9]+(-rc\.[1-9][0-9]*)?$#\1:'"$tag"'#' compose.server.yaml
+                grep -Fxq "    image: ghcr.io/loco-cto/zenstream:$tag" compose.server.yaml
+                grep -Fxq "    image: ghcr.io/loco-cto/zenstream-orchestrator:$tag" compose.server.yaml
+                git add compose.server.yaml
+              fi
             fi
             sed -i "s/^__version__ = \"$current_version\"$/__version__ = \"$version\"/" orchestrator/version.py
             npm version "$version" --no-git-tag-version --allow-same-version --prefix launcher

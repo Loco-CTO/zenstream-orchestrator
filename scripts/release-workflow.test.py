@@ -115,6 +115,21 @@ class CandidateFirstWorkflowTest(unittest.TestCase):
         self.assertLess(stage_pin, commit)
         self.assertIn("Get-Content deploy/web-revision.txt", workflow)
 
+    def test_preview_compose_uses_the_matching_sealed_images(self) -> None:
+        candidate = job_block(RELEASE.read_text(encoding="utf-8"), "candidate")
+        self.assertIn("image: ghcr.io/loco-cto/zenstream:$tag", candidate)
+        self.assertIn("image: ghcr.io/loco-cto/zenstream-orchestrator:$tag", candidate)
+        self.assertLess(
+            candidate.index("git add compose.server.yaml"),
+            candidate.index('git commit -m "chore: release $tag"'),
+        )
+        image_workflow = (ROOT / ".github" / "workflows" / "server-image.yml").read_text(
+            encoding="utf-8"
+        )
+        self.assertIn(".isDraft and .isPrerelease", image_workflow)
+        self.assertIn(".targetCommitish == env.GITHUB_SHA", image_workflow)
+        self.assertIn('test "$GITHUB_REF" = "refs/tags/$tag"', image_workflow)
+
     def test_reusable_ci_checks_explicit_candidate_sha(self) -> None:
         coverage = (ROOT / ".github" / "workflows" / "coverage.yml").read_text(
             encoding="utf-8"

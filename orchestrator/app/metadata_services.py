@@ -360,7 +360,7 @@ class MetadataAssetExecutor:
         self.submit_future(key, work)
         return "pending"
 
-    def submit_once(self, key: tuple, work) -> str:
+    def submit_once(self, key: tuple, work, *, blocking: bool = True) -> str | None:
         """Submit read-triggered repair work once during the state window."""
         with self._lock:
             self._prune_states_locked()
@@ -372,7 +372,8 @@ class MetadataAssetExecutor:
             if state in {"pending", "complete", "failed"}:
                 self._coalesced_count += 1
                 return state
-        self._pending_capacity.acquire()
+        if not self._pending_capacity.acquire(blocking=blocking):
+            return None
         with self._lock:
             self._prune_states_locked()
             current = self._pending.get(key)

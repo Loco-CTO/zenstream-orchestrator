@@ -574,6 +574,7 @@ class ClientCatalogPerformanceRouteTest(unittest.TestCase):
             patch.object(
                 client_routes.media, "stored_detail_source", return_value=source
             ) as read,
+            patch.object(client_routes.media, "schedule_detail_source") as schedule,
         ):
             for kind, section, expected in [
                 ("movie", "header", True),
@@ -600,6 +601,7 @@ class ClientCatalogPerformanceRouteTest(unittest.TestCase):
                 )
             self.assertEqual(read.call_count, 2)
             self.assertEqual(jobs.await_count, 4)
+            schedule.assert_not_called()
             read.return_value = None
             detail.return_value = {"item": {"type": "movie"}}
             result = asyncio.run(
@@ -609,6 +611,7 @@ class ClientCatalogPerformanceRouteTest(unittest.TestCase):
             )
             self.assertTrue(result["playbackSourcePending"])
             self.assertNotIn("playbackSource", result)
+            schedule.assert_called_once_with("video")
 
     def test_card_view_is_additive_and_does_not_mutate_legacy_payload(self):
         item = {

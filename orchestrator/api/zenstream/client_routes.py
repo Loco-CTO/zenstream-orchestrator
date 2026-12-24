@@ -1961,6 +1961,7 @@ async def item_detail(
             else:
                 # Distinguish an unprobed item from a legacy server without this feature.
                 result["playbackSourcePending"] = True
+                media.schedule_detail_source(entity_id)
         return result
 
     result = await run_foreground(load_detail)

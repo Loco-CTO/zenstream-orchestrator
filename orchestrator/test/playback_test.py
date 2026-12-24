@@ -14,6 +14,24 @@ from fastapi import HTTPException
 
 
 class PlaybackTest(unittest.TestCase):
+    def test_detail_source_backfill_coalesces_repeated_header_reads(self):
+        from app.metadata_services import MetadataAssetExecutor
+
+        executor = MetadataAssetExecutor(max_workers=1)
+        manager = MagicMock()
+        manager._source_rows.return_value = []
+        try:
+            with (
+                patch("app.metadata_services.asset_executor", executor),
+                patch("app.playback.PlaybackManager", return_value=manager),
+            ):
+                PlaybackManager.schedule_detail_source(manager, "video")
+                PlaybackManager.schedule_detail_source(manager, "video")
+                executor.drain(2)
+                manager.probe_entity.assert_called_once_with("video")
+        finally:
+            executor.shutdown()
+
     def test_mutagen_audio_probe_returns_playback_source_shape(self):
         info = SimpleNamespace(
             length=123.5,

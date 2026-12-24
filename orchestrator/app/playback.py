@@ -704,6 +704,21 @@ class PlaybackManager:
             streams.append(descriptor)
         return {"id": source["id"], "streams": streams}
 
+    def schedule_detail_source(self, entity_id: str) -> None:
+        """Backfill an authorized video whose scan left no stored source."""
+        from app.metadata_services import asset_executor
+
+        def backfill():
+            # A scan or an explicit playback request may have supplied the
+            # projection while this work was queued.
+            manager = PlaybackManager()
+            if not manager._source_rows(entity_id, first_only=True):
+                manager.probe_entity(entity_id)
+
+        asset_executor.submit_once(
+            ("playback-detail-source", entity_id), backfill, blocking=False
+        )
+
     def _describe_sources(
         self, entity_id: str, rows, *, tracks_only: bool = False
     ) -> list[dict]:

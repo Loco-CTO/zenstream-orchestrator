@@ -6,6 +6,10 @@ on:
         description: Publish the verified server image to GHCR
         type: boolean
         default: false
+      draft_tag:
+        description: Sealed RC draft to build with this workflow
+        type: string
+        default: ""
 permissions:
   contents: read
   packages: write
@@ -13,13 +17,41 @@ jobs:
   linux:
     runs-on: ubuntu-latest
     steps:
+      - name: Resolve the exact server source
+        id: source
+        env:
+          GH_TOKEN: ${{ github.token }}
+          DRAFT_TAG: ${{ inputs.draft_tag }}
+          PUBLISH: ${{ inputs.publish }}
+        run: |
+          set -euo pipefail
+          sha="$GITHUB_SHA"
+          if [[ -n "$DRAFT_TAG" ]]; then
+            [[ "$DRAFT_TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+-rc\.[1-9][0-9]*$ ]]
+            if [[ "$PUBLISH" == true ]]; then
+              test "$GITHUB_REF" = refs/heads/main
+            fi
+            sha="$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/release-candidate/$DRAFT_TAG" --jq .object.sha)"
+          fi
+          [[ "$sha" =~ ^[a-f0-9]{40}$ ]]
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
       - uses: actions/checkout@v7
         with:
+          ref: ${{ steps.source.outputs.sha }}
           persist-credentials: false
       - name: Read coordinated revisions
+        env:
+          DRAFT_TAG: ${{ inputs.draft_tag }}
+          SOURCE_SHA: ${{ steps.source.outputs.sha }}
         run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$SOURCE_SHA"
+          version="$(node -p 'require("./launcher/package.json").version')"
+          if [[ -n "$DRAFT_TAG" ]]; then
+            test "$DRAFT_TAG" = "v$version"
+          fi
           echo "WEB_SHA=$(cat deploy/web-revision.txt)" >> "$GITHUB_ENV"
-          echo "VERSION=$(node -p 'require("./launcher/package.json").version')" >> "$GITHUB_ENV"
+          echo "VERSION=$version" >> "$GITHUB_ENV"
       - uses: actions/checkout@v7
         with:
           repository: Loco-CTO/zenstream
@@ -32,18 +64,25 @@ jobs:
           test "$(git -C .build/web rev-parse HEAD)" = "$WEB_SHA"
           docker build -t zenstream-api:verify .
           docker build -t zenstream-player:verify .build/web
-          python3 scripts/smoke-unified.py --release --web .build/web --images zenstream-api:verify zenstream-player:verify
+          # The disposable bind mount contains the container owner's private setup file.
+          sudo -- "$(command -v python3)" scripts/smoke-unified.py --release --web .build/web --images zenstream-api:verify zenstream-player:verify
       - name: Publish only a tagged build or its sealed preview draft
         if: inputs.publish
         env:
           GH_TOKEN: ${{ github.token }}
+          DRAFT_TAG: ${{ inputs.draft_tag }}
+          SOURCE_SHA: ${{ steps.source.outputs.sha }}
         run: |
           set -euo pipefail
           [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-rc\.[1-9][0-9]*)?$ ]]
           tag="v$VERSION"
-          if [[ "$GITHUB_REF" == "refs/heads/release-candidate/$tag" && "$VERSION" == *-rc.* ]]; then
+          if [[ "$GITHUB_REF" == "refs/heads/release-candidate/$tag" || "$DRAFT_TAG" == "$tag" ]]; then
+            [[ "$VERSION" == *-rc.* ]]
+            test "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/release-candidate/$tag" --jq .object.sha)" = "$SOURCE_SHA"
             gh release view "$tag" --repo "$GITHUB_REPOSITORY" --json isDraft,isPrerelease,targetCommitish,assets |
-              jq -e '.isDraft and .isPrerelease and .targetCommitish == env.GITHUB_SHA and any(.assets[]; .name == "release-verification.txt")'
+              jq -e '.isDraft and .isPrerelease and .targetCommitish == env.SOURCE_SHA and any(.assets[]; .name == "release-verification.txt")'
+            seal="$(gh release download "$tag" --repo "$GITHUB_REPOSITORY" --pattern release-verification.txt --output -)"
+            test "${seal%%$'\n'*}" = "$SOURCE_SHA"
           else
             test "$GITHUB_REF" = "refs/tags/$tag"
           fi

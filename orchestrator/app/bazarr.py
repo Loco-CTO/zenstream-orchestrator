@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import hashlib
 import json
-import os
 import re
 import threading
 import time
@@ -328,13 +327,10 @@ class BazarrConnectionStore:
 
 class BazarrClient:
     def __init__(self, connection: dict):
+        from app.server_settings import current
+
         self.connection = connection
-        try:
-            configured_timeout = float(
-                os.getenv("METADATA_PROVIDER_TIMEOUT_SECONDS", "20")
-            )
-        except ValueError:
-            configured_timeout = 20.0
+        configured_timeout = current("metadataProviderTimeout")
         self.timeout = max(3.0, min(90.0, configured_timeout))
         self._http_client = httpx.Client(
             timeout=self.timeout,

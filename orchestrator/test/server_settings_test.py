@@ -181,6 +181,29 @@ class ServerSettingsTest(unittest.TestCase):
             self.start()
         self.assertEqual(before, self.path.read_bytes())
 
+    def test_metadata_timeouts_preserve_explicit_environment_and_apply_on_restart(self):
+        from app.providers import ProviderClient
+
+        db = self.start().database
+        with patch.dict(os.environ, METADATA_PROVIDER_TIMEOUT_SECONDS="31"):
+            settings.initialize(db)
+            snapshot = settings.settings(db)
+            self.assertFalse(snapshot["settings"]["metadataProviderTimeout"]["editable"])
+            self.assertEqual(ProviderClient().timeout, 31)
+        with patch.dict(os.environ, METADATA_PROVIDER_TIMEOUT_SECONDS=""):
+            settings.initialize(db)
+            self.assertEqual(ProviderClient().timeout, 31)
+            change = settings.SettingsChange(
+                revision=0,
+                settings={"metadataProviderTimeout": 12.5, "metadataImageTimeout": 17},
+            )
+            snapshot = settings.settings(db, change, "owner")
+            self.assertTrue(snapshot["settings"]["metadataProviderTimeout"]["restartRequired"])
+            self.assertEqual(ProviderClient().timeout, 31)
+            settings.initialize(db)
+            self.assertEqual(ProviderClient().timeout, 12.5)
+            self.assertEqual(settings.current("metadataImageTimeout"), 17)
+
     def test_live_playback_timeout(self):
         from app.playback import PlaybackManager
 

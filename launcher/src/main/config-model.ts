@@ -43,8 +43,8 @@ export function defaultEnvironment(
     METADATA_ROOT_WORKERS: "12",
     METADATA_FETCH_WORKERS: "12",
     METADATA_ASSET_WORKERS: "12",
-    METADATA_PROVIDER_TIMEOUT_SECONDS: "20",
-    METADATA_IMAGE_TIMEOUT_SECONDS: "20",
+    METADATA_PROVIDER_TIMEOUT_SECONDS: "",
+    METADATA_IMAGE_TIMEOUT_SECONDS: "",
   };
 }
 
@@ -126,7 +126,12 @@ export function validateEnvironment(environment: EnvironmentConfig): string[] {
     EnvironmentKey,
     [number, number],
   ][]) {
-    if (key === "PLAYBACK_SESSION_IDLE_TIMEOUT_SECONDS" && !environment[key])
+    if (
+      !environment[key] &&
+      (key === "PLAYBACK_SESSION_IDLE_TIMEOUT_SECONDS" ||
+        key === "METADATA_PROVIDER_TIMEOUT_SECONDS" ||
+        key === "METADATA_IMAGE_TIMEOUT_SECONDS")
+    )
       continue;
     const value = Number(environment[key]);
     if (!Number.isFinite(value) || value < minimum || value > maximum) {

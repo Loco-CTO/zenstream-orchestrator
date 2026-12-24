@@ -11556,7 +11556,7 @@
                 }
               ]
             },
-            "maxProperties": 5,
+            "maxProperties": 7,
             "minProperties": 1,
             "propertyNames": {
               "enum": [
@@ -11564,7 +11564,9 @@
                 "publicWebUrl",
                 "corsOrigins",
                 "neteaseLyrics",
-                "utaiteMetadata"
+                "utaiteMetadata",
+                "metadataProviderTimeout",
+                "metadataImageTimeout"
               ]
             },
             "title": "Settings",

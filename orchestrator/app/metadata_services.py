@@ -3544,9 +3544,9 @@ class MetadataImageIngestService:
         else:
             import httpx
 
-            configured_timeout = float(
-                os.getenv("METADATA_IMAGE_TIMEOUT_SECONDS", "20")
-            )
+            from app.server_settings import current
+
+            configured_timeout = current("metadataImageTimeout")
             timeout = max(3.0, min(60.0, configured_timeout))
             client = getattr(self._http_local, "client", None)
             if client is None:

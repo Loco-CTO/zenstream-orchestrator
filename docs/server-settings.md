@@ -82,6 +82,8 @@ The first successful import seeds missing values from valid environment settings
 
 Use the existing `/api/admin/playback/settings` endpoint for transcoding and trickplay. Saved playback limits continue to take priority over the `MAX_TRANSCODES` and `MAX_TRANSCODES_PER_USER` defaults. Ports, mounts, proxy trust, worker counts, FFmpeg binaries and secrets stay in deployment configuration. API keys remain encrypted in the existing provider store.
 
+Set metadata provider and artwork request timeouts under **Server settings → Metadata request limits**. Both default to 20 seconds and accept values from 3 to 60 seconds. Restart the server to apply changes to existing provider connections. Existing environment values remain authoritative while configured. An in-range override seeds a missing stored value on startup, including for existing installations. Clearing the override delegates the field to the persisted setting. In the Windows launcher, clear the corresponding advanced field and restart the server. New launcher profiles leave both fields empty.
+
 ## Compatibility checks
 
 Run `python -m unittest discover -s orchestrator/test -p 'server_settings_test.py'` with the backend import path configured. The tests build a disposable revision 0076 installation, seed representative data and compare it after startup, restart and interrupted migration. The generated OpenAPI and client fixtures must also pass the [contract checks](../contracts/README.md).

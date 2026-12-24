@@ -27,9 +27,33 @@ const fields = {
 		"PLAYBACK_SESSION_IDLE_TIMEOUT_SECONDS",
 		"Close inactive sessions after 15 to 3600 seconds. Applies immediately.",
 	],
+	metadataProviderTimeout: [
+		"Metadata provider timeout (seconds)",
+		"METADATA_PROVIDER_TIMEOUT_SECONDS",
+		"Limit how long to wait for a metadata provider response.",
+	],
+	metadataImageTimeout: [
+		"Artwork request timeout (seconds)",
+		"METADATA_IMAGE_TIMEOUT_SECONDS",
+		"Limit how long to wait for an artwork download.",
+	],
 } as const;
 type Key = keyof typeof fields;
 const keys = Object.keys(fields) as Key[];
+const durations: Partial<Record<Key, [number, number]>> = {
+	playbackIdleSeconds: [15, 3600],
+	metadataProviderTimeout: [3, 60],
+	metadataImageTimeout: [3, 60],
+};
+const groups = [
+	{ title: "Network", restart: true, keys: ["publicWebUrl", "corsOrigins"] },
+	{ title: "Playback", restart: false, keys: ["playbackIdleSeconds"] },
+	{
+		title: "Metadata request limits",
+		restart: true,
+		keys: ["metadataProviderTimeout", "metadataImageTimeout"],
+	},
+] satisfies { title: string; restart: boolean; keys: Key[] }[];
 type Value = string | string[] | boolean | number;
 type Snapshot = {
 	revision: number;
@@ -94,7 +118,7 @@ export default function Settings() {
 	const changes: Partial<Record<Key, Value>> = {};
 	for (const key of keys) {
 		const input = draft[key];
-		if (input === undefined || !saved?.settings[key].editable) continue;
+		if (input === undefined || !saved?.settings[key]?.editable) continue;
 		const value =
 			typeof input === "boolean"
 				? input
@@ -103,7 +127,7 @@ export default function Settings() {
 							.split("\n")
 							.map((s) => s.trim())
 							.filter(Boolean)
-					: key === "playbackIdleSeconds"
+					: durations[key]
 						? Number(input)
 						: input.trim();
 		if (JSON.stringify(value) !== JSON.stringify(saved.settings[key].value))
@@ -151,20 +175,20 @@ export default function Settings() {
 					<p className="console-muted text-sm">
 						Revision {saved.revision} · {tr("Environment overrides are read-only.")}
 					</p>
-					{keys.some((k) => saved.settings[k].restartRequired) && (
+					{keys.some((k) => saved.settings[k]?.restartRequired) && (
 						<p role="status" className="text-amber-300">
 							{tr("Restart the Orchestrator to apply saved network changes.")}
 						</p>
 					)}
-					{[tr("Network"), tr("Playback")].map((title, index) => (
+					{groups.map(({ title, restart, keys }) => (
 						<SurfaceCard key={title} className="p-6">
-							<h2 className="text-xl font-bold">{title}</h2>
+							<h2 className="text-xl font-bold">{tr(title)}</h2>
 							<p className="console-muted text-sm mt-2">
-								{index
-									? tr("Changes apply immediately.")
-									: tr("Changes take effect after a server restart.")}
+								{restart
+									? tr("Changes take effect after a server restart.")
+									: tr("Changes apply immediately.")}
 							</p>
-							{keys.slice(index * 2, index * 2 + 2).map((key) => {
+							{keys.map((key) => {
 								const item = saved.settings[key];
 								if (!item) return null;
 								const value = draft[key] ?? display(item.value);
@@ -204,9 +228,9 @@ export default function Settings() {
 										) : (
 											<input
 												{...props}
-												type={key === "playbackIdleSeconds" ? "number" : "url"}
-												min={15}
-												max={3600}
+												type={durations[key] ? "number" : "url"}
+												min={durations[key]?.[0]}
+												max={durations[key]?.[1]}
 												step="any"
 												value={value}
 												onChange={(e) => edit(key, e.target.value)}

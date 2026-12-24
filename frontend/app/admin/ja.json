@@ -1,5 +1,10 @@
 {
 	"Server settings": "サーバー設定",
+	"Metadata request limits": "メタデータの通信制限",
+	"Metadata provider timeout (seconds)": "メタデータ取得のタイムアウト（秒）",
+	"Artwork request timeout (seconds)": "アートワーク取得のタイムアウト（秒）",
+	"Limit how long to wait for a metadata provider response.": "メタデータプロバイダーからの応答を待つ時間の上限です。",
+	"Limit how long to wait for an artwork download.": "アートワークのダウンロードを待つ時間の上限です。",
 	"Manage network access and metadata preferences for this installation.": "このサーバーのネットワークアクセスとメタデータの設定を管理します。",
 	"Public web URL": "公開 Web URL",
 	"Address used for web links. Leave empty to use the default.": "Web リンクのアドレスです。空欄の場合は既定値を使用します。",

@@ -1,6 +1,7 @@
 """Typed server preferences. Secrets, media mounts and device settings never enter this store."""
 
 import json
+import math
 import os
 from threading import Lock
 from typing import Literal
@@ -15,6 +16,8 @@ ENV = {
     "corsOrigins": "CORS_ORIGINS",
     "neteaseLyrics": "ZENSTREAM_NETEASE_LYRICS",
     "utaiteMetadata": "ZENSTREAM_UTAITE_METADATA",
+    "metadataProviderTimeout": "METADATA_PROVIDER_TIMEOUT_SECONDS",
+    "metadataImageTimeout": "METADATA_IMAGE_TIMEOUT_SECONDS",
 }
 DEFAULTS = {
     "playbackIdleSeconds": 45.0,
@@ -22,8 +25,12 @@ DEFAULTS = {
     "corsOrigins": [],
     "neteaseLyrics": False,
     "utaiteMetadata": False,
+    "metadataProviderTimeout": 20.0,
+    "metadataImageTimeout": 20.0,
 }
 NETWORK = {"publicWebUrl", "corsOrigins"}
+METADATA_TIMEOUTS = {"metadataProviderTimeout", "metadataImageTimeout"}
+RESTART_SETTINGS = NETWORK | METADATA_TIMEOUTS
 _active = {}
 
 
@@ -37,6 +44,8 @@ class SettingsChange(BaseModel):
             "corsOrigins",
             "neteaseLyrics",
             "utaiteMetadata",
+            "metadataProviderTimeout",
+            "metadataImageTimeout",
         ],
         bool | str | list[str] | float,
     ] = Field(min_length=1, max_length=len(ENV))
@@ -76,6 +85,8 @@ def validate(key, value):
         return list(dict.fromkeys(_url(item, True) for item in value))
     if key in ("neteaseLyrics", "utaiteMetadata") and type(value) is bool:
         return value
+    if key in METADATA_TIMEOUTS and type(value) in (int, float) and 3 <= value <= 60:
+        return float(value)
     raise ValueError
 
 
@@ -84,6 +95,16 @@ def override(key):
     if raw is None:
         return None
     raw = raw.strip()
+    if key in METADATA_TIMEOUTS:
+        if not raw:
+            return None
+        try:
+            value = float(raw)
+            if math.isfinite(value):
+                return value
+        except ValueError:
+            pass
+        return DEFAULTS[key]
     if key == "playbackIdleSeconds":
         try:
             return max(15.0, min(float(raw), 3600.0))
@@ -98,9 +119,10 @@ def override(key):
     return raw.rstrip("/")
 
 
-def current(key):
+def current(key, *, default=None):
     value = override(key)
-    return _active.get(key, DEFAULTS[key]) if value is None else value
+    fallback = DEFAULTS[key] if default is None else default
+    return _active.get(key, fallback) if value is None else value
 
 
 def _read(cursor):
@@ -120,19 +142,23 @@ def initialize(db):
         if not row:
             raise RuntimeError("Missing server installation record")
         if row[0] is None:
-            for key in ENV:
-                value = override(key)
-                if value is not None:
-                    try:
-                        value = validate(key, value)
-                    except ValueError:
-                        # Legacy deployments may supply formats outside the editor's schema.
-                        # Keep honoring the live override without copying it into SQLite.
-                        continue
-                    cursor.execute(
-                        "INSERT OR IGNORE INTO server_settings VALUES (?,?)",
-                        (key, json.dumps(value)),
-                    )
+            imported_keys = ENV
+        else:
+            imported_keys = METADATA_TIMEOUTS
+        for key in imported_keys:
+            value = override(key)
+            if value is not None:
+                try:
+                    value = validate(key, value)
+                except ValueError:
+                    # Legacy deployments may supply formats outside the editor's schema.
+                    # Keep honoring the live override without copying it into SQLite.
+                    continue
+                cursor.execute(
+                    "INSERT OR IGNORE INTO server_settings VALUES (?,?)",
+                    (key, json.dumps(value)),
+                )
+        if row[0] is None:
             cursor.execute(
                 "UPDATE server_installation SET imported_at=CURRENT_TIMESTAMP WHERE id=1"
             )
@@ -153,7 +179,7 @@ def _response(revision, values):
             if key in values
             else "default",
             "editable": forced is None,
-            "restartRequired": key in NETWORK and value != current(key),
+            "restartRequired": key in RESTART_SETTINGS and value != current(key),
         }
     return {"revision": revision, "settings": settings}
 
@@ -191,6 +217,6 @@ def _settings(db, change, actor, preview):
     if change is not None and not preview:
         _active = {
             **_active,
-            **{key: value for key, value in values.items() if key not in NETWORK},
+            **{key: value for key, value in values.items() if key not in RESTART_SETTINGS},
         }
     return _response(revision, values)

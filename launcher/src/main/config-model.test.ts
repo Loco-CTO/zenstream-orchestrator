@@ -6,6 +6,19 @@ import {
 } from "./config-model";
 
 describe("launcher environment configuration", () => {
+  it("keeps existing metadata timeout overrides and leaves new profiles managed", () => {
+    const defaults = defaultEnvironment("C:/Data");
+    for (const key of [
+      "METADATA_PROVIDER_TIMEOUT_SECONDS",
+      "METADATA_IMAGE_TIMEOUT_SECONDS",
+    ] as const) {
+      expect(defaults[key]).toBe("");
+      expect(normalizeEnvironment({ [key]: "20" }, defaults)[key]).toBe("20");
+      expect(validateEnvironment({ ...defaults, [key]: "0" })).not.toEqual([]);
+    }
+    expect(validateEnvironment(defaults)).toEqual([]);
+  });
+
   it("leaves the dashboard in control unless a launcher override is saved", () => {
     const defaults = defaultEnvironment("C:/Data");
     const key = "PLAYBACK_SESSION_IDLE_TIMEOUT_SECONDS";

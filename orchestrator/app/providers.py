@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import copy
-import os
 import random
 import re
 import ssl
@@ -290,7 +289,9 @@ class ProviderLanguageCatalog:
 
 class ProviderClient:
     def __init__(self, timeout: float = 20):
-        configured = float(os.getenv("METADATA_PROVIDER_TIMEOUT_SECONDS", str(timeout)))
+        from app.server_settings import current
+
+        configured = current("metadataProviderTimeout", default=timeout)
         self.timeout = max(3.0, min(60.0, configured))
         self._http_clients = {}
         self._http_clients_lock = threading.Lock()

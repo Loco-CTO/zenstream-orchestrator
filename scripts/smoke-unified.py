@@ -174,12 +174,15 @@ def smoke(args, tmp):
             api("auth/browser-login", viewer)
         offline = api("offline/capabilities")
         check(offline["contractVersion"] == "offline-v1", "Missing offline contract")
-        revision = api("admin/settings")["revision"]
-        api(
-            "admin/settings",
-            {"revision": revision, "settings": {"neteaseLyrics": False}},
-            "PATCH",
-        )
+        if args.previous_api:
+            revision = api("admin/settings")["revision"]
+            api(
+                "admin/settings",
+                {"revision": revision, "settings": {"neteaseLyrics": False}},
+                "PATCH",
+            )
+        else:
+            api("admin/metadata/providers/netease", {"enabled": True}, "PUT")
         marker = metadata / ".zenstream-instance"
         identity = marker.read_text().strip()
         check(identity, "Missing server identity")
@@ -204,10 +207,9 @@ def smoke(args, tmp):
             and marker.read_text().strip() == identity,
             "Identity or setup changed",
         )
-        check(
-            api("admin/settings")["settings"]["neteaseLyrics"]["value"] is False,
-            "Setting lost",
-        )
+        plugins = api("admin/metadata/plugins")["plugins"]
+        netease = next(plugin for plugin in plugins if plugin["id"] == "netease")
+        check(netease["enabled"] == (not args.previous_api), "Provider setting lost")
         check(
             any(item["name"] == "Fixture" for item in api("admin/libraries")),
             "Library lost",

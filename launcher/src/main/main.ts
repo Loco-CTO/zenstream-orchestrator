@@ -136,7 +136,6 @@ async function preparePackagedBackend(): Promise<void> {
     args: [
       path.join(sourceRoot, "orchestrator", "launcher_entry.py"),
       "--unified",
-      path.join(app.getPath("userData"), "players"),
     ],
     cwd: sourceRoot,
   };

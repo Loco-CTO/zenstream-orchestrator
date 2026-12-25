@@ -5209,6 +5209,21 @@
       }
     },
     {
+      "operationId": "put_api_auth_device",
+      "request": {
+        "method": "PUT",
+        "parameters": {},
+        "path": "/api/auth/device",
+        "pathTemplate": "/api/auth/device"
+      },
+      "response": {
+        "body": {},
+        "contentType": "application/json",
+        "schemaRef": "#/components/schemas/FlexibleObject",
+        "status": 200
+      }
+    },
+    {
       "operationId": "post_api_auth_login",
       "request": {
         "body": {

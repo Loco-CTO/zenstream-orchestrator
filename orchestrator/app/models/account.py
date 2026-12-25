@@ -203,6 +203,41 @@ class Account:
         row = self._authenticate_password_row(username, password)
         return self.public(row) if row else None
 
+    def login_session(
+        self,
+        username: str,
+        password: str,
+        *,
+        device_metadata: dict | None = None,
+        ip_address: str | None = None,
+        supports_refresh: bool = False,
+        require_administrator: bool = False,
+    ) -> tuple[dict, dict] | None:
+        verified = self._authenticate_password_row(username, password)
+        if not verified:
+            return None
+        user_id, current_name, credential, scheme, _ = verified
+        # Password verification runs outside the writer. Check the same
+        # credential inside the transaction that records the new session.
+        sql = (
+            "SELECT 1 FROM users WHERE id=? AND username=? AND disabled=0 "
+            "AND password=? AND password_scheme=?"
+        )
+        if require_administrator:
+            sql += " AND role IN ('admin','root')"
+        with self.db.transaction() as cursor:
+            if not cursor.execute(
+                sql, (user_id, current_name, credential, scheme)
+            ).fetchone():
+                return None
+            session = self.create_session(
+                user_id,
+                device_metadata=device_metadata,
+                ip_address=ip_address,
+                supports_refresh=supports_refresh,
+            )
+        return self.public(verified), session
+
     def create_session(
         self,
         user_id: str,

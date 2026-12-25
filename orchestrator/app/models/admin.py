@@ -40,22 +40,13 @@ class Admin:
             if not rows:
                 return None
             username = rows[0][0]
-        verified = self.accounts._authenticate_password_row(username, password)
-        if not verified:
-            return None
-        user_id, _, credential, scheme, _ = verified
-        with self.accounts.db.transaction() as cursor:
-            active = cursor.execute(
-                "SELECT 1 FROM users WHERE id=? AND disabled=0 "
-                "AND role IN ('admin','root') AND password=? AND password_scheme=?",
-                (user_id, credential, scheme),
-            ).fetchone()
-            if not active:
-                return None
-            session = self.accounts.create_session(
-                user_id, ip_address=ip_address, supports_refresh=supports_refresh
-            )
-        return self.accounts.public(verified), session
+        return self.accounts.login_session(
+            username,
+            password,
+            ip_address=ip_address,
+            supports_refresh=supports_refresh,
+            require_administrator=True,
+        )
 
     def login(self, password: str) -> str | bool:
         """Compatibility for direct/token-based internal callers."""

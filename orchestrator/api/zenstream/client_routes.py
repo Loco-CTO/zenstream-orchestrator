@@ -298,28 +298,13 @@ def _authenticate_and_create_session(
     ip_address: str | None = None,
     supports_refresh: bool = False,
 ):
-    account_model = Account()
-    account = account_model.authenticate_password(username, password)
-    if not account:
-        return None
-    if device_metadata is None:
-        if supports_refresh:
-            session = account_model.create_session(account["id"], supports_refresh=True)
-        else:
-            session = account_model.create_session(account["id"])
-    else:
-        if supports_refresh:
-            session = account_model.create_session(
-                account["id"],
-                device_metadata=device_metadata,
-                ip_address=ip_address,
-                supports_refresh=True,
-            )
-        else:
-            session = account_model.create_session(
-                account["id"], device_metadata=device_metadata, ip_address=ip_address
-            )
-    return account, session
+    return Account().login_session(
+        username,
+        password,
+        device_metadata=device_metadata,
+        ip_address=ip_address if device_metadata is not None else None,
+        supports_refresh=supports_refresh,
+    )
 
 
 def _supports_refresh_flow(data: dict) -> bool:

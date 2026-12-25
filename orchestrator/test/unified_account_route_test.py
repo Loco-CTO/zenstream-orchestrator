@@ -1,7 +1,9 @@
 import tempfile
 import unittest
 import uuid
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
+from threading import Event
 from unittest.mock import patch
 
 from alembic import command
@@ -100,6 +102,64 @@ class UnifiedAccountRouteTest(unittest.TestCase):
         self.assertEqual(self.client.get("/api/admin/libraries").status_code, 403)
         self.assertEqual(self.client.get("/api/admin/profile").status_code, 403)
         self.assertEqual(self.client.get("/api/auth/me").status_code, 200)
+
+    def test_browser_login_does_not_issue_session_after_concurrent_password_change(
+        self,
+    ):
+        verified = Event()
+        continue_login = Event()
+        verify = Account._authenticate_password_row
+        replacement = "replacement-fixture-password"
+
+        def pause_after_verification(account, username, password):
+            proof = verify(account, username, password)
+            self.assertIsNotNone(proof)
+            verified.set()
+            if not continue_login.wait(timeout=10):
+                raise TimeoutError("The fixture did not finish the password change.")
+            return proof
+
+        with (
+            patch.object(
+                Account, "_authenticate_password_row", pause_after_verification
+            ),
+            ThreadPoolExecutor(max_workers=1) as pool,
+        ):
+            login = pool.submit(
+                self.client.post,
+                "/api/auth/browser-login",
+                json={
+                    "username": "owner",
+                    "password": PASSWORD,
+                    "authFlow": "refresh-v1",
+                },
+            )
+            try:
+                self.assertTrue(verified.wait(timeout=10))
+                Account(self.db).change_password(
+                    self.ids["owner"], PASSWORD, replacement, replacement
+                )
+            finally:
+                continue_login.set()
+            response = login.result(timeout=10)
+
+        self.assertEqual(response.status_code, 401)
+        self.assertNotIn("set-cookie", response.headers)
+        self.assertFalse(
+            self.db.read_execute(
+                "SELECT 1 FROM user_sessions WHERE user_id=?", (self.ids["owner"],)
+            )
+        )
+        new_login = self.client.post(
+            "/api/auth/browser-login",
+            json={
+                "username": "owner",
+                "password": replacement,
+                "authFlow": "refresh-v1",
+            },
+        )
+        self.assertEqual(new_login.status_code, 200, new_login.text)
+        self.assertEqual(self.client.get("/api/admin/profile").status_code, 200)
 
     def test_legacy_alias_requires_explicit_administrator_sign_in(self):
         self.db.execute(

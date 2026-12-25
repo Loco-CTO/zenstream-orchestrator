@@ -914,6 +914,26 @@ async def auth_bootstrap(request: Request):
     return payload
 
 
+@router.put("/api/auth/device", status_code=204)
+async def update_auth_device(request: Request):
+    """Refresh display metadata for the authenticated session's existing device."""
+    account, token = await _require_account(request)
+    session_id = await run_auth(session_id_for_token, token)
+    if not session_id:
+        raise HTTPException(401, "Authentication required.")
+    device = _request_device_metadata(await _bounded_json_object(request))
+    if not device or not device.get("deviceId"):
+        raise HTTPException(400, "Device ID is required.")
+    await run_control(
+        PlaybackViewerStore().update_session_device,
+        account["id"],
+        session_id,
+        device,
+        _client_address(request),
+    )
+    return Response(status_code=204)
+
+
 @router.post("/api/auth/browser-login")
 async def browser_login(request: Request):
     """Same-site browser login with an HttpOnly bearer cookie."""
@@ -921,18 +941,22 @@ async def browser_login(request: Request):
     data = await _bounded_json_object(request)
     username = str(data.get("username") or "").strip()
     password = str(data.get("password") or "")
+    device = _request_device_metadata(data)
     authenticated = await run_auth(
         _authenticate_and_create_session,
         username,
         password,
-        _request_device_metadata(data),
+        device,
         _client_address(request),
         _supports_refresh_flow(data),
     )
     if not authenticated:
         raise HTTPException(401, "Invalid credentials.")
     account, session = authenticated
-    await run_control(publish_discord, "user.login", user=account["id"], client="Web")
+    client = (
+        "Desktop" if (device or {}).get("clientName") == "ZenStream Desktop" else "Web"
+    )
+    await run_control(publish_discord, "user.login", user=account["id"], client=client)
     response = JSONResponse({"user": account}, status_code=200)
     _set_browser_session_cookies(response, request, session)
     return response

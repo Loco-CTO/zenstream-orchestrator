@@ -1,13 +1,17 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import { IconDeviceDesktop, IconRefresh, IconTrash } from "@tabler/icons-react";
+import { IconRefresh, IconTrash } from "@tabler/icons-react";
 import { adminFetch, readSession, Session } from "../components/admin-client";
 import {
 	ConfirmDialog,
 	EmptyState,
 	PageHeader,
 } from "../components/dashboard-surface";
+import {
+	DeviceIcon,
+	devicePresentation,
+} from "../components/device-presentation";
 
 type Device = {
 	id: string;
@@ -208,7 +212,7 @@ export default function DevicesPage() {
 											color: "#999",
 										}}
 									>
-										<IconDeviceDesktop size={18} stroke={1.5} />
+										<DeviceIcon device={device} size={18} />
 									</div>
 									<div style={{ minWidth: 0, flex: 1 }}>
 										<div
@@ -224,7 +228,7 @@ export default function DevicesPage() {
 											{device.name || device.clientName || "Unknown device"}
 										</div>
 										<div style={{ color: "#666", fontSize: 11, marginTop: 3 }}>
-											{device.browser || device.type || "Unknown"} ·{" "}
+											{devicePresentation(device).client} ·{" "}
 											{device.clientVersion || "Unknown version"}
 										</div>
 									</div>

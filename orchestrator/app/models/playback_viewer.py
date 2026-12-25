@@ -17,6 +17,8 @@ from app.discord_webhooks import (
     viewer_notifications_enabled,
 )
 
+NATIVE_CLIENT_NAMES = frozenset({"ZenStream Desktop", "ZenStream Android"})
+
 
 def _now() -> datetime:
     return datetime.now(timezone.utc)
@@ -144,55 +146,98 @@ class PlaybackViewerStore:
         if not self.available():
             return None
         device = normalize_device_metadata(metadata)
-        device_key = device.get("deviceId") or "legacy"
-        device_type = device.get("deviceType") or "unknown"
         now = _iso()
-        rows = self.db.execute(
-            "SELECT id FROM user_devices WHERE user_id=? AND device_key=?",
-            (user_id, device_key),
+        has_session_device = auth_session_id and self._has_column(
+            "user_sessions", "device_id"
         )
-        if rows:
-            device_id = rows[0][0]
-            self.db.execute(
-                "UPDATE user_devices SET device_type=?,browser=?,operating_system=?,device_name=?,client_name=?,client_version=?,ip_address=?,last_seen_at=? WHERE id=? AND user_id=?",
-                (
-                    device_type,
-                    device.get("browser"),
-                    device.get("operatingSystem"),
-                    device.get("deviceName"),
-                    device.get("clientName"),
-                    device.get("clientVersion"),
-                    _clean(ip_address, 80),
-                    now,
-                    device_id,
-                    user_id,
-                ),
-            )
-        else:
-            device_id = str(uuid.uuid4())
-            self.db.execute(
-                "INSERT INTO user_devices(id,user_id,device_key,device_type,browser,operating_system,device_name,client_name,client_version,ip_address,first_seen_at,last_seen_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)",
-                (
-                    device_id,
-                    user_id,
-                    device_key,
-                    device_type,
-                    device.get("browser"),
-                    device.get("operatingSystem"),
-                    device.get("deviceName"),
-                    device.get("clientName"),
-                    device.get("clientVersion"),
-                    _clean(ip_address, 80),
-                    now,
-                    now,
-                ),
-            )
-        if auth_session_id and self._has_column("user_sessions", "device_id"):
-            self.db.execute(
-                "UPDATE user_sessions SET device_id=? WHERE id=? AND user_id=?",
-                (device_id, auth_session_id, user_id),
-            )
+        with self.db.transaction() as cursor:
+            device_key = device.get("deviceId")
+            if not device_key and has_session_device:
+                attached = cursor.execute(
+                    "SELECT device_id FROM user_sessions WHERE id=? AND user_id=?",
+                    (auth_session_id, user_id),
+                ).fetchone()
+                if attached and attached[0]:
+                    cursor.execute(
+                        "UPDATE user_devices SET last_seen_at=? WHERE id=? AND user_id=?",
+                        (now, attached[0], user_id),
+                    )
+                    return attached[0]
+            device_key = device_key or "legacy"
+            row = cursor.execute(
+                "SELECT id,client_name FROM user_devices WHERE user_id=? AND device_key=?",
+                (user_id, device_key),
+            ).fetchone()
+            if row:
+                device_id = row[0]
+                self._update_device(cursor, device_id, row[1], device, ip_address, now)
+            else:
+                device_id = str(uuid.uuid4())
+                cursor.execute(
+                    "INSERT INTO user_devices(id,user_id,device_key,device_type,browser,operating_system,device_name,client_name,client_version,ip_address,first_seen_at,last_seen_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)",
+                    (
+                        device_id,
+                        user_id,
+                        device_key,
+                        *self._device_fields(device),
+                        _clean(ip_address, 80),
+                        now,
+                        now,
+                    ),
+                )
+            if has_session_device:
+                cursor.execute(
+                    "UPDATE user_sessions SET device_id=? WHERE id=? AND user_id=?",
+                    (device_id, auth_session_id, user_id),
+                )
         return device_id
+
+    @staticmethod
+    def _device_fields(device: dict) -> tuple:
+        client = device.get("clientName")
+        desktop = client == "ZenStream Desktop"
+        return (
+            "desktop" if desktop else device.get("deviceType") or "unknown",
+            None if client in NATIVE_CLIENT_NAMES else device.get("browser"),
+            device.get("operatingSystem"),
+            client if desktop else device.get("deviceName"),
+            client,
+            device.get("clientVersion"),
+        )
+
+    def _update_device(self, cursor, device_id, client, device, ip_address, now):
+        if client in NATIVE_CLIENT_NAMES and device.get("clientName") != client:
+            cursor.execute(
+                "UPDATE user_devices SET last_seen_at=? WHERE id=?", (now, device_id)
+            )
+            return
+        cursor.execute(
+            "UPDATE user_devices SET device_type=?,browser=?,operating_system=?,device_name=?,client_name=?,client_version=?,ip_address=?,last_seen_at=? WHERE id=?",
+            (*self._device_fields(device), _clean(ip_address, 80), now, device_id),
+        )
+
+    def update_session_device(
+        self, user_id: str, session_id: str, metadata: object, ip_address: str | None
+    ) -> None:
+        """Report metadata for the account's device on the current session."""
+        device = normalize_device_metadata(metadata)
+        if not device.get("deviceId") or not self._has_column(
+            "user_sessions", "device_id"
+        ):
+            return
+        with self.db.transaction() as cursor:
+            row = cursor.execute(
+                """
+                SELECT s.device_id,d.client_name FROM user_sessions s
+                LEFT JOIN user_devices d ON d.id=s.device_id AND d.user_id=s.user_id
+                WHERE s.id=? AND s.user_id=? AND (s.device_id IS NULL OR d.device_key=?)
+                """,
+                (session_id, user_id, device["deviceId"]),
+            ).fetchone()
+            if row and row[0]:
+                self._update_device(cursor, row[0], row[1], device, ip_address, _iso())
+            elif row:
+                self.ensure_device(user_id, device, ip_address, session_id)
 
     def _expire_stale(self) -> None:
         if not self.available():
@@ -877,7 +922,7 @@ class PlaybackViewerStore:
             )
             if row[13] and not value["active"]:
                 value["active"] = True
-                value["lastActiveAt"] = row[19] or value["lastActiveAt"]
+                value["lastActiveAt"] = row[18] or value["lastActiveAt"]
                 value["nowPlaying"] = {
                     "viewerSessionId": row[13],
                     "itemId": row[14],

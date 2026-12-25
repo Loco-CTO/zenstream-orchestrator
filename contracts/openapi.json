@@ -11408,6 +11408,110 @@
         "title": "ServerSettingsResponse",
         "type": "object"
       },
+      "SessionDeviceMetadata": {
+        "additionalProperties": true,
+        "properties": {
+          "browser": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Browser"
+          },
+          "clientName": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "examples": [
+              "ZenStream Desktop"
+            ],
+            "title": "Clientname"
+          },
+          "clientVersion": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "examples": [
+              "1.13.0-rc.4"
+            ],
+            "title": "Clientversion"
+          },
+          "deviceId": {
+            "examples": [
+              "desktop-fixture"
+            ],
+            "title": "Deviceid",
+            "type": "string"
+          },
+          "deviceName": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "examples": [
+              "ZenStream Desktop"
+            ],
+            "title": "Devicename"
+          },
+          "deviceType": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "examples": [
+              "desktop"
+            ],
+            "title": "Devicetype"
+          },
+          "operatingSystem": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "examples": [
+              "Windows"
+            ],
+            "title": "Operatingsystem"
+          }
+        },
+        "required": [
+          "deviceId"
+        ],
+        "title": "SessionDeviceMetadata",
+        "type": "object"
+      },
       "SessionResponse": {
         "additionalProperties": true,
         "properties": {
@@ -26906,6 +27010,86 @@
         },
         "security": [],
         "summary": "Create a browser session",
+        "tags": [
+          "Authentication"
+        ]
+      }
+    },
+    "/api/auth/device": {
+      "put": {
+        "description": "Update the current session's device label. This endpoint participates in regular-user authentication or capability-ticket issuance. Method: `PUT`; path: `/api/auth/device`.",
+        "operationId": "put_api_auth_device",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FlexibleObject"
+                }
+              }
+            },
+            "description": "The operation completed successfully."
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is malformed or contains an unsupported value."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Authentication is required or the supplied credential has expired."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The authenticated principal is not allowed to perform this operation."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The requested resource is not available to this principal."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The resource is in conflict or the supplied revision is stale."
+          }
+        },
+        "security": [
+          {
+            "UserBearerAuth": []
+          },
+          {
+            "UserSessionCookie": []
+          }
+        ],
+        "summary": "Update the current session's device label",
         "tags": [
           "Authentication"
         ]

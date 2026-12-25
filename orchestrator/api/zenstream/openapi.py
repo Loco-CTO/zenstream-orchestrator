@@ -362,6 +362,16 @@ class DeviceMetadata(DocsModel):
     platform: str | None = Field(default=None, examples=["Windows"])
 
 
+class SessionDeviceMetadata(DocsModel):
+    deviceId: str = Field(examples=["desktop-fixture"])
+    deviceType: str | None = Field(default=None, examples=["desktop"])
+    browser: str | None = None
+    operatingSystem: str | None = Field(default=None, examples=["Windows"])
+    deviceName: str | None = Field(default=None, examples=["ZenStream Desktop"])
+    clientName: str | None = Field(default=None, examples=["ZenStream Desktop"])
+    clientVersion: str | None = Field(default=None, examples=["1.13.0-rc.4"])
+
+
 class CredentialsRequest(DocsModel):
     username: str = Field(
         default="", description="Account name.", examples=["example-user"]
@@ -1951,6 +1961,7 @@ DOC_MODELS: tuple[type[BaseModel], ...] = (
     LanguagesResponse,
     MetadataLanguagesResponse,
     DeviceMetadata,
+    SessionDeviceMetadata,
     CredentialsRequest,
     RefreshRequest,
     RegisterRequest,
@@ -2582,6 +2593,7 @@ _SUMMARY_OVERRIDES = {
     ("POST", "/api/account/password"): "Change the account password",
     ("GET", "/api/users/{user_id}/avatar"): "Get a user avatar",
     ("GET", "/api/auth/bootstrap"): "Load client bootstrap data",
+    ("PUT", "/api/auth/device"): "Update the current session's device label",
     ("POST", "/api/auth/browser-login"): "Create a browser session",
     ("POST", "/api/auth/logout"): "Revoke the current session",
     ("GET", "/api/auth/resource-ticket"): "Issue a resource ticket",
@@ -3081,6 +3093,7 @@ _REQUEST_MODELS: dict[tuple[str, str], type[BaseModel]] = {
     ("POST", "/api/auth/login"): CredentialsRequest,
     ("POST", "/api/auth/browser-login"): CredentialsRequest,
     ("POST", "/api/auth/refresh"): RefreshRequest,
+    ("PUT", "/api/auth/device"): SessionDeviceMetadata,
     ("POST", "/api/account/avatar"): FlexibleObject,
     (
         "POST",
@@ -3205,6 +3218,7 @@ _NO_REQUEST_BODY = frozenset(
     {
         ("DELETE", "/api/offline/selections/{selection_id}"),
         ("POST", "/api/auth/logout"),
+        ("PUT", "/api/auth/device"),
         ("POST", "/api/auth/socket-ticket"),
         ("DELETE", "/api/account/avatar"),
         ("DELETE", "/api/account/watch-history"),

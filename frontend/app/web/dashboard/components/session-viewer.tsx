@@ -1,13 +1,13 @@
 "use client";
 
 import {
-	IconDeviceDesktop,
 	IconInfoCircle,
 	IconPlayerPause,
 	IconPlayerPlay,
 	IconPlayerStop,
 } from "@tabler/icons-react";
 import { DashboardModal } from "./dashboard-surface";
+import { DeviceIcon, devicePresentation } from "./device-presentation";
 
 export type LiveSession = {
 	id: string;
@@ -123,8 +123,7 @@ export function SessionCard({
 	const position = session.playback.positionSeconds || 0;
 	const progress =
 		duration > 0 ? Math.min(100, Math.max(0, (position / duration) * 100)) : 0;
-	const client =
-		session.device.browser || session.device.clientName || "Unknown device";
+	const { client } = devicePresentation(session.device);
 	return (
 		<article
 			style={{
@@ -158,7 +157,7 @@ export function SessionCard({
 							color: "#d5d5d5",
 						}}
 					>
-						<IconDeviceDesktop size={14} stroke={1.5} />
+						<DeviceIcon device={session.device} size={14} />
 					</span>
 					<div style={{ minWidth: 0 }}>
 						<div
@@ -377,7 +376,9 @@ export function SessionDetailModal({
 							label="Device"
 							value={detail.device.name || detail.device.type}
 						/>
-						<DetailRow label="Browser" value={detail.device.browser} />
+						{!devicePresentation(detail.device).native && (
+							<DetailRow label="Browser" value={detail.device.browser} />
+						)}
 						<DetailRow
 							label="Operating system"
 							value={detail.device.operatingSystem}

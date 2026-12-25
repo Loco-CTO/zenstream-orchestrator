@@ -3,6 +3,7 @@ import unittest
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from types import SimpleNamespace
+
 from app.windows_player import route_player, running_player
 from version import __version__
 

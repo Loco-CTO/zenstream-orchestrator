@@ -31,11 +31,7 @@ const executable = path.join(runtime, "Scripts", "python.exe");
 const output = [];
 const child = spawn(
   executable,
-  [
-    path.join(source, "orchestrator", "launcher_entry.py"),
-    "--unified",
-    runtime,
-  ],
+  [path.join(source, "orchestrator", "launcher_entry.py"), "--unified"],
   {
     cwd: source,
     env: {

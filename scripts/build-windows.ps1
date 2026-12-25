@@ -166,7 +166,7 @@ try {
     else {
         & npm.cmd run pack:windows
         if ($LASTEXITCODE -ne 0) { throw "Windows installer packaging failed." }
-        & (Join-Path $PSScriptRoot "pack-player.ps1")
+        & (Join-Path $PSScriptRoot "stage-release-assets.ps1")
     }
 }
 finally { Pop-Location }

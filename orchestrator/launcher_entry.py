@@ -124,8 +124,6 @@ def main() -> int:
     from app.windows_player import route_player, running_player
 
     root = Path(__file__).resolve().parents[2]
-    # This profile belongs to the launcher, never to the writable media mounts.
-    profile = Path(sys.argv[sys.argv.index("--unified") + 1])
     with ExitStack() as stack:
         try:
             import socket
@@ -143,26 +141,7 @@ def main() -> int:
                     flush=True,
                 )
                 return 1
-            origin = None
-            pointer = profile / "active-player"
-            if pointer.is_file():
-                import re
-
-                digest = pointer.read_text(encoding="ascii").strip()
-                if re.fullmatch("[a-f0-9]{64}", digest):
-                    try:
-                        origin = stack.enter_context(
-                            running_player(root, server, profile / digest)
-                        )
-                    except (OSError, ValueError, RuntimeError, KeyError) as exc:
-                        print(
-                            f"Web update rejected, using bundled player: {exc}",
-                            flush=True,
-                        )
-            if origin is None:
-                origin = stack.enter_context(
-                    running_player(root, server, root / "player")
-                )
+            origin = stack.enter_context(running_player(root, server, root / "player"))
             from app.app import app
 
             config.app = route_player(app, origin)

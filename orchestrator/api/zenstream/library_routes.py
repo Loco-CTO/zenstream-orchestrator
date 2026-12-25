@@ -6,7 +6,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from app.artwork_variants import artwork_variant_status
-from app.client_auth import administrator_origin_allowed
+from app.client_auth import require_browser_administrator
 from app.foreground import run_auth, run_control, run_foreground
 from app.images import LocalArtworkCache
 from app.intro_outro import IntroOutroStore, render_audio_preview
@@ -17,7 +17,7 @@ from app.logging_config import get_logger
 from app.metadata_domain import choose_artwork
 from app.metadata_plugins import PLUGINS, permitted, set_enabled
 from app.metadata_services import MetadataIngestService, MetadataReadService
-from app.models.admin import ADMIN_SESSION_COOKIE, Admin
+from app.models.admin import Admin
 from app.models.metadata import (
     IMAGE_LANGUAGE_SCHEMA,
     MetadataCredentials,
@@ -160,26 +160,8 @@ _admin_identity: contextvars.ContextVar[str | None] = contextvars.ContextVar(
 def authenticate_admin_request(
     request: Request, token_header: str | None = None
 ) -> str:
-    cookie_token = request.cookies.get(ADMIN_SESSION_COOKIE) or request.cookies.get(
-        "zenstream-admin-session"
-    )
-    # Administrator sessions are browser-only and must never be supplied via a
-    # client-controlled bearer/header value.  `require_admin` retains its
-    # direct-call fallback for internal jobs/tests, but HTTP routes require the
-    # HttpOnly cookie boundary here.
-    if not cookie_token:
-        raise HTTPException(401, "Administrator cookie authentication is required.")
-    if request.method in {
-        "POST",
-        "PUT",
-        "PATCH",
-        "DELETE",
-    } and not administrator_origin_allowed(request):
-        raise HTTPException(403, "Cross-site administrator request rejected.")
-    admin = Admin.from_token(cookie_token)
-    if admin is None:
-        raise HTTPException(401, "Invalid administrator credentials.")
-    return admin.username
+    admin, _ = require_browser_administrator(request)
+    return admin["username"]
 
 
 async def _admin_boundary(request: Request):

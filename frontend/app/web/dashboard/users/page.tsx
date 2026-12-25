@@ -6,10 +6,12 @@ import {
 	IconKey,
 	IconPlus,
 	IconRefresh,
+	IconShield,
 	IconTrash,
 } from "@tabler/icons-react";
 import { adminFetch, readSession, Session } from "../components/admin-client";
 import { UserAvatar } from "../components/user-avatar";
+import { ReauthenticationDialog } from "../components/reauthentication-dialog";
 import {
 	ConfirmDialog,
 	DashboardModal,
@@ -19,45 +21,81 @@ import {
 	SurfaceCard,
 } from "../components/dashboard-surface";
 
+type Role = "member" | "admin" | "root";
+const roleLabels: Record<Role, string> = {
+	member: "Member",
+	admin: "Administrator",
+	root: "Root administrator",
+};
+
 type User = {
 	id: string;
 	username: string;
 	avatarVersion?: string | null;
 	disabled: boolean;
+	role: Role;
 	libraryIds: string[];
 };
 type Library = { id: string; name: string; type: string };
 
+async function fetchUserSettings(session: Session, signal?: AbortSignal) {
+	const [userResponse, libraryResponse] = await Promise.all([
+		adminFetch("/api/admin/users", session, { signal }),
+		adminFetch("/api/admin/libraries", session, { signal }),
+	]);
+	const users: User[] | null = userResponse.ok
+		? (await userResponse.json()).users || []
+		: null;
+	const libraries: Library[] | null = libraryResponse.ok
+		? await libraryResponse.json()
+		: null;
+	return { users, libraries };
+}
+
 export default function UsersPage() {
-	const [session, setSession] = useState<Session | null>(null);
+	const [session] = useState<Session | null>(readSession);
 	const [users, setUsers] = useState<User[]>([]);
 	const [libraries, setLibraries] = useState<Library[]>([]);
 	const [query, setQuery] = useState("");
 	const [message, setMessage] = useState("");
-	const [accountDialog, setAccountDialog] = useState<"create" | "reset" | null>(
-		null,
-	);
+	const [accountDialog, setAccountDialog] = useState<
+		"create" | "reset" | "role" | null
+	>(null);
 	const [targetUser, setTargetUser] = useState<User | null>(null);
 	const [draftUsername, setDraftUsername] = useState("");
 	const [draftPassword, setDraftPassword] = useState("");
+	const [currentPassword, setCurrentPassword] = useState("");
+	const [draftRole, setDraftRole] = useState<Role>("member");
 	const [accountBusy, setAccountBusy] = useState(false);
 	const [userToDelete, setUserToDelete] = useState<User | null>(null);
+	const [protectedChange, setProtectedChange] = useState<{
+		title: string;
+		description: string;
+		label: string;
+		confirm: (password: string) => Promise<string | null>;
+	} | null>(null);
 
-	async function load(current = session) {
-		if (!current) return;
-		const [userResponse, libraryResponse] = await Promise.all([
-			adminFetch("/api/admin/users", current),
-			adminFetch("/api/admin/libraries", current),
-		]);
-		if (userResponse.ok) setUsers((await userResponse.json()).users || []);
-		if (libraryResponse.ok) setLibraries(await libraryResponse.json());
+	async function load() {
+		if (!session) return;
+		const result = await fetchUserSettings(session);
+		if (result.users) setUsers(result.users);
+		if (result.libraries) setLibraries(result.libraries);
 	}
 
 	useEffect(() => {
-		const current = readSession();
-		setSession(current);
-		if (current) void load(current);
-	}, []);
+		if (!session) return;
+		const controller = new AbortController();
+		void fetchUserSettings(session, controller.signal)
+			.then((result) => {
+				if (controller.signal.aborted) return;
+				if (result.users) setUsers(result.users);
+				if (result.libraries) setLibraries(result.libraries);
+			})
+			.catch(() => {
+				if (!controller.signal.aborted) setMessage("Could not load user settings.");
+			});
+		return () => controller.abort();
+	}, [session]);
 
 	useEffect(() => {
 		if (!accountDialog) return;
@@ -85,8 +123,16 @@ export default function UsersPage() {
 
 	function openPasswordReset(user: User) {
 		setDraftPassword("");
+		setCurrentPassword("");
 		setTargetUser(user);
 		setAccountDialog("reset");
+	}
+
+	function openRole(user: User) {
+		setCurrentPassword("");
+		setDraftRole(user.role);
+		setTargetUser(user);
+		setAccountDialog("role");
 	}
 
 	async function submitAccount(event: FormEvent<HTMLFormElement>) {
@@ -103,29 +149,44 @@ export default function UsersPage() {
 							password: draftPassword,
 						}),
 					})
-				: await adminFetch(
-						`/api/admin/users/${encodeURIComponent(targetUser?.id || "")}/reset-password`,
-						session,
-						{
-							method: "POST",
-							headers: { "Content-Type": "application/json" },
-							body: JSON.stringify({ password: draftPassword }),
-						},
-					);
+				: accountDialog === "role"
+					? await adminFetch(
+							`/api/admin/users/${encodeURIComponent(targetUser?.id || "")}/role`,
+							session,
+							{
+								method: "PUT",
+								headers: { "Content-Type": "application/json" },
+								body: JSON.stringify({ role: draftRole, currentPassword }),
+							},
+						)
+					: await adminFetch(
+							`/api/admin/users/${encodeURIComponent(targetUser?.id || "")}/reset-password`,
+							session,
+							{
+								method: "POST",
+								headers: { "Content-Type": "application/json" },
+								body: JSON.stringify({ password: draftPassword, currentPassword }),
+							},
+						);
 		setMessage(
 			response.ok
 				? accountDialog === "create"
 					? "User created with no library access."
-					: "Password reset and existing sessions revoked."
+					: accountDialog === "role"
+						? "Role updated and existing sessions revoked."
+						: "Password reset and existing sessions revoked."
 				: (await response.json().catch(() => null))?.detail ||
 						(accountDialog === "create"
 							? "Could not create user."
-							: "Could not reset password."),
+							: accountDialog === "role"
+								? "Could not update role."
+								: "Could not reset password."),
 		);
 		if (response.ok) {
 			setAccountDialog(null);
 			void load();
 		}
+		setCurrentPassword("");
 		setAccountBusy(false);
 	}
 
@@ -134,61 +195,127 @@ export default function UsersPage() {
 		const libraryIds = allowed
 			? [...new Set([...user.libraryIds, libraryId])]
 			: user.libraryIds.filter((value) => value !== libraryId);
-		setUsers((current) =>
-			current.map((value) =>
-				value.id === user.id ? { ...value, libraryIds } : value,
-			),
-		);
-		const response = await adminFetch(
-			`/api/admin/users/${encodeURIComponent(user.id)}/libraries`,
-			session,
-			{
-				method: "PUT",
-				headers: { "Content-Type": "application/json" },
-				body: JSON.stringify({ libraryIds }),
-			},
-		);
-		if (!response.ok) {
-			setMessage("Could not update library access.");
-			void load();
+		const confirm = async (password?: string) => {
+			const response = await adminFetch(
+				`/api/admin/users/${encodeURIComponent(user.id)}/libraries`,
+				session,
+				{
+					method: "PUT",
+					headers: { "Content-Type": "application/json" },
+					body: JSON.stringify({ libraryIds, currentPassword: password }),
+				},
+			);
+			if (!response.ok)
+				return (
+					(await response.json().catch(() => null))?.detail ||
+					"Could not update library access."
+				);
+			setUsers((current) =>
+				current.map((value) =>
+					value.id === user.id ? { ...value, libraryIds } : value,
+				),
+			);
+			return null;
+		};
+		if (user.role !== "member")
+			setProtectedChange({
+				title: "Update library access?",
+				description: `Confirm the new library access for ${user.username}.`,
+				label: "Update access",
+				confirm,
+			});
+		else {
+			const error = await confirm();
+			if (error) setMessage(error);
 		}
 	}
 
-	async function toggleDisabled(user: User) {
-		if (!session) return;
+	async function toggleDisabled(user: User, password?: string) {
+		if (!session) return "Sign in as an administrator.";
+		if (user.role !== "member" && password === undefined) {
+			const label = user.disabled ? "Enable user" : "Disable user";
+			setProtectedChange({
+				title: label + "?",
+				description: `Confirm this change for ${user.username}.`,
+				label,
+				confirm: (proof) => toggleDisabled(user, proof),
+			});
+			return null;
+		}
 		const response = await adminFetch(
 			`/api/admin/users/${encodeURIComponent(user.id)}`,
 			session,
 			{
 				method: "PATCH",
 				headers: { "Content-Type": "application/json" },
-				body: JSON.stringify({ disabled: !user.disabled }),
+				body: JSON.stringify({
+					disabled: !user.disabled,
+					currentPassword: password,
+				}),
 			},
 		);
+		if (!response.ok) {
+			const error =
+				(await response.json().catch(() => null))?.detail ||
+				"Could not update user.";
+			if (password === undefined) setMessage(error);
+			return error;
+		}
 		setMessage(
-			response.ok
-				? user.disabled
-					? "User enabled."
-					: "User disabled and sessions revoked."
-				: "Could not update user.",
+			user.disabled ? "User enabled." : "User disabled and sessions revoked.",
 		);
-		if (response.ok) void load();
+		void load();
+		return null;
 	}
 
-	async function deleteUser(user: User) {
-		if (!session) return;
+	async function deleteUser(user: User, password?: string) {
+		if (!session) return "Sign in as an administrator.";
+		if (user.role !== "member" && password === undefined) {
+			setProtectedChange({
+				title: "Delete user?",
+				description: `Deleting ${user.username} permanently removes their preferences and watch state.`,
+				label: "Delete user",
+				confirm: (proof) => deleteUser(user, proof),
+			});
+			return null;
+		}
 		const response = await adminFetch(
 			`/api/admin/users/${encodeURIComponent(user.id)}`,
 			session,
-			{ method: "DELETE" },
+			{
+				method: "DELETE",
+				...(password === undefined
+					? {}
+					: {
+							headers: { "Content-Type": "application/json" },
+							body: JSON.stringify({ currentPassword: password }),
+						}),
+			},
 		);
-		setMessage(response.ok ? "User deleted." : "Could not delete user.");
-		if (response.ok) void load();
 		setUserToDelete(null);
+		if (!response.ok) {
+			const error =
+				(await response.json().catch(() => null))?.detail ||
+				"Could not delete user.";
+			if (password === undefined) setMessage(error);
+			return error;
+		}
+		setMessage("User deleted.");
+		void load();
+		return null;
 	}
 
 	return (
 		<div className="max-w-6xl">
+			{protectedChange && (
+				<ReauthenticationDialog
+					title={protectedChange.title}
+					description={protectedChange.description}
+					confirmLabel={protectedChange.label}
+					onConfirm={protectedChange.confirm}
+					onClose={() => setProtectedChange(null)}
+				/>
+			)}
 			<ConfirmDialog
 				open={Boolean(userToDelete)}
 				title="Delete user?"
@@ -204,7 +331,9 @@ export default function UsersPage() {
 				title={
 					accountDialog === "create"
 						? "Create user"
-						: `Reset ${targetUser?.username || "user"} password`
+						: accountDialog === "role"
+							? `Change role for ${targetUser?.username || "user"}`
+							: `Reset ${targetUser?.username || "user"} password`
 				}
 				closeDisabled={accountBusy}
 			>
@@ -212,7 +341,7 @@ export default function UsersPage() {
 					<p className="mt-3 text-sm leading-6 console-muted">
 						{accountDialog === "create"
 							? "New accounts start with no library access."
-							: "Existing sessions will be revoked after the password is reset."}
+							: "This change will revoke the account’s existing sessions."}
 					</p>
 					{accountDialog === "create" && (
 						<label className="mt-6 block text-sm">
@@ -226,19 +355,49 @@ export default function UsersPage() {
 							/>
 						</label>
 					)}
-					<label className="mt-5 block text-sm">
-						<span className="console-muted">
-							{accountDialog === "create" ? "Temporary password" : "New password"}
-						</span>
-						<input
-							required
-							minLength={8}
-							type="password"
-							value={draftPassword}
-							onChange={(event) => setDraftPassword(event.target.value)}
-							className="console-input mt-2 h-11 w-full rounded-xl px-3 outline-none"
-						/>
-					</label>
+					{accountDialog === "role" ? (
+						<label className="mt-5 block text-sm">
+							Role
+							<select
+								className="console-input mt-2 h-11 w-full rounded-xl px-3"
+								value={draftRole}
+								onChange={(event) => setDraftRole(event.target.value as Role)}
+							>
+								{(Object.keys(roleLabels) as Role[]).map((role) => (
+									<option key={role} value={role}>
+										{roleLabels[role]}
+									</option>
+								))}
+							</select>
+						</label>
+					) : (
+						<label className="mt-5 block text-sm">
+							<span className="console-muted">
+								{accountDialog === "create" ? "Temporary password" : "New password"}
+							</span>
+							<input
+								required
+								minLength={8}
+								type="password"
+								value={draftPassword}
+								onChange={(event) => setDraftPassword(event.target.value)}
+								className="console-input mt-2 h-11 w-full rounded-xl px-3 outline-none"
+							/>
+						</label>
+					)}
+					{accountDialog !== "create" && (
+						<label className="mt-5 block text-sm">
+							Your current password
+							<input
+								required
+								type="password"
+								autoComplete="current-password"
+								value={currentPassword}
+								onChange={(event) => setCurrentPassword(event.target.value)}
+								className="console-input mt-2 h-11 w-full rounded-xl px-3"
+							/>
+						</label>
+					)}
 					<div className="mt-7 flex flex-col-reverse gap-3 sm:flex-row sm:justify-end">
 						<button
 							type="button"
@@ -256,7 +415,9 @@ export default function UsersPage() {
 								? "Saving…"
 								: accountDialog === "create"
 									? "Create user"
-									: "Reset password"}
+									: accountDialog === "role"
+										? "Save role"
+										: "Reset password"}
 						</button>
 					</div>
 				</form>
@@ -305,7 +466,7 @@ export default function UsersPage() {
 								<div className="min-w-0">
 									<p className="truncate font-semibold">{user.username}</p>
 									<p className="mt-1 text-xs console-muted">
-										{user.disabled ? "Disabled" : "Active"} · deny by default
+										{user.disabled ? "Disabled" : "Active"} · {roleLabels[user.role]}
 									</p>
 								</div>
 							</div>
@@ -313,30 +474,48 @@ export default function UsersPage() {
 								<span className="mr-2 text-xs console-muted">
 									{user.libraryIds.length} libraries
 								</span>
-								<button
-									onClick={() => openPasswordReset(user)}
-									className="material-icon-button"
-									aria-label={`Reset ${user.username} password`}
-									title="Reset password"
-								>
-									<IconKey size={16} />
-								</button>
-								<button
-									onClick={() => void toggleDisabled(user)}
-									className="material-icon-button"
-									aria-label={`${user.disabled ? "Enable" : "Disable"} ${user.username}`}
-									title={user.disabled ? "Enable user" : "Disable user"}
-								>
-									<IconBan size={16} />
-								</button>
-								<button
-									onClick={() => setUserToDelete(user)}
-									className="material-icon-button text-[#5ee3d8]"
-									aria-label={`Delete ${user.username}`}
-									title="Delete user"
-								>
-									<IconTrash size={16} />
-								</button>
+								{session?.isRoot && (
+									<button
+										onClick={() => openRole(user)}
+										className="material-icon-button"
+										aria-label={`Change ${user.username} role`}
+										title="Change role"
+									>
+										<IconShield size={16} />
+									</button>
+								)}
+								{(user.role === "member" || session?.isRoot) && (
+									<>
+										<button
+											onClick={() => openPasswordReset(user)}
+											className="material-icon-button"
+											aria-label={`Reset ${user.username} password`}
+											title="Reset password"
+										>
+											<IconKey size={16} />
+										</button>
+										<button
+											onClick={() => void toggleDisabled(user)}
+											className="material-icon-button"
+											aria-label={`${user.disabled ? "Enable" : "Disable"} ${user.username}`}
+											title={user.disabled ? "Enable user" : "Disable user"}
+										>
+											<IconBan size={16} />
+										</button>
+										<button
+											onClick={() =>
+												user.role === "member"
+													? setUserToDelete(user)
+													: void deleteUser(user)
+											}
+											className="material-icon-button text-[#5ee3d8]"
+											aria-label={`Delete ${user.username}`}
+											title="Delete user"
+										>
+											<IconTrash size={16} />
+										</button>
+									</>
+								)}
 							</div>
 						</div>
 						<div className="mt-5 grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
@@ -350,6 +529,7 @@ export default function UsersPage() {
 										<input
 											type="checkbox"
 											checked={checked}
+											disabled={user.role !== "member" && !session?.isRoot}
 											onChange={(event) =>
 												void setAccess(user, library.id, event.target.checked)
 											}

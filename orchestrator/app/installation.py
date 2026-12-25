@@ -117,13 +117,20 @@ def preflight(path: Path, generation, scripts):
                 "SELECT 1 FROM server_setup WHERE id=1 AND state='unclaimed'"
             ).fetchone()
         )
-        if not unclaimed and (
-            "admins" not in tables
-            or not source.execute("SELECT 1 FROM admins LIMIT 1").fetchone()
-        ):
-            raise RuntimeError(
-                "Existing installation has no administrator. Restore administrator data."
-            )
+        if not unclaimed:
+            if revision >= "0080_":
+                administrator = source.execute(
+                    "SELECT 1 FROM users WHERE role='root' AND disabled=0 LIMIT 1"
+                ).fetchone()
+            else:
+                administrator = (
+                    "admins" in tables
+                    and source.execute("SELECT 1 FROM admins LIMIT 1").fetchone()
+                )
+            if not administrator:
+                raise RuntimeError(
+                    "Existing installation has no administrator. Restore administrator data."
+                )
         _check_secrets(source)
         if revision != scripts.get_current_head():
             _backup(source, path)

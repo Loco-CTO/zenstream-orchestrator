@@ -1,6 +1,7 @@
 import asyncio
 import contextlib
 import math
+import sqlite3
 import threading
 import time
 from dataclasses import dataclass, field
@@ -12,6 +13,8 @@ from app.client_auth import (
     administrator_origin_allowed,
     cookie_secure,
     require_account,
+    require_browser_account,
+    require_browser_administrator,
     session_cookie_name,
     websocket_account,
 )
@@ -21,7 +24,8 @@ from app.intro_outro import IntroOutroStore
 from app.jobs import AnalysisMaintenanceTimeout, scheduler
 from app.logging_config import get_logger
 from app.models import Invite
-from app.models.admin import ADMIN_SESSION_COOKIE, Admin
+from app.models.account import Account
+from app.models.admin import ADMIN_SESSION_COOKIE, LEGACY_ADMIN_SESSION_COOKIE, Admin
 from app.models.playback_settings import PlaybackSettings
 from app.models.playback_viewer import PlaybackViewerStore
 from app.models.syncplay import (
@@ -60,7 +64,10 @@ from version import __version__
 
 from api.zenstream.client_routes import (
     _bounded_json_object,
+    _clear_browser_session_cookies,
+    _client_address,
     _enforce_rate_limit,
+    _set_browser_session_cookies,
     catalog,
     notify_playback_viewer_command,
 )
@@ -690,28 +697,15 @@ def _admin_headers(username: str | None, token: str | None):
 def _admin_request(
     request: Request, username: str | None = None, token: str | None = None
 ):
-    if request.method in {
-        "POST",
-        "PUT",
-        "PATCH",
-        "DELETE",
-    } and not administrator_origin_allowed(request):
-        raise HTTPException(403, "Cross-site administrator request rejected.")
-    cookie_name = (
-        ADMIN_SESSION_COOKIE if cookie_secure(request) else "zenstream-admin-session"
-    )
-    cookie_token = request.cookies.get(cookie_name)
-    return _admin_headers(username, cookie_token or token)
+    account, token = require_browser_administrator(request)
+    return account["username"], token
 
 
 def _root_admin_request(
     request: Request, username: str | None = None, token: str | None = None
 ):
-    username, token = _admin_request(request, username, token)
-    profile = Admin(username).profile()
-    if not profile or not profile["is_root"]:
-        raise HTTPException(403, "Root administrator access is required.")
-    return username, token
+    account, token = require_browser_administrator(request, root=True)
+    return account["username"], token
 
 
 async def _admin_request_async(
@@ -884,9 +878,9 @@ async def claim_server(request: Request):
 
 
 async def _setup_progress(request, username, token, step=None):
-    await _root_admin_request_async(request, username, token)
+    username, _ = await _root_admin_request_async(request, username, token)
     try:
-        return await run_control(setup.progress, Config().database, step)
+        return await run_control(setup.progress, Config().database, step, username)
     except setup.SetupConflict as error:
         raise HTTPException(409, str(error)) from None
 
@@ -924,31 +918,47 @@ async def admin_login(
     request: Request,
     Username: str | None = Header(None),
     Password: str | None = Header(None),
+    Legacy_Username: bool = Header(False),
 ):
-    username, password = _user_headers(Username, Password)
+    if not administrator_origin_allowed(request):
+        raise HTTPException(403, "Cross-site administrator request rejected.")
+    if Username is not None or Password is not None:
+        username, password = _user_headers(Username, Password)
+    else:
+        data = await _bounded_json_object(request)
+        username, password = _user_headers(data.get("username"), data.get("password"))
+        Legacy_Username = data.get("legacyUsername") is True
     _enforce_rate_limit(request, "administrator-login", 30)
-    return await _admin_session(request, username, password, 202)
+    return await _admin_session(request, username, password, 202, Legacy_Username)
 
 
-async def _admin_session(request, username, password, status):
-    token = await run_auth(Admin(username).login, password)
-    if not token:
+async def _admin_session(request, username, password, status, legacy_username=False):
+    authenticated = await run_auth(
+        Admin(username).login_session,
+        password,
+        legacy_username=legacy_username,
+        ip_address=_client_address(request),
+    )
+    if not authenticated:
         raise HTTPException(403, "Invalid administrator credentials.")
+    account, session = authenticated
     response = JSONResponse(
-        {"username": username},
+        {"username": account["username"]},
         status_code=status,
         headers={"Cache-Control": "no-store"},
     )
-    response.set_cookie(
-        ADMIN_SESSION_COOKIE if cookie_secure(request) else "zenstream-admin-session",
-        token,
-        max_age=7 * 24 * 60 * 60,
-        secure=cookie_secure(request),
-        httponly=True,
-        samesite="strict",
-        path="/",
-    )
+    _set_browser_session_cookies(response, request, session)
+    _expire_legacy_admin_cookies(response)
     return response
+
+
+def _expire_legacy_admin_cookies(response):
+    response.delete_cookie(
+        ADMIN_SESSION_COOKIE, secure=True, httponly=True, samesite="strict", path="/"
+    )
+    response.delete_cookie(
+        LEGACY_ADMIN_SESSION_COOKIE, httponly=True, samesite="strict", path="/"
+    )
 
 
 @router.post("/api/admin/logout", status_code=204)
@@ -957,18 +967,11 @@ async def admin_logout(
     Username: str | None = Header(None),
     TOKEN: str | None = Header(None),
 ):
-    username, token = await _admin_request_async(request, Username, TOKEN)
-    await run_control(Admin(username).logout, token)
+    _, token = await run_auth(require_browser_account, request)
+    await run_control(Account().revoke, token)
     response = Response(status_code=204)
-    response.delete_cookie(
-        ADMIN_SESSION_COOKIE if cookie_secure(request) else "zenstream-admin-session",
-        secure=cookie_secure(request),
-        httponly=True,
-        samesite="strict",
-        path="/",
-    )
-    if not cookie_secure(request):
-        response.delete_cookie(ADMIN_SESSION_COOKIE, path="/")
+    _clear_browser_session_cookies(response, request)
+    _expire_legacy_admin_cookies(response)
     return response
 
 
@@ -994,6 +997,7 @@ async def admin_update_profile(
     request: Request = None,
     New_Username: str | None = Header(None),
     New_Password: str | None = Header(None),
+    Current_Password: str | None = Header(None),
     Username: str | None = Header(None),
     TOKEN: str | None = Header(None),
 ):
@@ -1003,9 +1007,26 @@ async def admin_update_profile(
         else await run_auth(_admin_headers, Username, TOKEN)
     )
     try:
+        if request is not None:
+            _enforce_rate_limit(request, "administrator-reauthentication", 15)
+            data = await _bounded_json_object(request, allow_empty=True)
+            New_Username = data.get("username", New_Username)
+            New_Password = data.get("password", New_Password)
+            Current_Password = data.get("currentPassword", Current_Password)
+        if any(
+            value is not None and not isinstance(value, str)
+            for value in (New_Username, New_Password, Current_Password)
+        ):
+            raise ValueError("Username and passwords must be text.")
         result = await run_auth(
-            Admin(username).update_profile, New_Username, New_Password, token
+            Admin(username).update_profile,
+            New_Username,
+            New_Password,
+            token,
+            Current_Password,
         )
+    except PermissionError as error:
+        raise HTTPException(403, str(error)) from error
     except ValueError as error:
         raise HTTPException(400, str(error)) from error
     return {"username": result["username"]}
@@ -1077,10 +1098,10 @@ async def admin_overview(
     Username: str | None = Header(None),
     TOKEN: str | None = Header(None),
 ):
-    username, _ = await _admin_request_async(request, Username, TOKEN)
+    await _admin_request_async(request, Username, TOKEN)
 
     def overview():
-        db = Admin(username)._db
+        db = Config().database
         counts = db.execute(
             "SELECT COUNT(*), SUM(CASE WHEN COALESCE(disabled, 0) = 0 THEN 1 ELSE 0 END), SUM(CASE WHEN COALESCE(disabled, 0) = 1 THEN 1 ELSE 0 END) FROM users"
         )[0]
@@ -1092,7 +1113,7 @@ async def admin_overview(
             "active_users": counts[1] or 0,
             "disabled_users": counts[2] or 0,
             "administrators": db.execute(
-                "SELECT COUNT(*) FROM admins WHERE disabled = 0"
+                "SELECT COUNT(*) FROM users WHERE disabled=0 AND role IN ('admin','root')"
             )[0][0],
             "pending_invites": active_invites,
         }
@@ -1325,21 +1346,67 @@ async def admin_accounts(
     return await run_control(Admin(username).list_accounts)
 
 
+@router.post("/api/admin/accounts/transfer-legacy-role")
+async def transfer_legacy_administrator(request: Request):
+    actor, _ = await run_auth(require_browser_administrator, request, root=True)
+    _enforce_rate_limit(request, "administrator-reauthentication", 15)
+    data = await _bounded_json_object(request)
+    current_password = data.get("currentPassword")
+    target_username = data.get("targetUsername")
+    target_password = data.get("targetPassword")
+    if not all(
+        isinstance(value, str) and value
+        for value in (current_password, target_username, target_password)
+    ):
+        raise HTTPException(400, "Enter the destination username and both passwords.")
+    try:
+        username = await run_auth(
+            Account().transfer_legacy_root,
+            actor["id"],
+            current_password,
+            target_username,
+            target_password,
+        )
+    except PermissionError as error:
+        raise HTTPException(403, str(error)) from error
+    except ValueError as error:
+        raise HTTPException(400, str(error)) from error
+    response = JSONResponse(
+        {"username": username}, headers={"Cache-Control": "no-store"}
+    )
+    _clear_browser_session_cookies(response, request)
+    return response
+
+
 @router.post("/api/admin/accounts", status_code=201)
 async def admin_create_account(
     request: Request,
     Target_Username: str | None = Header(None),
     New_Password: str | None = Header(None),
+    Current_Password: str | None = Header(None),
     Username: str | None = Header(None),
     TOKEN: str | None = Header(None),
 ):
-    username, _ = await _admin_request_async(request, Username, TOKEN)
-    if (
-        not Target_Username
-        or not New_Password
-        or len(New_Password) < 8
-        or not await run_auth(Admin(username).create, Target_Username, New_Password)
+    username, _ = await _root_admin_request_async(request, Username, TOKEN)
+    data = await _bounded_json_object(request, allow_empty=True)
+    Target_Username = data.get("username", Target_Username)
+    New_Password = data.get("password", New_Password)
+    Current_Password = data.get("currentPassword", Current_Password)
+    if any(
+        value is not None and not isinstance(value, str)
+        for value in (Target_Username, New_Password, Current_Password)
     ):
+        raise HTTPException(400, "Username and passwords must be text.")
+    if not Target_Username or not New_Password or len(New_Password) < 8:
+        raise HTTPException(400, "Invalid or duplicate administrator account.")
+    _enforce_rate_limit(request, "administrator-reauthentication", 15)
+    try:
+        accepted = await run_auth(
+            Admin(username).create, Target_Username, New_Password, Current_Password
+        )
+    except PermissionError as error:
+        raise HTTPException(403, str(error)) from error
+    if not accepted:
         raise HTTPException(400, "Invalid or duplicate administrator account.")
 
 
@@ -1348,20 +1415,38 @@ async def admin_set_account_disabled(
     target_username: str,
     disabled: bool,
     request: Request,
+    Current_Password: str | None = Header(None),
     Username: str | None = Header(None),
     TOKEN: str | None = Header(None),
 ):
-    username, _ = await _root_admin_request_async(request, Username, TOKEN)
-
-    def update_admin():
-        if not Admin(username).set_disabled(target_username.strip(), disabled):
-            return None
-        return Admin(target_username.strip()).profile()
-
-    profile = await run_control(update_admin)
+    actor, _ = await run_auth(require_browser_administrator, request, root=True)
+    profile = await run_control(Admin(target_username.strip()).profile)
     if not profile:
         raise HTTPException(404, "Administrator account not found.")
-    return profile
+    data = await _bounded_json_object(request, allow_empty=True)
+    Current_Password = data.get("currentPassword", Current_Password)
+    if Current_Password is not None and not isinstance(Current_Password, str):
+        raise HTTPException(400, "Current password must be text.")
+    _enforce_rate_limit(request, "administrator-reauthentication", 15)
+    try:
+        await run_auth(
+            Account().set_disabled,
+            profile["id"],
+            disabled,
+            actor_id=actor["id"],
+            current_password=Current_Password,
+        )
+    except PermissionError as error:
+        raise HTTPException(403, str(error)) from error
+    except sqlite3.IntegrityError as error:
+        raise HTTPException(
+            409, "Keep at least one enabled root administrator."
+        ) from error
+    except ValueError as error:
+        raise HTTPException(400, str(error)) from error
+    except KeyError as error:
+        raise HTTPException(404, "Administrator account not found.") from error
+    return {**profile, "disabled": disabled}
 
 
 @router.post("/api/admin/invites", status_code=201)

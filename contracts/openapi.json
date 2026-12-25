@@ -81,6 +81,21 @@
             ],
             "title": "Disabled"
           },
+          "id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "examples": [
+              "user-0001"
+            ],
+            "title": "Id"
+          },
           "is_root": {
             "anyOf": [
               {
@@ -118,23 +133,130 @@
       "AdminAccountRequest": {
         "additionalProperties": true,
         "properties": {
-          "newPassword": {
+          "authFlow": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "examples": [
+              "refresh-v1"
+            ],
+            "title": "Authflow"
+          },
+          "currentPassword": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "The acting administrator's password for a sensitive operation.",
+            "title": "Currentpassword",
+            "writeOnly": true
+          },
+          "device": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DeviceMetadata"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Optional client/device metadata."
+          },
+          "deviceId": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "examples": [
+              "web-demo"
+            ],
+            "title": "Deviceid"
+          },
+          "password": {
             "default": "",
-            "description": "New administrator password.",
-            "title": "Newpassword",
+            "description": "Account password. Never log or persist this value.",
+            "title": "Password",
             "type": "string",
             "writeOnly": true
           },
-          "targetUsername": {
-            "default": "operator",
+          "username": {
+            "default": "",
+            "description": "Account name.",
             "examples": [
-              "operator"
+              "example-user"
             ],
-            "title": "Targetusername",
+            "title": "Username",
             "type": "string"
           }
         },
         "title": "AdminAccountRequest",
+        "type": "object"
+      },
+      "AdminAccountRole": {
+        "additionalProperties": true,
+        "properties": {
+          "role": {
+            "description": "member, admin or root.",
+            "examples": [
+              "member"
+            ],
+            "title": "Role",
+            "type": "string"
+          }
+        },
+        "required": [
+          "role"
+        ],
+        "title": "AdminAccountRole",
+        "type": "object"
+      },
+      "AdminAccountRoleRequest": {
+        "additionalProperties": true,
+        "properties": {
+          "currentPassword": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "The acting administrator's password for a sensitive operation.",
+            "title": "Currentpassword",
+            "writeOnly": true
+          },
+          "role": {
+            "description": "member, admin or root.",
+            "examples": [
+              "member"
+            ],
+            "title": "Role",
+            "type": "string"
+          }
+        },
+        "required": [
+          "role"
+        ],
+        "title": "AdminAccountRoleRequest",
         "type": "object"
       },
       "AdminDeviceMutationResponse": {
@@ -219,6 +341,170 @@
           }
         },
         "title": "AdminIntroOutroSettings",
+        "type": "object"
+      },
+      "AdminLegacyRoleTransferRequest": {
+        "additionalProperties": true,
+        "properties": {
+          "currentPassword": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "The acting administrator's password for a sensitive operation.",
+            "title": "Currentpassword",
+            "writeOnly": true
+          },
+          "targetPassword": {
+            "title": "Targetpassword",
+            "type": "string",
+            "writeOnly": true
+          },
+          "targetUsername": {
+            "examples": [
+              "existing-member"
+            ],
+            "title": "Targetusername",
+            "type": "string"
+          }
+        },
+        "required": [
+          "targetUsername",
+          "targetPassword"
+        ],
+        "title": "AdminLegacyRoleTransferRequest",
+        "type": "object"
+      },
+      "AdminLibraryGrantsRequest": {
+        "additionalProperties": true,
+        "properties": {
+          "currentPassword": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "The acting administrator's password for a sensitive operation.",
+            "title": "Currentpassword",
+            "writeOnly": true
+          },
+          "libraryIds": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Libraryids",
+            "type": "array"
+          }
+        },
+        "title": "AdminLibraryGrantsRequest",
+        "type": "object"
+      },
+      "AdminLoginRequest": {
+        "additionalProperties": true,
+        "properties": {
+          "authFlow": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "examples": [
+              "refresh-v1"
+            ],
+            "title": "Authflow"
+          },
+          "device": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DeviceMetadata"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Optional client/device metadata."
+          },
+          "deviceId": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "examples": [
+              "web-demo"
+            ],
+            "title": "Deviceid"
+          },
+          "legacyUsername": {
+            "default": false,
+            "description": "Use an administrator name from before the account upgrade.",
+            "title": "Legacyusername",
+            "type": "boolean"
+          },
+          "password": {
+            "default": "",
+            "description": "Account password. Never log or persist this value.",
+            "title": "Password",
+            "type": "string",
+            "writeOnly": true
+          },
+          "username": {
+            "default": "",
+            "description": "Account name.",
+            "examples": [
+              "example-user"
+            ],
+            "title": "Username",
+            "type": "string"
+          }
+        },
+        "title": "AdminLoginRequest",
+        "type": "object"
+      },
+      "AdminManagePasswordRequest": {
+        "additionalProperties": true,
+        "properties": {
+          "currentPassword": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "The acting administrator's password for a sensitive operation.",
+            "title": "Currentpassword",
+            "writeOnly": true
+          },
+          "password": {
+            "default": "",
+            "description": "Replacement password for the selected user.",
+            "title": "Password",
+            "type": "string",
+            "writeOnly": true
+          }
+        },
+        "title": "AdminManagePasswordRequest",
         "type": "object"
       },
       "AdminOverview": {
@@ -433,6 +719,51 @@
             ],
             "title": "Disabled"
           },
+          "id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "examples": [
+              "user-0001"
+            ],
+            "title": "Id"
+          },
+          "is_root": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "examples": [
+              false
+            ],
+            "title": "Is Root"
+          },
+          "legacy_imported": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "examples": [
+              false
+            ],
+            "title": "Legacy Imported"
+          },
           "username": {
             "anyOf": [
               {
@@ -450,6 +781,73 @@
           }
         },
         "title": "AdminProfile",
+        "type": "object"
+      },
+      "AdminProfileUpdateRequest": {
+        "additionalProperties": true,
+        "properties": {
+          "currentPassword": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "The acting administrator's password for a sensitive operation.",
+            "title": "Currentpassword",
+            "writeOnly": true
+          },
+          "password": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Password",
+            "writeOnly": true
+          },
+          "username": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Username"
+          }
+        },
+        "title": "AdminProfileUpdateRequest",
+        "type": "object"
+      },
+      "AdminReauthentication": {
+        "additionalProperties": true,
+        "properties": {
+          "currentPassword": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "The acting administrator's password for a sensitive operation.",
+            "title": "Currentpassword",
+            "writeOnly": true
+          }
+        },
+        "title": "AdminReauthentication",
         "type": "object"
       },
       "AdminSession": {
@@ -603,6 +1001,21 @@
             "title": "Libraries",
             "type": "array"
           },
+          "role": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "examples": [
+              "member"
+            ],
+            "title": "Role"
+          },
           "username": {
             "anyOf": [
               {
@@ -625,6 +1038,20 @@
       "AdminUserUpdateRequest": {
         "additionalProperties": true,
         "properties": {
+          "currentPassword": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "The acting administrator's password for a sensitive operation.",
+            "title": "Currentpassword",
+            "writeOnly": true
+          },
           "disabled": {
             "default": false,
             "examples": [
@@ -1182,6 +1609,19 @@
             ],
             "default": null,
             "title": "Artworkticketexpiresin"
+          },
+          "canAdminister": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Current administrator access for a browser session.",
+            "title": "Canadminister"
           },
           "expiresAt": {
             "anyOf": [
@@ -13639,21 +14079,9 @@
     },
     "securitySchemes": {
       "AdminSessionCookie": {
-        "description": "HttpOnly administrator session cookie. Loopback HTTP uses zenstream-admin-session.",
+        "description": "HttpOnly browser session cookie for accounts with administrative authority. Loopback HTTP uses the port-scoped zenstream-session-<api-port> name.",
         "in": "cookie",
-        "name": "__Host-zenstream-admin",
-        "type": "apiKey"
-      },
-      "AdminTokenHeader": {
-        "description": "Legacy administrator session token header; use with Username.",
-        "in": "header",
-        "name": "TOKEN",
-        "type": "apiKey"
-      },
-      "AdminUsernameHeader": {
-        "description": "Legacy administrator identity header; use with TOKEN.",
-        "in": "header",
-        "name": "Username",
+        "name": "__Host-zenstream-session",
         "type": "apiKey"
       },
       "ArtworkTicket": {
@@ -13689,7 +14117,7 @@
     }
   },
   "info": {
-    "description": "# ZenStream Orchestrator API\n\nThis is the versioned HTTP contract for the ZenStream Orchestrator. The\nexamples use synthetic IDs and `example-*` values; they are safe to copy into\ndevelopment requests. The server remains tolerant of additional JSON fields,\nand clients should ignore fields added in future versions.\n\n## Authentication\n\nRegular users can authenticate with `Authorization: Bearer <session>` or the\nHttpOnly browser session cookie. Production uses\n`__Host-zenstream-session`; loopback HTTP uses the port-scoped\n`zenstream-session-<api-port>` cookie. Login and registration set a browser\ncookie when used by the browser flow. `/api/auth/resource-ticket`,\n`/api/auth/artwork-ticket`, and `/api/auth/socket-ticket` issue short-lived\ncapability tickets. Pass resource/artwork tickets as the `access` query\nparameter when a media URL cannot carry headers, and pass socket tickets as\nthe `ticket` query parameter when opening a WebSocket.\n\nAdministrator routes accept the HttpOnly administrator session cookie or the\nlegacy `Username` plus `TOKEN` headers. `/api/admin/login` accepts `Username`\nand `Password` headers and sets the administrator cookie. The legacy headers\nremain documented for existing dashboard clients.\n\n## Requests, pagination, and locale\n\nJSON write bodies are documented even though handlers still parse the raw\nrequest body. `page` is one-based; `pageSize` is bounded by the endpoint and\nis normally at most 100. `limit` is a response-size cap and can be used with\ncatalog list endpoints. Catalog and metadata reads accept a locale/language\nselector; omitted values use the authenticated account preference and the\nserver's configured fallback chain.\n\nCatalog responses support `view=full` (the default rich representation) and\n`view=card` (a compact card projection). Home uses `section` values such as\n`featured`, `continueWatching`, `nextUp`, `recommendations`, `derived`, and\n`library`; invalid values are rejected with a normal API error. The optional\n`recommendations` section returns at most 18 grant-filtered movie and series\nitems based on local account watch history. It is empty when Watch History is\ndisabled or there is no usable recommendation profile.\n\n## Media, asynchronous work, and errors\n\nArtwork and avatars are private WebP or GIF responses. Subtitle routes return\nWebVTT, intro/outro previews return MP3, HLS playlists return\n`application/vnd.apple.mpegurl`, and MPEG-TS segments return `video/mp2t`.\nDirect media supports `Range: bytes=start-end`, returns `206` with\n`Content-Range`, and advertises `Accept-Ranges: bytes`; invalid ranges return\n`416` with `Content-Range: bytes */size`.\n\nArtwork materialization and trickplay generation can be pending. Pending JSON\nor empty responses use `202` and `Retry-After`; image responses also expose\n`X-ZenStream-Image-State: pending`. Administrator scans, refreshes, and\nanalysis tasks return a job/run representation so callers can poll status and\nobserve the monotonic `progressTotal`/`progressDetail` fields. Cancellation\nand conflict cases retain their existing `409` semantics.\n\nJSON errors use `{\"detail\": ...}`. Validation errors use FastAPI's `detail`\narray. HTTP status codes and non-JSON media types below describe the existing\nhandlers and do not install runtime validation.\n\n## Realtime channels (supplemental)\n\nOpenAPI has no native WebSocket operation type, so the two channels are\ndescribed here and in `x-zenstream-websockets`.\n\n* `GET /api/ws/catalog` — open\n  `wss://server.example.invalid/api/ws/catalog?ticket=socket-ticket-example`.\n  The socket ticket comes from `/api/auth/socket-ticket`. The server sends\n  `catalog.status` snapshots, coalesced `catalog.updated` events, and a\n  terminal non-scan refresh event. Clients should treat event payloads as\n  hints and refetch the affected HTTP catalog resources.\n* `GET /api/ws/syncplay` — open\n  `wss://server.example.invalid/api/ws/syncplay?ticket=socket-ticket-example&participantId=browser-tab`.\n  The participant may instead be supplied with the\n  `X-ZenStream-Participant` header. Messages include versioned `groups`,\n  `group`, `clock`, `group-ended`, and `participant-replaced` events. HTTP\n  mutations carry `expectedRevision` and an idempotent `operationId`; stale\n  revisions are rejected or ignored according to the existing mutation.\n  Representative messages are shown in the realtime extension.\n",
+    "description": "# ZenStream Orchestrator API\n\nThis is the versioned HTTP contract for the ZenStream Orchestrator. The\nexamples use synthetic IDs and `example-*` values; they are safe to copy into\ndevelopment requests. The server remains tolerant of additional JSON fields,\nand clients should ignore fields added in future versions.\n\n## Authentication\n\nRegular users can authenticate with `Authorization: Bearer <session>` or the\nHttpOnly browser session cookie. Production uses\n`__Host-zenstream-session`; loopback HTTP uses the port-scoped\n`zenstream-session-<api-port>` cookie. Login and registration set a browser\ncookie when used by the browser flow. `/api/auth/resource-ticket`,\n`/api/auth/artwork-ticket`, and `/api/auth/socket-ticket` issue short-lived\ncapability tickets. Pass resource/artwork tickets as the `access` query\nparameter when a media URL cannot carry headers, and pass socket tickets as\nthe `ticket` query parameter when opening a WebSocket.\n\nAdministrator routes use the same HttpOnly browser session and verify the\naccount's current role. Same-origin protection applies to browser mutations.\n`/api/admin/login` accepts credentials in JSON or the legacy `Username` and\n`Password` headers for the Launcher.\n\n## Requests, pagination, and locale\n\nJSON write bodies are documented even though handlers still parse the raw\nrequest body. `page` is one-based; `pageSize` is bounded by the endpoint and\nis normally at most 100. `limit` is a response-size cap and can be used with\ncatalog list endpoints. Catalog and metadata reads accept a locale/language\nselector; omitted values use the authenticated account preference and the\nserver's configured fallback chain.\n\nCatalog responses support `view=full` (the default rich representation) and\n`view=card` (a compact card projection). Home uses `section` values such as\n`featured`, `continueWatching`, `nextUp`, `recommendations`, `derived`, and\n`library`; invalid values are rejected with a normal API error. The optional\n`recommendations` section returns at most 18 grant-filtered movie and series\nitems based on local account watch history. It is empty when Watch History is\ndisabled or there is no usable recommendation profile.\n\n## Media, asynchronous work, and errors\n\nArtwork and avatars are private WebP or GIF responses. Subtitle routes return\nWebVTT, intro/outro previews return MP3, HLS playlists return\n`application/vnd.apple.mpegurl`, and MPEG-TS segments return `video/mp2t`.\nDirect media supports `Range: bytes=start-end`, returns `206` with\n`Content-Range`, and advertises `Accept-Ranges: bytes`; invalid ranges return\n`416` with `Content-Range: bytes */size`.\n\nArtwork materialization and trickplay generation can be pending. Pending JSON\nor empty responses use `202` and `Retry-After`; image responses also expose\n`X-ZenStream-Image-State: pending`. Administrator scans, refreshes, and\nanalysis tasks return a job/run representation so callers can poll status and\nobserve the monotonic `progressTotal`/`progressDetail` fields. Cancellation\nand conflict cases retain their existing `409` semantics.\n\nJSON errors use `{\"detail\": ...}`. Validation errors use FastAPI's `detail`\narray. HTTP status codes and non-JSON media types below describe the existing\nhandlers and do not install runtime validation.\n\n## Realtime channels (supplemental)\n\nOpenAPI has no native WebSocket operation type, so the two channels are\ndescribed here and in `x-zenstream-websockets`.\n\n* `GET /api/ws/catalog` — open\n  `wss://server.example.invalid/api/ws/catalog?ticket=socket-ticket-example`.\n  The socket ticket comes from `/api/auth/socket-ticket`. The server sends\n  `catalog.status` snapshots, coalesced `catalog.updated` events, and a\n  terminal non-scan refresh event. Clients should treat event payloads as\n  hints and refetch the affected HTTP catalog resources.\n* `GET /api/ws/syncplay` — open\n  `wss://server.example.invalid/api/ws/syncplay?ticket=socket-ticket-example&participantId=browser-tab`.\n  The participant may instead be supplied with the\n  `X-ZenStream-Participant` header. Messages include versioned `groups`,\n  `group`, `clock`, `group-ended`, and `participant-replaced` events. HTTP\n  mutations carry `expectedRevision` and an idempotent `operationId`; stale\n  revisions are rejected or ignored according to the existing mutation.\n  Representative messages are shown in the realtime extension.\n",
     "title": "ZenStream API",
     "version": "1.12.1"
   },
@@ -15373,10 +15801,6 @@
         "security": [
           {
             "AdminSessionCookie": []
-          },
-          {
-            "AdminTokenHeader": [],
-            "AdminUsernameHeader": []
           }
         ],
         "summary": "List administrator accounts",
@@ -15425,6 +15849,23 @@
             }
           },
           {
+            "description": "Current-Password value supplied in the header component.",
+            "in": "header",
+            "name": "Current-Password",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Current-Password"
+            }
+          },
+          {
             "description": "Legacy administrator identity header retained for dashboard compatibility.",
             "in": "header",
             "name": "Username",
@@ -15460,6 +15901,16 @@
             }
           }
         ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AdminAccountRequest"
+              }
+            }
+          },
+          "required": false
+        },
         "responses": {
           "201": {
             "content": {
@@ -15525,10 +15976,6 @@
         "security": [
           {
             "AdminSessionCookie": []
-          },
-          {
-            "AdminTokenHeader": [],
-            "AdminUsernameHeader": []
           }
         ],
         "summary": "Create an administrator account",
@@ -15537,69 +15984,20 @@
         ]
       }
     },
-    "/api/admin/accounts/{target_username}": {
-      "patch": {
-        "description": "Enable or disable an administrator. Administrator authentication is required; existing cookie and legacy-header clients remain supported. Method: `PATCH`; path: `/api/admin/accounts/{target_username}`.",
-        "operationId": "patch_api_admin_accounts_by_target_username",
-        "parameters": [
-          {
-            "description": "Administrator username whose state is being changed.",
-            "example": "operator",
-            "in": "path",
-            "name": "target_username",
-            "required": true,
-            "schema": {
-              "title": "Target Username",
-              "type": "string"
+    "/api/admin/accounts/transfer-legacy-role": {
+      "post": {
+        "description": "Transfer imported root authority. Administrator authentication is required; existing cookie and legacy-header clients remain supported. Method: `POST`; path: `/api/admin/accounts/transfer-legacy-role`.",
+        "operationId": "post_api_admin_accounts_transfer_legacy_role",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AdminLegacyRoleTransferRequest"
+              }
             }
           },
-          {
-            "description": "Administrator disabled-state value.",
-            "example": false,
-            "in": "query",
-            "name": "disabled",
-            "required": true,
-            "schema": {
-              "title": "Disabled",
-              "type": "boolean"
-            }
-          },
-          {
-            "description": "Legacy administrator identity header retained for dashboard compatibility.",
-            "in": "header",
-            "name": "Username",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Username"
-            }
-          },
-          {
-            "description": "Sensitive legacy administrator credential; never log this value.",
-            "in": "header",
-            "name": "TOKEN",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Token",
-              "writeOnly": true
-            }
-          }
-        ],
+          "required": false
+        },
         "responses": {
           "200": {
             "content": {
@@ -15665,10 +16063,169 @@
         "security": [
           {
             "AdminSessionCookie": []
+          }
+        ],
+        "summary": "Transfer imported root authority",
+        "tags": [
+          "Admin · Identity & Access"
+        ]
+      }
+    },
+    "/api/admin/accounts/{target_username}": {
+      "patch": {
+        "description": "Enable or disable an administrator. Administrator authentication is required; existing cookie and legacy-header clients remain supported. Method: `PATCH`; path: `/api/admin/accounts/{target_username}`.",
+        "operationId": "patch_api_admin_accounts_by_target_username",
+        "parameters": [
+          {
+            "description": "Administrator username whose state is being changed.",
+            "example": "operator",
+            "in": "path",
+            "name": "target_username",
+            "required": true,
+            "schema": {
+              "title": "Target Username",
+              "type": "string"
+            }
           },
           {
-            "AdminTokenHeader": [],
-            "AdminUsernameHeader": []
+            "description": "Administrator disabled-state value.",
+            "example": false,
+            "in": "query",
+            "name": "disabled",
+            "required": true,
+            "schema": {
+              "title": "Disabled",
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "Current-Password value supplied in the header component.",
+            "in": "header",
+            "name": "Current-Password",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Current-Password"
+            }
+          },
+          {
+            "description": "Legacy administrator identity header retained for dashboard compatibility.",
+            "in": "header",
+            "name": "Username",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Username"
+            }
+          },
+          {
+            "description": "Sensitive legacy administrator credential; never log this value.",
+            "in": "header",
+            "name": "TOKEN",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Token",
+              "writeOnly": true
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AdminReauthentication"
+              }
+            }
+          },
+          "required": false
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminProfile"
+                }
+              }
+            },
+            "description": "The operation completed successfully."
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is malformed or contains an unsupported value."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Authentication is required or the supplied credential has expired."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The authenticated principal is not allowed to perform this operation."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The requested resource is not available to this principal."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The resource is in conflict or the supplied revision is stale."
+          }
+        },
+        "security": [
+          {
+            "AdminSessionCookie": []
           }
         ],
         "summary": "Enable or disable an administrator",
@@ -15799,10 +16356,6 @@
         "security": [
           {
             "AdminSessionCookie": []
-          },
-          {
-            "AdminTokenHeader": [],
-            "AdminUsernameHeader": []
           }
         ],
         "summary": "Get artwork variant status",
@@ -15880,10 +16433,6 @@
         "security": [
           {
             "AdminSessionCookie": []
-          },
-          {
-            "AdminTokenHeader": [],
-            "AdminUsernameHeader": []
           }
         ],
         "summary": "Get Bazarr settings",
@@ -15969,10 +16518,6 @@
         "security": [
           {
             "AdminSessionCookie": []
-          },
-          {
-            "AdminTokenHeader": [],
-            "AdminUsernameHeader": []
           }
         ],
         "summary": "Update Bazarr settings",
@@ -16063,10 +16608,6 @@
         "security": [
           {
             "AdminSessionCookie": []
-          },
-          {
-            "AdminTokenHeader": [],
-            "AdminUsernameHeader": []
           }
         ],
         "summary": "Get calendar integration settings",
@@ -16175,10 +16716,6 @@
         "security": [
           {
             "AdminSessionCookie": []
-          },
-          {
-            "AdminTokenHeader": [],
-            "AdminUsernameHeader": []
           }
         ],
         "summary": "Update calendar integration settings",
@@ -16315,10 +16852,6 @@
         "security": [
           {
             "AdminSessionCookie": []
-          },
-          {
-            "AdminTokenHeader": [],
-            "AdminUsernameHeader": []
           }
         ],
         "summary": "List playback devices",
@@ -16444,10 +16977,6 @@
         "security": [
           {
             "AdminSessionCookie": []
-          },
-          {
-            "AdminTokenHeader": [],
-            "AdminUsernameHeader": []
           }
         ],
         "summary": "Remove a playback device",
@@ -16575,10 +17104,6 @@
         "security": [
           {
             "AdminSessionCookie": []
-          },
-          {
-            "AdminTokenHeader": [],
-            "AdminUsernameHeader": []
           }
         ],
         "summary": "List download preparations",
@@ -16703,10 +17228,6 @@
         "security": [
           {
             "AdminSessionCookie": []
-          },
-          {
-            "AdminTokenHeader": [],
-            "AdminUsernameHeader": []
           }
         ],
         "summary": "Retry a reserved failed preparation",
@@ -16831,10 +17352,6 @@
         "security": [
           {
             "AdminSessionCookie": []
-          },
-          {
-            "AdminTokenHeader": [],
-            "AdminUsernameHeader": []
           }
         ],
         "summary": "Clear intro/outro analysis",
@@ -16949,10 +17466,6 @@
         "security": [
           {
             "AdminSessionCookie": []
-          },
-          {
-            "AdminTokenHeader": [],
-            "AdminUsernameHeader": []
           }
         ],
         "summary": "Get intro/outro settings",
@@ -17075,10 +17588,6 @@
         "security": [
           {
             "AdminSessionCookie": []
-          },
-          {
-            "AdminTokenHeader": [],
-            "AdminUsernameHeader": []
           }
         ],
         "summary": "Update intro/outro settings",
@@ -17193,10 +17702,6 @@
         "security": [
           {
             "AdminSessionCookie": []
-          },
-          {
-            "AdminTokenHeader": [],
-            "AdminUsernameHeader": []
           }
         ],
         "summary": "List invitations",
@@ -17326,10 +17831,6 @@
         "security": [
           {
             "AdminSessionCookie": []
-          },
-          {
-            "AdminTokenHeader": [],
-            "AdminUsernameHeader": []
           }
         ],
         "summary": "Create an invitation",
@@ -17448,10 +17949,6 @@
         "security": [
           {
             "AdminSessionCookie": []
-          },
-          {
-            "AdminTokenHeader": [],
-            "AdminUsernameHeader": []
           }
         ],
         "summary": "Delete an invitation",
@@ -17566,10 +18063,6 @@
         "security": [
           {
             "AdminSessionCookie": []
-          },
-          {
-            "AdminTokenHeader": [],
-            "AdminUsernameHeader": []
           }
         ],
         "summary": "List scheduled jobs",
@@ -17695,10 +18188,6 @@
         "security": [
           {
             "AdminSessionCookie": []
-          },
-          {
-            "AdminTokenHeader": [],
-            "AdminUsernameHeader": []
           }
         ],
         "summary": "Get a scheduled job",
@@ -17832,10 +18321,6 @@
         "security": [
           {
             "AdminSessionCookie": []
-          },
-          {
-            "AdminTokenHeader": [],
-            "AdminUsernameHeader": []
           }
         ],
         "summary": "Update a scheduled job",
@@ -17978,10 +18463,6 @@
         "security": [
           {
             "AdminSessionCookie": []
-          },
-          {
-            "AdminTokenHeader": [],
-            "AdminUsernameHeader": []
           }
         ],
         "summary": "Run a job now",
@@ -18125,10 +18606,6 @@
         "security": [
           {
             "AdminSessionCookie": []
-          },
-          {
-            "AdminTokenHeader": [],
-            "AdminUsernameHeader": []
           }
         ],
         "summary": "Terminate a job run",
@@ -18264,10 +18741,6 @@
         "security": [
           {
             "AdminSessionCookie": []
-          },
-          {
-            "AdminTokenHeader": [],
-            "AdminUsernameHeader": []
           }
         ],
         "summary": "Add a job trigger",
@@ -18404,10 +18877,6 @@
         "security": [
           {
             "AdminSessionCookie": []
-          },
-          {
-            "AdminTokenHeader": [],
-            "AdminUsernameHeader": []
           }
         ],
         "summary": "Remove a job trigger",
@@ -18526,10 +18995,6 @@
         "security": [
           {
             "AdminSessionCookie": []
-          },
-          {
-            "AdminTokenHeader": [],
-            "AdminUsernameHeader": []
           }
         ],
         "summary": "List administrator libraries",
@@ -18652,10 +19117,6 @@
         "security": [
           {
             "AdminSessionCookie": []
-          },
-          {
-            "AdminTokenHeader": [],
-            "AdminUsernameHeader": []
           }
         ],
         "summary": "Create a library",
@@ -18774,10 +19235,6 @@
         "security": [
           {
             "AdminSessionCookie": []
-          },
-          {
-            "AdminTokenHeader": [],
-            "AdminUsernameHeader": []
           }
         ],
         "summary": "Delete a library",
@@ -18901,10 +19358,6 @@
         "security": [
           {
             "AdminSessionCookie": []
-          },
-          {
-            "AdminTokenHeader": [],
-            "AdminUsernameHeader": []
           }
         ],
         "summary": "Get a library",
@@ -19041,10 +19494,6 @@
         "security": [
           {
             "AdminSessionCookie": []
-          },
-          {
-            "AdminTokenHeader": [],
-            "AdminUsernameHeader": []
           }
         ],
         "summary": "Update library settings or rename it",
@@ -19176,10 +19625,6 @@
         "security": [
           {
             "AdminSessionCookie": []
-          },
-          {
-            "AdminTokenHeader": [],
-            "AdminUsernameHeader": []
           }
         ],
         "summary": "Get library catalog status",
@@ -19388,10 +19833,6 @@
         "security": [
           {
             "AdminSessionCookie": []
-          },
-          {
-            "AdminTokenHeader": [],
-            "AdminUsernameHeader": []
           }
         ],
         "summary": "Inspect library items",
@@ -19530,10 +19971,6 @@
         "security": [
           {
             "AdminSessionCookie": []
-          },
-          {
-            "AdminTokenHeader": [],
-            "AdminUsernameHeader": []
           }
         ],
         "summary": "Move a library in display order",
@@ -19666,10 +20103,6 @@
         "security": [
           {
             "AdminSessionCookie": []
-          },
-          {
-            "AdminTokenHeader": [],
-            "AdminUsernameHeader": []
           }
         ],
         "summary": "Queue a library scan",
@@ -19813,10 +20246,6 @@
         "security": [
           {
             "AdminSessionCookie": []
-          },
-          {
-            "AdminTokenHeader": [],
-            "AdminUsernameHeader": []
           }
         ],
         "summary": "Inspect a catalog item",
@@ -19966,10 +20395,6 @@
         "security": [
           {
             "AdminSessionCookie": []
-          },
-          {
-            "AdminTokenHeader": [],
-            "AdminUsernameHeader": []
           }
         ],
         "summary": "Get administrator artwork",
@@ -20095,10 +20520,6 @@
         "security": [
           {
             "AdminSessionCookie": []
-          },
-          {
-            "AdminTokenHeader": [],
-            "AdminUsernameHeader": []
           }
         ],
         "summary": "Inspect intro/outro data",
@@ -20251,10 +20672,6 @@
         "security": [
           {
             "AdminSessionCookie": []
-          },
-          {
-            "AdminTokenHeader": [],
-            "AdminUsernameHeader": []
           }
         ],
         "summary": "Preview an intro/outro segment",
@@ -20390,10 +20807,6 @@
         "security": [
           {
             "AdminSessionCookie": []
-          },
-          {
-            "AdminTokenHeader": [],
-            "AdminUsernameHeader": []
           }
         ],
         "summary": "Set a metadata match",
@@ -20537,10 +20950,6 @@
         "security": [
           {
             "AdminSessionCookie": []
-          },
-          {
-            "AdminTokenHeader": [],
-            "AdminUsernameHeader": []
           }
         ],
         "summary": "Find metadata matches",
@@ -20666,10 +21075,6 @@
         "security": [
           {
             "AdminSessionCookie": []
-          },
-          {
-            "AdminTokenHeader": [],
-            "AdminUsernameHeader": []
           }
         ],
         "summary": "Refresh item metadata",
@@ -20804,10 +21209,6 @@
         "security": [
           {
             "AdminSessionCookie": []
-          },
-          {
-            "AdminTokenHeader": [],
-            "AdminUsernameHeader": []
           }
         ],
         "summary": "Get an administrator trickplay sheet",
@@ -20933,10 +21334,6 @@
         "security": [
           {
             "AdminSessionCookie": []
-          },
-          {
-            "AdminTokenHeader": [],
-            "AdminUsernameHeader": []
           }
         ],
         "summary": "Get a library job",
@@ -20984,8 +21381,30 @@
               "title": "Password",
               "writeOnly": true
             }
+          },
+          {
+            "description": "Legacy-Username value supplied in the header component.",
+            "example": false,
+            "in": "header",
+            "name": "Legacy-Username",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Legacy-Username",
+              "type": "boolean"
+            }
           }
         ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AdminLoginRequest"
+              }
+            }
+          },
+          "required": false
+        },
         "responses": {
           "202": {
             "content": {
@@ -21132,10 +21551,6 @@
         "security": [
           {
             "AdminSessionCookie": []
-          },
-          {
-            "AdminTokenHeader": [],
-            "AdminUsernameHeader": []
           }
         ],
         "summary": "End an administrator session",
@@ -21269,10 +21684,6 @@
         "security": [
           {
             "AdminSessionCookie": []
-          },
-          {
-            "AdminTokenHeader": [],
-            "AdminUsernameHeader": []
           }
         ],
         "summary": "Remove Lumi runtime files while keeping conversations and models",
@@ -21394,10 +21805,6 @@
         "security": [
           {
             "AdminSessionCookie": []
-          },
-          {
-            "AdminTokenHeader": [],
-            "AdminUsernameHeader": []
           }
         ],
         "summary": "List installed Qwen3.5 models",
@@ -21537,10 +21944,6 @@
         "security": [
           {
             "AdminSessionCookie": []
-          },
-          {
-            "AdminTokenHeader": [],
-            "AdminUsernameHeader": []
           }
         ],
         "summary": "Configure Lumi model and runtime limits",
@@ -21634,10 +22037,6 @@
         "security": [
           {
             "AdminSessionCookie": []
-          },
-          {
-            "AdminTokenHeader": [],
-            "AdminUsernameHeader": []
           }
         ],
         "summary": "Remove an installed Qwen3.5 model",
@@ -21783,10 +22182,6 @@
         "security": [
           {
             "AdminSessionCookie": []
-          },
-          {
-            "AdminTokenHeader": [],
-            "AdminUsernameHeader": []
           }
         ],
         "summary": "Configure an installed Qwen3.5 model",
@@ -21920,10 +22315,6 @@
         "security": [
           {
             "AdminSessionCookie": []
-          },
-          {
-            "AdminTokenHeader": [],
-            "AdminUsernameHeader": []
           }
         ],
         "summary": "Cancel a supported Qwen3.5 model download",
@@ -22057,10 +22448,6 @@
         "security": [
           {
             "AdminSessionCookie": []
-          },
-          {
-            "AdminTokenHeader": [],
-            "AdminUsernameHeader": []
           }
         ],
         "summary": "Install a supported Qwen3.5 model",
@@ -22146,10 +22533,6 @@
         "security": [
           {
             "AdminSessionCookie": []
-          },
-          {
-            "AdminTokenHeader": [],
-            "AdminUsernameHeader": []
           }
         ],
         "summary": "List supported Lumi releases",
@@ -22287,10 +22670,6 @@
         "security": [
           {
             "AdminSessionCookie": []
-          },
-          {
-            "AdminTokenHeader": [],
-            "AdminUsernameHeader": []
           }
         ],
         "summary": "Enable or disable the Lumi integration",
@@ -22414,10 +22793,6 @@
         "security": [
           {
             "AdminSessionCookie": []
-          },
-          {
-            "AdminTokenHeader": [],
-            "AdminUsernameHeader": []
           }
         ],
         "summary": "Get Lumi integration and model status",
@@ -22696,10 +23071,6 @@
         "security": [
           {
             "AdminSessionCookie": []
-          },
-          {
-            "AdminTokenHeader": [],
-            "AdminUsernameHeader": []
           }
         ],
         "summary": "Get metadata language settings",
@@ -22822,10 +23193,6 @@
         "security": [
           {
             "AdminSessionCookie": []
-          },
-          {
-            "AdminTokenHeader": [],
-            "AdminUsernameHeader": []
           }
         ],
         "summary": "Update metadata language settings",
@@ -22940,10 +23307,6 @@
         "security": [
           {
             "AdminSessionCookie": []
-          },
-          {
-            "AdminTokenHeader": [],
-            "AdminUsernameHeader": []
           }
         ],
         "summary": "List bundled metadata plugins",
@@ -23058,10 +23421,6 @@
         "security": [
           {
             "AdminSessionCookie": []
-          },
-          {
-            "AdminTokenHeader": [],
-            "AdminUsernameHeader": []
           }
         ],
         "summary": "Get metadata provider status",
@@ -23215,10 +23574,6 @@
         "security": [
           {
             "AdminSessionCookie": []
-          },
-          {
-            "AdminTokenHeader": [],
-            "AdminUsernameHeader": []
           }
         ],
         "summary": "Update provider credentials",
@@ -23360,10 +23715,6 @@
         "security": [
           {
             "AdminSessionCookie": []
-          },
-          {
-            "AdminTokenHeader": [],
-            "AdminUsernameHeader": []
           }
         ],
         "summary": "Test a metadata provider",
@@ -23494,10 +23845,6 @@
         "security": [
           {
             "AdminSessionCookie": []
-          },
-          {
-            "AdminTokenHeader": [],
-            "AdminUsernameHeader": []
           }
         ],
         "summary": "Queue metadata refresh",
@@ -23612,10 +23959,6 @@
         "security": [
           {
             "AdminSessionCookie": []
-          },
-          {
-            "AdminTokenHeader": [],
-            "AdminUsernameHeader": []
           }
         ],
         "summary": "Get metadata refresh settings",
@@ -23738,10 +24081,6 @@
         "security": [
           {
             "AdminSessionCookie": []
-          },
-          {
-            "AdminTokenHeader": [],
-            "AdminUsernameHeader": []
           }
         ],
         "summary": "Update metadata refresh settings",
@@ -23856,10 +24195,6 @@
         "security": [
           {
             "AdminSessionCookie": []
-          },
-          {
-            "AdminTokenHeader": [],
-            "AdminUsernameHeader": []
           }
         ],
         "summary": "Get administrator overview counts",
@@ -23974,10 +24309,6 @@
         "security": [
           {
             "AdminSessionCookie": []
-          },
-          {
-            "AdminTokenHeader": [],
-            "AdminUsernameHeader": []
           }
         ],
         "summary": "Get playback capacity settings",
@@ -24100,10 +24431,6 @@
         "security": [
           {
             "AdminSessionCookie": []
-          },
-          {
-            "AdminTokenHeader": [],
-            "AdminUsernameHeader": []
           }
         ],
         "summary": "Update playback capacity settings",
@@ -24218,10 +24545,6 @@
         "security": [
           {
             "AdminSessionCookie": []
-          },
-          {
-            "AdminTokenHeader": [],
-            "AdminUsernameHeader": []
           }
         ],
         "summary": "Get the administrator profile",
@@ -24270,6 +24593,23 @@
             }
           },
           {
+            "description": "Current-Password value supplied in the header component.",
+            "in": "header",
+            "name": "Current-Password",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Current-Password"
+            }
+          },
+          {
             "description": "Legacy administrator identity header retained for dashboard compatibility.",
             "in": "header",
             "name": "Username",
@@ -24305,6 +24645,16 @@
             }
           }
         ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AdminProfileUpdateRequest"
+              }
+            }
+          },
+          "required": false
+        },
         "responses": {
           "200": {
             "content": {
@@ -24370,10 +24720,6 @@
         "security": [
           {
             "AdminSessionCookie": []
-          },
-          {
-            "AdminTokenHeader": [],
-            "AdminUsernameHeader": []
           }
         ],
         "summary": "Update the administrator profile",
@@ -24510,10 +24856,6 @@
         "security": [
           {
             "AdminSessionCookie": []
-          },
-          {
-            "AdminTokenHeader": [],
-            "AdminUsernameHeader": []
           }
         ],
         "summary": "List active playback sessions",
@@ -24639,10 +24981,6 @@
         "security": [
           {
             "AdminSessionCookie": []
-          },
-          {
-            "AdminTokenHeader": [],
-            "AdminUsernameHeader": []
           }
         ],
         "summary": "Get an active playback session",
@@ -24778,10 +25116,6 @@
         "security": [
           {
             "AdminSessionCookie": []
-          },
-          {
-            "AdminTokenHeader": [],
-            "AdminUsernameHeader": []
           }
         ],
         "summary": "Send a playback command",
@@ -24866,10 +25200,6 @@
         "security": [
           {
             "AdminSessionCookie": []
-          },
-          {
-            "AdminTokenHeader": [],
-            "AdminUsernameHeader": []
           }
         ],
         "summary": "Get server settings and deployment overrides",
@@ -24994,10 +25324,6 @@
         "security": [
           {
             "AdminSessionCookie": []
-          },
-          {
-            "AdminTokenHeader": [],
-            "AdminUsernameHeader": []
           }
         ],
         "summary": "Update server settings at the current revision",
@@ -25082,10 +25408,6 @@
         "security": [
           {
             "AdminSessionCookie": []
-          },
-          {
-            "AdminTokenHeader": [],
-            "AdminUsernameHeader": []
           }
         ],
         "summary": "List pending server settings",
@@ -25212,10 +25534,6 @@
         "security": [
           {
             "AdminSessionCookie": []
-          },
-          {
-            "AdminTokenHeader": [],
-            "AdminUsernameHeader": []
           }
         ],
         "summary": "Preview server settings without saving",
@@ -25310,10 +25628,6 @@
         "security": [
           {
             "AdminSessionCookie": []
-          },
-          {
-            "AdminTokenHeader": [],
-            "AdminUsernameHeader": []
           }
         ],
         "summary": "Read root administrator setup progress",
@@ -25438,10 +25752,6 @@
         "security": [
           {
             "AdminSessionCookie": []
-          },
-          {
-            "AdminTokenHeader": [],
-            "AdminUsernameHeader": []
           }
         ],
         "summary": "Save root administrator setup progress",
@@ -25536,10 +25846,6 @@
         "security": [
           {
             "AdminSessionCookie": []
-          },
-          {
-            "AdminTokenHeader": [],
-            "AdminUsernameHeader": []
           }
         ],
         "summary": "Finish setup after connecting a library",
@@ -25684,10 +25990,6 @@
         "security": [
           {
             "AdminSessionCookie": []
-          },
-          {
-            "AdminTokenHeader": [],
-            "AdminUsernameHeader": []
           }
         ],
         "summary": "Get /api/admin/storage",
@@ -25812,10 +26114,6 @@
         "security": [
           {
             "AdminSessionCookie": []
-          },
-          {
-            "AdminTokenHeader": [],
-            "AdminUsernameHeader": []
           }
         ],
         "summary": "Clear trickplay data",
@@ -25930,10 +26228,6 @@
         "security": [
           {
             "AdminSessionCookie": []
-          },
-          {
-            "AdminTokenHeader": [],
-            "AdminUsernameHeader": []
           }
         ],
         "summary": "List users",
@@ -26061,10 +26355,6 @@
         "security": [
           {
             "AdminSessionCookie": []
-          },
-          {
-            "AdminTokenHeader": [],
-            "AdminUsernameHeader": []
           }
         ],
         "summary": "Create a user",
@@ -26124,6 +26414,16 @@
             }
           }
         ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AdminReauthentication"
+              }
+            }
+          },
+          "required": false
+        },
         "responses": {
           "204": {
             "description": "The operation completed without a response body."
@@ -26182,10 +26482,6 @@
         "security": [
           {
             "AdminSessionCookie": []
-          },
-          {
-            "AdminTokenHeader": [],
-            "AdminUsernameHeader": []
           }
         ],
         "summary": "Delete a user",
@@ -26321,10 +26617,6 @@
         "security": [
           {
             "AdminSessionCookie": []
-          },
-          {
-            "AdminTokenHeader": [],
-            "AdminUsernameHeader": []
           }
         ],
         "summary": "Update a user",
@@ -26409,10 +26701,6 @@
         "security": [
           {
             "AdminSessionCookie": []
-          },
-          {
-            "AdminTokenHeader": [],
-            "AdminUsernameHeader": []
           }
         ],
         "summary": "Get a user avatar as administrator",
@@ -26476,7 +26764,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/LibraryIdsResponse"
+                "$ref": "#/components/schemas/AdminLibraryGrantsRequest"
               }
             }
           },
@@ -26547,10 +26835,6 @@
         "security": [
           {
             "AdminSessionCookie": []
-          },
-          {
-            "AdminTokenHeader": [],
-            "AdminUsernameHeader": []
           }
         ],
         "summary": "Set user library grants",
@@ -26613,11 +26897,8 @@
         "requestBody": {
           "content": {
             "application/json": {
-              "example": {
-                "password": "example-new-password"
-              },
               "schema": {
-                "$ref": "#/components/schemas/PasswordResetRequest"
+                "$ref": "#/components/schemas/AdminManagePasswordRequest"
               }
             }
           },
@@ -26688,13 +26969,108 @@
         "security": [
           {
             "AdminSessionCookie": []
-          },
-          {
-            "AdminTokenHeader": [],
-            "AdminUsernameHeader": []
           }
         ],
         "summary": "Reset a user password",
+        "tags": [
+          "Admin · Identity & Access"
+        ]
+      }
+    },
+    "/api/admin/users/{user_id}/role": {
+      "put": {
+        "description": "Change an account role as root administrator. Administrator authentication is required; existing cookie and legacy-header clients remain supported. Method: `PUT`; path: `/api/admin/users/{user_id}/role`.",
+        "operationId": "put_api_admin_users_by_user_id_role",
+        "parameters": [
+          {
+            "description": "user_id value supplied in the path component.",
+            "in": "path",
+            "name": "user_id",
+            "required": true,
+            "schema": {
+              "title": "User Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AdminAccountRoleRequest"
+              }
+            }
+          },
+          "required": false
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminAccountRole"
+                }
+              }
+            },
+            "description": "The operation completed successfully."
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is malformed or contains an unsupported value."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Authentication is required or the supplied credential has expired."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The authenticated principal is not allowed to perform this operation."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The requested resource is not available to this principal."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The resource is in conflict or the supplied revision is stale."
+          }
+        },
+        "security": [
+          {
+            "AdminSessionCookie": []
+          }
+        ],
+        "summary": "Change an account role as root administrator",
         "tags": [
           "Admin · Identity & Access"
         ]

@@ -192,6 +192,34 @@ def require_account(request: Request) -> tuple[dict, str]:
     return account, token
 
 
+def require_browser_account(request: Request) -> tuple[dict, str]:
+    if request.method in {"POST", "PUT", "PATCH", "DELETE"} and not (
+        administrator_origin_allowed(request)
+    ):
+        raise HTTPException(403, "Cross-site administrator request rejected.")
+    token = _session_cookie_token(request)
+    account = Account().authenticate_token(token)
+    if not account or not token:
+        raise HTTPException(401, "Authentication required.")
+    return account, token
+
+
+def require_browser_administrator(
+    request: Request, *, root: bool = False
+) -> tuple[dict, str]:
+    """Use the browser cookie and the database's current role for administration."""
+    account, token = require_browser_account(request)
+    role = Account().role_for_user(account["id"])
+    if role not in {"admin", "root"} or (root and role != "root"):
+        detail = (
+            "Root administrator access is required."
+            if root
+            else "Administrator access is required."
+        )
+        raise HTTPException(403, detail)
+    return {**account, "role": role}, token
+
+
 def session_id_for_token(token: str | None) -> str | None:
     """Resolve the server-owned session id without exposing it as identity."""
     return Account().session_id_for_token(token)

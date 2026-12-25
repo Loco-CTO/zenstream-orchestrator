@@ -6,10 +6,11 @@ import hmac
 import os
 import secrets
 import time
+import uuid
 from pathlib import Path
 from typing import Literal
 
-from app.models.admin import Admin
+from app.passwords import password_hasher
 from pydantic import BaseModel, ConfigDict, Field, SecretStr
 
 CODE_LIFETIME = 15 * 60
@@ -46,7 +47,9 @@ def initialize(db):
         row = cursor.execute(
             "SELECT state,code_hash,expires_at FROM server_setup WHERE id=1"
         ).fetchone()
-        has_admin = cursor.execute("SELECT 1 FROM admins LIMIT 1").fetchone()
+        has_admin = cursor.execute(
+            "SELECT 1 FROM users WHERE role='root' AND disabled=0 LIMIT 1"
+        ).fetchone()
         if not row or bool(has_admin) != (row[0] != "unclaimed"):
             raise RuntimeError(
                 "Inconsistent setup state. Restore the original installation."
@@ -116,18 +119,20 @@ def claim(db, data):
         or not hmac.compare_digest(digest, expected)
     ):
         raise PermissionError("Invalid or expired setup code.")
-    hashed = Admin.hash_password(password)
+    hashed = password_hasher.hash(password)
     with db.transaction() as cursor:
         cursor.execute(
             """UPDATE server_setup SET state='configuring',step='library',code_hash=NULL,expires_at=NULL
-            WHERE id=1 AND state='unclaimed' AND code_hash=? AND expires_at>? AND NOT EXISTS(SELECT 1 FROM admins)""",
+            WHERE id=1 AND state='unclaimed' AND code_hash=? AND expires_at>?
+            AND NOT EXISTS(SELECT 1 FROM users WHERE role IN ('admin','root'))""",
             (digest, time.time()),
         )
         if cursor.rowcount != 1:
             raise SetupConflict("Setup changed. Reload and try again.")
         cursor.execute(
-            "INSERT INTO admins(username,password,is_root,disabled,password_scheme) VALUES(?,?,1,0,'argon2id')",
-            (data.username, hashed),
+            "INSERT INTO users(id,username,password,role,disabled,password_scheme) "
+            "VALUES(?,?,?,'root',0,'argon2id')",
+            (str(uuid.uuid4()), data.username, hashed),
         )
         # Only a brand-new installation reaches this claim. Upgraded servers
         # retain their established lookup policy and all explicit choices.
@@ -144,13 +149,13 @@ def claim(db, data):
     return data.username
 
 
-def progress(db, step=None):
+def progress(db, step=None, username=None):
     with db.transaction() as cursor:
         state, saved = cursor.execute(
             "SELECT state,step FROM server_setup WHERE id=1"
         ).fetchone()
         library = cursor.execute(
-            "SELECT name FROM libraries WHERE directory IS NOT NULL AND trim(directory)<>'' ORDER BY created_at,id LIMIT 1"
+            "SELECT id,name FROM libraries WHERE directory IS NOT NULL AND trim(directory)<>'' ORDER BY created_at,id LIMIT 1"
         ).fetchone()
         if state == "unclaimed":
             raise SetupConflict("Claim the server first.")
@@ -158,6 +163,19 @@ def progress(db, step=None):
             if step in ("review", "complete") and not library:
                 raise SetupConflict("Add a physical media library first.")
             if step == "complete":
+                owner = cursor.execute(
+                    "SELECT id FROM users WHERE username=? AND role='root' AND disabled=0",
+                    (username,),
+                ).fetchone()
+                if not owner:
+                    raise SetupConflict(
+                        "Sign in as the root administrator to complete setup."
+                    )
+                cursor.execute(
+                    "INSERT OR IGNORE INTO user_library_access(user_id,library_id,created_at) "
+                    "VALUES(?,?,CURRENT_TIMESTAMP)",
+                    (owner[0], library[0]),
+                )
                 cursor.execute(
                     "UPDATE server_setup SET state='ready',step='complete',completed_at=CURRENT_TIMESTAMP WHERE id=1"
                 )
@@ -170,5 +188,5 @@ def progress(db, step=None):
         return {
             "state": state,
             "step": saved,
-            "library": library[0] if library else None,
+            "library": library[1] if library else None,
         }

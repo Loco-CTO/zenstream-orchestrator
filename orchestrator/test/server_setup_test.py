@@ -1,6 +1,7 @@
 """Real migration, administrator cookies and crash recovery for first-run setup."""
 
 import contextlib
+import hashlib
 import io
 import os
 import sqlite3
@@ -14,7 +15,7 @@ from alembic import command
 from api.zenstream import application_routes, client_routes
 from app import server_settings, setup
 from app.config import Config, load_config
-from app.models.admin import Admin, _token_hash
+from app.models.admin import Admin
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
@@ -79,6 +80,18 @@ class ServerSetupTest(unittest.TestCase):
             "password": "example-password-123",
         }
 
+    def operator(self, db):
+        db.execute(
+            "INSERT INTO users(id,username,password,password_scheme,role) "
+            "VALUES('fixture-operator','operator',?,'argon2id','admin')",
+            (Admin.hash_password("fixture-operator-password"),),
+        )
+        response = self.client.post(
+            "/api/admin/login",
+            json={"username": "operator", "password": "fixture-operator-password"},
+        )
+        self.assertEqual(response.status_code, 202, response.text)
+
     def test_admin_export_and_legacy_routes(self):
         with patch.object(application_routes, "web_root", self.root):
             for route in ("admin", "admin/settings", "web/dashboard", "web/login"):
@@ -139,7 +152,7 @@ class ServerSetupTest(unittest.TestCase):
 
     def test_claim_resume_and_complete(self):
         db = self.start()
-        self.assertFalse(db.execute("SELECT username FROM admins"))
+        self.assertFalse(db.execute("SELECT username FROM users"))
         data = self.payload()
         self.assertEqual(
             self.client.get("/api/setup/status").json(),
@@ -188,21 +201,29 @@ class ServerSetupTest(unittest.TestCase):
             self.client.get("/api/admin/profile").json()["username"], "first.admin"
         )
 
-    def test_upgrade_preserves_session_and_password(self):
+    def test_upgrade_preserves_password_and_reauthenticates_administrator(self):
         self.path.write_bytes(self.base.read_bytes())
         hashed = Admin.hash_password("old password")
         with contextlib.closing(sqlite3.connect(self.path)) as db:
             db.execute("INSERT INTO admins VALUES('owner',?,1,0,'argon2id')", (hashed,))
             db.execute(
                 "INSERT INTO admin_sessions VALUES('owner',?,'2099-01-01')",
-                (_token_hash("original-session"),),
+                (hashlib.sha256(b"original-session").hexdigest(),),
             )
             db.commit()
         db = self.start()
         self.assertEqual(setup.status(db)["state"], "ready")
         self.assertFalse(self.code.exists())
-        self.assertEqual(db.execute("SELECT password FROM admins"), [(hashed,)])
+        self.assertEqual(
+            db.execute("SELECT password FROM users WHERE role='root'"), [(hashed,)]
+        )
         self.client.cookies.set("__Host-zenstream-admin", "original-session")
+        self.assertEqual(self.client.get("/api/admin/profile").status_code, 401)
+        response = self.client.post(
+            "/api/admin/login",
+            json={"username": "owner", "password": "old password"},
+        )
+        self.assertEqual(response.status_code, 202, response.text)
         self.assertEqual(
             self.client.get("/api/admin/profile").json()["username"], "owner"
         )
@@ -213,7 +234,7 @@ class ServerSetupTest(unittest.TestCase):
             ).status_code,
             202,
         )
-        self.assertTrue(Admin("owner").authenticate("original-session"))
+        self.assertIsNotNone(self.client.cookies.get("__Host-zenstream-session"))
         self.assertEqual(
             self.client.post(
                 "/api/setup/claim",
@@ -246,7 +267,7 @@ class ServerSetupTest(unittest.TestCase):
         self.assertEqual(
             self.client.post("/api/setup/claim", json=data).status_code, 429
         )
-        self.assertFalse(db.execute("SELECT username FROM admins"))
+        self.assertFalse(db.execute("SELECT username FROM users"))
 
     def test_claim_race_and_forged_origin(self):
         db = self.fresh()
@@ -276,7 +297,7 @@ class ServerSetupTest(unittest.TestCase):
         with ThreadPoolExecutor(max_workers=2) as workers:
             self.assertEqual(sum(workers.map(attempt, range(2))), 1)
         self.assertEqual(
-            db.execute("SELECT count(*) FROM admins WHERE is_root=1"), [(1,)]
+            db.execute("SELECT count(*) FROM users WHERE role='root'"), [(1,)]
         )
 
     def test_existing_database_without_admin_never_opens_setup(self):
@@ -289,7 +310,7 @@ class ServerSetupTest(unittest.TestCase):
         db = self.fresh()
         data = setup.Claim(**self.payload())
         db.execute(
-            "CREATE TRIGGER reject_first_admin BEFORE INSERT ON admins BEGIN SELECT RAISE(ABORT,'fixture'); END"
+            "CREATE TRIGGER reject_first_admin BEFORE INSERT ON users BEGIN SELECT RAISE(ABORT,'fixture'); END"
         )
         with self.assertRaises(sqlite3.IntegrityError):
             setup.claim(db, data)
@@ -312,7 +333,7 @@ class ServerSetupTest(unittest.TestCase):
             ).status_code,
             403,
         )
-        db.execute("UPDATE admins SET is_root=0")
+        self.operator(db)
         self.assertEqual(self.client.get(path).status_code, 403)
         self.assertEqual(self.client.post(retry).status_code, 403)
 
@@ -328,7 +349,7 @@ class ServerSetupTest(unittest.TestCase):
             ).status_code,
             403,
         )
-        db.execute("UPDATE admins SET is_root=0")
+        self.operator(db)
         self.assertEqual(self.client.get("/api/admin/setup").status_code, 403)
         self.assertEqual(self.client.post("/api/admin/setup/complete").status_code, 403)
         self.assertEqual(setup.status(db)["state"], "configuring")

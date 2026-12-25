@@ -11,7 +11,7 @@ from typing import ClassVar
 
 from app.config import Config
 from app.models.metadata import _fernet
-from app.passwords import password_hasher, verify_password
+from app.passwords import password_hash_is_supported, password_hasher, verify_password
 from cryptography.fernet import InvalidToken
 
 
@@ -57,8 +57,49 @@ class Account:
     _session_touch_deadlines: ClassVar[dict[str, float]] = {}
     _session_touch_lock = threading.Lock()
 
-    def __init__(self):
-        self.db = Config().database
+    def __init__(self, db=None):
+        self.db = db if db is not None else Config().database
+
+    def role_for_user(self, user_id: str) -> str | None:
+        rows = self.db.read_execute(
+            "SELECT role FROM users WHERE id=? AND disabled=0", (user_id,)
+        )
+        return rows[0][0] if rows else None
+
+    def _management_proof(
+        self, actor_id: str | None, password: str | None
+    ) -> tuple[str, str] | None:
+        if actor_id is None or password is None:
+            return None
+        row = self._row(user_id=actor_id, read_only=True)
+        if not row or row[4] or not verify_password(row[2], row[3], password):
+            raise PermissionError("Current password is incorrect.")
+        return row[2], row[3]
+
+    @staticmethod
+    def _authorize_management(
+        cursor, actor_id: str | None, user_id: str, proof: tuple[str, str] | None
+    ) -> str | None:
+        if actor_id is None:
+            return None
+        actor = cursor.execute(
+            "SELECT role,password,password_scheme FROM users WHERE id=? AND disabled=0",
+            (actor_id,),
+        ).fetchone()
+        if not actor or actor[0] not in {"admin", "root"}:
+            raise PermissionError("Administrator access is required.")
+        target = cursor.execute(
+            "SELECT role FROM users WHERE id=?", (user_id,)
+        ).fetchone()
+        if not target:
+            raise KeyError("User not found.")
+        if target[0] != "member" and (actor[0] != "root" or proof is None):
+            raise PermissionError(
+                "Root administrator access and reauthentication are required."
+            )
+        if proof is not None and (actor[1], actor[2]) != proof:
+            raise PermissionError("Current password is incorrect.")
+        return actor[0]
 
     def _session_columns(self) -> set[str]:
         try:
@@ -123,7 +164,7 @@ class Account:
 
     def create(self, username: str, password: str) -> dict:
         username = username.strip()
-        if not username or len(password) < 8:
+        if not username or len(password) < 8 or not password.strip():
             raise ValueError(
                 "A username and password of at least 8 characters are required."
             )
@@ -138,7 +179,7 @@ class Account:
             raise ValueError("Username is already in use.") from error
         return self.public(self._row(user_id=user_id, read_only=True))
 
-    def authenticate_password(self, username: str, password: str) -> dict | None:
+    def _authenticate_password_row(self, username: str, password: str):
         row = self._row(username=username, read_only=True)
         if not row or row[4]:
             return None
@@ -155,7 +196,12 @@ class Account:
                 )
                 if cursor.rowcount != 1:
                     return None
-        return self.public(row)
+            row = (*row[:2], replacement, "argon2id", row[4])
+        return row
+
+    def authenticate_password(self, username: str, password: str) -> dict | None:
+        row = self._authenticate_password_row(username, password)
+        return self.public(row) if row else None
 
     def create_session(
         self,
@@ -710,23 +756,42 @@ class Account:
     def list(self) -> list[dict]:
         values = []
         for row in self.db.read_execute(
-            "SELECT id,username,password,password_scheme,COALESCE(disabled,0) FROM users ORDER BY username"
+            "SELECT id,username,password,password_scheme,COALESCE(disabled,0),role "
+            "FROM users ORDER BY username"
         ):
             value = self.public(row)
+            value["role"] = row[5]
             value["libraryIds"] = self.library_ids(row[0])
             values.append(value)
         return values
 
-    def set_password(self, user_id: str, password: str) -> dict:
-        if len(password) < 8:
-            raise ValueError("Password must be at least 8 characters.")
-        if not self._row(user_id=user_id, read_only=True):
-            raise KeyError("User not found.")
-        self.db.execute(
-            "UPDATE users SET password=?,password_scheme='argon2id',disabled=0 WHERE id=?",
-            (password_hasher.hash(password), user_id),
-        )
-        self.revoke_user(user_id)
+    def set_password(
+        self,
+        user_id: str,
+        password: str,
+        *,
+        actor_id: str | None = None,
+        current_password: str | None = None,
+    ) -> dict:
+        if len(password) < 8 or not password.strip():
+            raise ValueError("Use a nonblank password of at least 8 characters.")
+        proof = self._management_proof(actor_id, current_password)
+        if actor_id is not None and proof is None:
+            raise PermissionError("Reauthentication is required.")
+        hashed = password_hasher.hash(password)
+        with self.db.transaction() as cursor:
+            self._authorize_management(cursor, actor_id, user_id, proof)
+            cursor.execute(
+                "UPDATE users SET password=?,password_scheme='argon2id',disabled=0 WHERE id=?",
+                (hashed, user_id),
+            )
+            if cursor.rowcount != 1:
+                raise KeyError("User not found.")
+            cursor.execute(
+                "UPDATE legacy_admin_identities SET requires_password_reset=0 WHERE user_id=?",
+                (user_id,),
+            )
+            self.revoke_user(user_id)
         return self.public(self._row(user_id=user_id, read_only=True))
 
     def change_password(
@@ -736,8 +801,8 @@ class Account:
         new_password: str,
         confirm_new_password: str,
     ) -> None:
-        if len(new_password) < 8:
-            raise ValueError("Password must be at least 8 characters.")
+        if len(new_password) < 8 or not new_password.strip():
+            raise ValueError("Use a nonblank password of at least 8 characters.")
         if new_password != confirm_new_password:
             raise ValueError("New passwords do not match.")
 
@@ -775,23 +840,58 @@ class Account:
                 cursor.execute("DELETE FROM user_sessions WHERE user_id=?", (user_id,))
         self._forget_session_ids(session_ids)
 
-    def set_disabled(self, user_id: str, disabled: bool) -> dict:
-        if not self._row(user_id=user_id, read_only=True):
-            raise KeyError("User not found.")
-        self.db.execute(
-            "UPDATE users SET disabled=? WHERE id=?", (int(disabled), user_id)
-        )
-        if disabled:
-            self.revoke_user(user_id)
+    def set_disabled(
+        self,
+        user_id: str,
+        disabled: bool,
+        *,
+        actor_id: str | None = None,
+        current_password: str | None = None,
+    ) -> dict:
+        proof = self._management_proof(actor_id, current_password)
+        with self.db.transaction() as cursor:
+            self._authorize_management(cursor, actor_id, user_id, proof)
+            if (
+                not disabled
+                and cursor.execute(
+                    "SELECT 1 FROM legacy_admin_identities WHERE user_id=? AND requires_password_reset=1",
+                    (user_id,),
+                ).fetchone()
+            ):
+                raise ValueError("Reset this account's password before enabling it.")
+            if not disabled:
+                credential = cursor.execute(
+                    "SELECT password,password_scheme FROM users WHERE id=? AND role='root'",
+                    (user_id,),
+                ).fetchone()
+                if credential and not password_hash_is_supported(*credential):
+                    raise ValueError(
+                        "Reset this account's password before enabling it."
+                    )
+            cursor.execute(
+                "UPDATE users SET disabled=? WHERE id=?", (int(disabled), user_id)
+            )
+            if cursor.rowcount != 1:
+                raise KeyError("User not found.")
+            if disabled:
+                self.revoke_user(user_id)
         return self.public(self._row(user_id=user_id, read_only=True))
 
-    def delete(self, user_id: str) -> bool:
+    def delete(
+        self,
+        user_id: str,
+        *,
+        actor_id: str | None = None,
+        current_password: str | None = None,
+    ) -> bool:
         from app.avatar import UserAvatarStore
 
         avatar_store = UserAvatarStore(self.db)
         avatar_record = avatar_store.record_for_cleanup(user_id)
         session_ids = self._session_ids_for_user(user_id)
+        proof = self._management_proof(actor_id, current_password)
         with self.db.transaction() as cursor:
+            self._authorize_management(cursor, actor_id, user_id, proof)
             cursor.execute("DELETE FROM users WHERE id=?", (user_id,))
             deleted = cursor.rowcount == 1
         if deleted:
@@ -808,7 +908,14 @@ class Account:
             )
         ]
 
-    def set_library_ids(self, user_id: str, library_ids: list[str]) -> list[str]:
+    def set_library_ids(
+        self,
+        user_id: str,
+        library_ids: list[str],
+        *,
+        actor_id: str | None = None,
+        current_password: str | None = None,
+    ) -> list[str]:
         if not self._row(user_id=user_id):
             raise KeyError("User not found.")
         requested = list(dict.fromkeys(str(value) for value in library_ids))
@@ -822,7 +929,9 @@ class Account:
             }
             if found != set(requested):
                 raise ValueError("One or more libraries do not exist.")
+        proof = self._management_proof(actor_id, current_password)
         with self.db.transaction() as cursor:
+            self._authorize_management(cursor, actor_id, user_id, proof)
             cursor.execute(
                 "DELETE FROM user_library_access WHERE user_id=?", (user_id,)
             )
@@ -831,3 +940,72 @@ class Account:
                 [(user_id, library_id, _iso()) for library_id in requested],
             )
         return self.library_ids(user_id)
+
+    def set_role(
+        self, user_id: str, role: str, *, actor_id: str, current_password: str
+    ) -> str:
+        if role not in {"member", "admin", "root"}:
+            raise ValueError("Unknown account role.")
+        proof = self._management_proof(actor_id, current_password)
+        if proof is None:
+            raise PermissionError("Reauthentication is required.")
+        with self.db.transaction() as cursor:
+            if self._authorize_management(cursor, actor_id, user_id, proof) != "root":
+                raise PermissionError("Root administrator access is required.")
+            if role == "root":
+                credential = cursor.execute(
+                    "SELECT password,password_scheme FROM users WHERE id=?", (user_id,)
+                ).fetchone()
+                if not password_hash_is_supported(*credential):
+                    raise ValueError(
+                        "Reset this account's password before assigning the root role."
+                    )
+            cursor.execute(
+                "UPDATE users SET role=? WHERE id=? AND role<>?", (role, user_id, role)
+            )
+            if cursor.rowcount:
+                self.revoke_user(user_id)
+        return role
+
+    def transfer_legacy_root(
+        self,
+        actor_id: str,
+        current_password: str,
+        target_username: str,
+        target_password: str,
+    ) -> str:
+        """Move legacy root authority after proof of both separate accounts."""
+        source_proof = self._management_proof(actor_id, current_password)
+        target = self._row(username=target_username, read_only=True)
+        if not target or target[0] == actor_id or target[4]:
+            raise PermissionError("Could not verify the destination account.")
+        if not target_password.strip() or not verify_password(
+            target[2], target[3], target_password
+        ):
+            raise PermissionError("Could not verify the destination account.")
+        if source_proof is None:
+            raise PermissionError("Reauthentication is required.")
+        with self.db.transaction() as cursor:
+            if (
+                self._authorize_management(cursor, actor_id, actor_id, source_proof)
+                != "root"
+            ):
+                raise PermissionError("Root administrator access is required.")
+            migrated = cursor.execute(
+                "SELECT 1 FROM legacy_admin_identities WHERE user_id=?", (actor_id,)
+            ).fetchone()
+            if not migrated:
+                raise ValueError(
+                    "Only an imported administrator can use this transfer."
+                )
+            cursor.execute(
+                "UPDATE users SET role='root' WHERE id=? AND username=? AND role='member' "
+                "AND disabled=0 AND password=? AND password_scheme=?",
+                target[:4],
+            )
+            if cursor.rowcount != 1:
+                raise PermissionError("Could not verify the destination account.")
+            cursor.execute("UPDATE users SET role='member' WHERE id=?", (actor_id,))
+            self.revoke_user(target[0])
+            self.revoke_user(actor_id)
+        return target[1]

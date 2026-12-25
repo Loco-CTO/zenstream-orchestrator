@@ -452,7 +452,7 @@ export default function App() {
               void run(() => window.zenstreamLauncher.openPlayer())
             }
           >
-            <IconExternalLink size={17} /> Open player
+            <IconExternalLink size={17} /> Open ZenStream
           </button>
           <button
             className="button secondary"

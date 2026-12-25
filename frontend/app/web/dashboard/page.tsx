@@ -206,7 +206,7 @@ export default function DashboardOverview() {
 					>
 						Dashboard
 					</h1>
-					{player && <a href={player}>Open ZenStream player</a>}
+					{player && <a href={player}>Back to ZenStream</a>}
 					<p
 						style={{
 							margin: "5px 0 0",

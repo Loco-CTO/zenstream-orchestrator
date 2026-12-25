@@ -12,13 +12,16 @@ export default function Providers() {
 				description={tr(
 					"Choose which services may receive library searches and identifiers. Disabling a service or clearing a key keeps existing metadata and artwork.",
 				)}
+				actions={
+					<Link
+						className="text-sm text-[var(--primary)] underline"
+						href="/admin/metadata/"
+					>
+						{tr("Manage languages and refresh rules")}
+					</Link>
+				}
 			/>
-			<div className="grid gap-5 lg:grid-cols-2">
-				<ProviderCards />
-			</div>
-			<Link className="block text-teal-300" href="/admin/metadata/">
-				{tr("Manage languages and refresh rules")}
-			</Link>
+			<ProviderCards />
 		</div>
 	);
 }

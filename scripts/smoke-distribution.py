@@ -108,7 +108,6 @@ with tempfile.TemporaryDirectory(prefix="zenstream-task2-") as tmp:
                     venv / "Scripts/python.exe",
                     src / "orchestrator/launcher_entry.py",
                     "--unified",
-                    str(root / "players"),
                 ],
                 cwd=src,
                 env=env,

@@ -38,36 +38,15 @@ Stop writers first. Save the entire metadata directory including hidden files, d
 - For separate Docker services stop the old stack, retain the database bind or map the original external volume at `/app/sqlite` and reproduce **every** original container-side library path with read-only mounts. Retain existing environment overrides and proxy origins. Review the effective mounts privately before starting. If the existing proxy must continue serving separate origins, keep the standalone services until routing has been verified.
 - Check existing administrator and viewer cookies, identity, settings, media and client playback before reopening traffic. A changed origin can require sign-in. For a full downgrade stop the new server and restore the complete pre-upgrade snapshot, original binaries or images and routes together. Later writes need separate recovery. Never run an older server against migrated data.
 
-## Updating only the player
+## Updating the server and Web together
 
-Compare `/api/version` and `/zenstream-web.json`. Use only official stable 1.13.x players for stable 1.13.x servers with API 2. Keep the same origin and backend. Check both sessions and playback after restarting. A server release is required for incompatible changes.
+Use the verified server installer or portable executable for Windows. For Docker, replace `compose.server.yaml` with the file from the same server release and pull both images before starting the stack. Keep your existing project name, environment, metadata and library mounts. The gateway checks that the Web and server versions match before it reports ready.
 
-On Windows stop the launcher. Obtain the release's verified `update-player.ps1` and `ZenStream-Web-<version>-win-x64.zip`. Use the existing Electron user data directory containing the launcher settings, separate from the metadata folder. Run as the launcher user, supplying the independently trusted release digest.
+If you previously selected a separate Windows Web archive, the new server starts its bundled Web runtime. Keep the old launcher profile and staged archives with your previous release backup so they are available if you restore that release and its data snapshot.
 
-```powershell
-./update-player.ps1 -Profile $launcherDirectory -Archive $downloadedZip -Sha256 $officialDigest
-```
+For Docker deployments that used `compose.player.yaml` solely to pin a separate Web image, archive that override with your rollback files and omit it from future Compose commands. If the override also contains unrelated deployment settings, preserve those settings in your active override and remove its custom `services.player.image` value. Use `docker compose config --images` with the files you intend to run and confirm that both ZenStream images resolve to the same release version.
 
-Stable servers accept stable players from the 1.13 line. For an RC server, pass its full version, for example `-ServerVersion '1.13.0-rc.1'`, and use a player archive with that exact version.
-
-The script checks the archive before extraction and atomically selects a new directory. The server verifies the player at startup and can fall back to its bundle. To recover stop the launcher, run `./update-player.ps1 -Profile $launcherDirectory -Rollback` and restart. Staged directories remain on disk.
-
-On Docker save any current override. Copy the official Web image digest from the verified release into `compose.player.yaml` and retain that file in future Compose commands.
-
-```yaml
-services:
-  player:
-    image: ghcr.io/loco-cto/zenstream@sha256:REPLACE_WITH_OFFICIAL_DIGEST
-```
-
-```sh
-dc() { docker compose -f compose.server.yaml -f compose.player.yaml "$@"; }
-dc pull player
-dc stop gateway
-dc up -d --wait --no-deps player && dc up -d --wait gateway
-```
-
-The gateway stays offline until the new player passes the API, version and origin checks. On failure restore the saved override and repeat the last command. To return to the original pair omit the override and run `docker compose -f compose.server.yaml up -d --wait`. Do not change the server data for a player rollback.
+After restart, check `/health/ready`, `/api/version` and `/zenstream-web.json` at the existing server URL. If recovery requires a downgrade, restore the full stopped-server backup and matching previous server and Web pair as described above.
 
 ## Optional source deployment
 

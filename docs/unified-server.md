@@ -6,7 +6,7 @@ Use [ZenStream downloads](https://zenstream.dev/) and the matching [Orchestrator
 
 Choose `ZenStream-Orchestrator-Setup-1.13.0-x64.exe` for installation or `ZenStream-Orchestrator-Portable-1.13.0-x64.exe` for an executable that extracts at launch. Both include Python, Node, FFmpeg, the player and administration. Allow space for extraction and the per-user runtime. Portable still uses the Windows user's launcher profile and persistent metadata directory. Moving the EXE alone does not move the server.
 
-Run as your usual user. In the launcher confirm the host, port and writable metadata directory, save the secret securely, start the server and follow setup. Select the actual movie folder. Use **Open player** or visit http://127.0.0.1:9088/ with your configured port. Use the Logs tab on failure. Free the configured port or choose another, check permissions and repair missing bundled files from the verified installer. Stop through the launcher before replacing files.
+Run as your usual user. In the launcher confirm the host, port and writable metadata directory, save the secret securely, start the server and follow setup. Select the actual movie folder. Use **Open ZenStream** or visit http://127.0.0.1:9088/ with your configured port. Use the Logs tab on failure. Free the configured port or choose another, check permissions and repair missing bundled files from the verified installer. Stop through the launcher before replacing files.
 
 ## Docker on Linux amd64
 

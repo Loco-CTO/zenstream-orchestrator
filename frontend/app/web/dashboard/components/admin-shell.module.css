@@ -1,0 +1,229 @@
+.shell {
+	display: flex;
+	min-height: 100vh;
+	background: var(--bg);
+}
+
+.sidebar {
+	position: sticky;
+	top: 0;
+	display: flex;
+	flex: 0 0 208px;
+	flex-direction: column;
+	align-self: flex-start;
+	gap: 20px;
+	height: 100dvh;
+	padding: 12px;
+	overflow: auto;
+	background: var(--surface);
+	border-right: 1px solid var(--border-strong);
+}
+
+.sidebar[data-collapsed="true"] {
+	flex-basis: 62px;
+	align-items: center;
+	padding-inline: 7px;
+}
+
+.sidebarTop,
+.drawerTop {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 8px;
+}
+
+.sidebar[data-collapsed="true"] .sidebarTop {
+	flex-direction: column;
+}
+
+.brand,
+.navigationLink,
+.iconButton {
+	display: inline-flex;
+	align-items: center;
+	gap: 10px;
+	border: 0;
+	border-radius: 8px;
+	background: none;
+	color: var(--text);
+	text-decoration: none;
+}
+
+.brand {
+	min-height: 40px;
+	padding-inline: 6px;
+	font-size: 14px;
+	font-weight: 650;
+	white-space: nowrap;
+}
+
+.brand img,
+.navigationLink svg {
+	flex: 0 0 auto;
+}
+
+.iconButton {
+	justify-content: center;
+	flex: 0 0 40px;
+	width: 40px;
+	height: 40px;
+	cursor: pointer;
+	color: var(--text-2);
+}
+
+.sidebar[data-collapsed="true"] .sidebarTop .iconButton {
+	flex-basis: auto;
+}
+
+.primaryNavigation {
+	display: grid;
+	gap: 4px;
+}
+
+.navigationLink {
+	min-height: 42px;
+	padding: 0 10px;
+	font-size: 14px;
+	font-weight: 500;
+	text-align: start;
+}
+
+.sidebar[data-collapsed="true"] .navigationLink {
+	justify-content: center;
+	width: 44px;
+	padding: 0;
+}
+
+.sidebar[data-collapsed="true"] .linkLabel {
+	position: absolute;
+	width: 1px;
+	height: 1px;
+	overflow: hidden;
+	clip-path: inset(50%);
+	white-space: nowrap;
+}
+
+.sidebarSignOut {
+	margin-top: auto;
+	color: var(--text-2);
+	cursor: pointer;
+}
+
+.navigationLink:hover,
+.iconButton:hover,
+.secondaryNavigation a:hover {
+	background: var(--surface-3);
+	color: var(--text);
+}
+
+.navigationLink[aria-current] {
+	background: var(--primary-dim);
+	color: var(--primary);
+}
+
+.brand:focus-visible,
+.navigationLink:focus-visible,
+.iconButton:focus-visible,
+.secondaryNavigation a:focus-visible {
+	outline: 2px solid var(--primary);
+	outline-offset: -2px;
+}
+
+.content {
+	flex: 1;
+	min-width: 0;
+	max-width: 1080px;
+	padding: 36px clamp(24px, 4vw, 52px) 44px;
+}
+
+.content[data-wide="true"] {
+	max-width: none;
+}
+
+.secondaryNavigation {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 4px;
+	margin-bottom: 24px;
+	padding-bottom: 10px;
+	border-bottom: 1px solid var(--border-strong);
+}
+
+.secondaryNavigation a {
+	display: inline-flex;
+	align-items: center;
+	min-height: 36px;
+	padding: 6px 10px;
+	border-radius: 8px;
+	color: var(--text-2);
+	font-size: 13px;
+	font-weight: 500;
+	text-decoration: none;
+}
+
+.secondaryNavigation a[aria-current] {
+	background: var(--primary-dim);
+	color: var(--primary);
+}
+
+.mobileBar {
+	display: none;
+}
+
+.drawer {
+	inset: 0 auto 0 0;
+	width: min(19rem, calc(100vw - 2rem));
+	max-width: none;
+	height: 100dvh;
+	max-height: none;
+	margin: 0;
+	padding: 0;
+	overflow: auto;
+	background: var(--surface);
+	color: var(--text);
+	border: 0;
+	border-right: 1px solid var(--border-strong);
+}
+
+.drawer::backdrop {
+	background: rgb(0 0 0 / 75%);
+}
+
+.drawerContent {
+	display: grid;
+	grid-template-rows: auto 1fr;
+	gap: 16px;
+	min-height: 100%;
+	padding: 12px;
+}
+
+.drawerContent .primaryNavigation {
+	align-self: start;
+}
+
+@media (max-width: 1079px) {
+	.shell {
+		flex-direction: column;
+	}
+	.sidebar {
+		display: none;
+	}
+	.mobileBar {
+		position: sticky;
+		top: 0;
+		z-index: 30;
+		display: flex;
+		flex: 0 0 56px;
+		align-items: center;
+		justify-content: space-between;
+		padding: 0 12px;
+		background: var(--surface);
+		border-bottom: 1px solid var(--border-strong);
+	}
+	.content {
+		width: 100%;
+		max-width: none;
+		padding: 24px 20px 28px;
+	}
+}

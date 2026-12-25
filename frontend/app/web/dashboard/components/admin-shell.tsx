@@ -1,64 +1,98 @@
 "use client";
 
+import Image from "next/image";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import {
 	IconAdjustments,
 	IconChartDonut,
-	IconDownload,
-	IconCalendar,
 	IconClock,
-	IconBrain,
-	IconDatabase,
-	IconDeviceDesktop,
 	IconKey,
-	IconLanguage,
 	IconLibrary,
 	IconLogout,
 	IconMenu2,
 	IconPlayerPlay,
-	IconServer,
-	IconShieldLock,
-	IconSparkles,
 	IconUsers,
-	IconWebhook,
 	IconX,
 } from "@tabler/icons-react";
+import { useAdminTranslation } from "../../../admin/use-admin-translation";
 import { apiUrl } from "../../api-url";
 import { saveSession, adminFetch, clearSession, Session } from "./admin-client";
+import styles from "./admin-shell.module.css";
 
-const links = [
-	["Dashboard", "/admin", IconChartDonut],
-	["Server settings", "/admin/settings", IconAdjustments],
-	["Tasks", "/admin/jobs", IconClock],
-	["Libraries", "/admin/libraries", IconLibrary],
-	["Downloads", "/admin/downloads", IconDownload],
-	["Storage", "/admin/storage", IconServer],
-	["Calendar", "/admin/calendar", IconCalendar],
-	["Bazarr", "/admin/bazarr", IconLanguage],
-	["Webhooks", "/admin/webhooks", IconWebhook],
-	["Providers", "/admin/providers", IconKey],
-	["Metadata", "/admin/metadata", IconDatabase],
-	["Playback", "/admin/playback", IconPlayerPlay],
-	["Lumi", "/admin/lumi", IconBrain],
-	["Intro & Outro", "/admin/intro-outro", IconSparkles],
-	["Users", "/admin/users", IconUsers],
-	["Devices", "/admin/devices", IconDeviceDesktop],
-	["Administrators", "/admin/administrators", IconShieldLock],
-	["Invites", "/admin/invites", IconKey],
-	["Profile", "/admin/profile", IconAdjustments],
-] as const;
+type Destination = { label: string; href: string; rootOnly?: boolean };
 
-function current(pathname: string | null, href: string) {
+const groups = [
+	{
+		label: "Overview",
+		icon: IconChartDonut,
+		destinations: [{ label: "Overview", href: "/admin" }],
+	},
+	{
+		label: "Libraries",
+		icon: IconLibrary,
+		destinations: [
+			{ label: "Libraries", href: "/admin/libraries" },
+			{ label: "Metadata and matching", href: "/admin/metadata" },
+		],
+	},
+	{
+		label: "Users",
+		icon: IconUsers,
+		destinations: [
+			{ label: "Users", href: "/admin/users" },
+			{ label: "Administrators", href: "/admin/administrators" },
+			{ label: "Invitations", href: "/admin/invites" },
+			{ label: "Devices", href: "/admin/devices" },
+		],
+	},
+	{
+		label: "Playback",
+		icon: IconPlayerPlay,
+		destinations: [
+			{ label: "Playback", href: "/admin/playback" },
+			{ label: "Intro & Outro", href: "/admin/intro-outro" },
+		],
+	},
+	{
+		label: "Providers",
+		icon: IconKey,
+		destinations: [
+			{ label: "Metadata providers", href: "/admin/providers" },
+			{ label: "Bazarr", href: "/admin/bazarr" },
+			{ label: "Lumi assistant", href: "/admin/lumi" },
+			{ label: "Webhooks", href: "/admin/webhooks" },
+		],
+	},
+	{
+		label: "System",
+		icon: IconClock,
+		destinations: [
+			{ label: "Background tasks", href: "/admin/jobs" },
+			{ label: "Storage", href: "/admin/storage" },
+			{ label: "Media preparations", href: "/admin/downloads", rootOnly: true },
+		],
+	},
+	{
+		label: "Settings",
+		icon: IconAdjustments,
+		destinations: [
+			{ label: "Server settings", href: "/admin/settings", rootOnly: true },
+			{ label: "Profile & security", href: "/admin/profile" },
+			{ label: "Calendar", href: "/admin/calendar" },
+		],
+	},
+] satisfies Array<{
+	label: string;
+	icon: typeof IconChartDonut;
+	destinations: Destination[];
+}>;
+
+function routeMatches(pathname: string, href: string) {
 	return (
-		pathname?.replace(/\/$/, "") === href ||
-		(href !== "/admin" && !!pathname?.startsWith(href + "/"))
+		pathname === href || (href !== "/admin" && pathname.startsWith(href + "/"))
 	);
-}
-
-function routeMatches(pathname: string | null, route: string) {
-	return pathname === route || pathname?.startsWith(`${route}/`) === true;
 }
 
 export default function AdminShell({
@@ -75,19 +109,24 @@ export default function AdminShell({
 		</AuthenticatedShell>
 	);
 }
+
 function AuthenticatedShell({ children }: { children: React.ReactNode }) {
 	const router = useRouter();
-	const pathname = usePathname();
+	const pathname = usePathname() ?? "";
+	const route = pathname
+		.replace(/^\/web\/dashboard(?=\/|$)/, "/admin")
+		.replace(/\/$/, "");
+	const tr = useAdminTranslation();
 	const wideContent =
-		routeMatches(pathname, "/admin/libraries/view") ||
-		routeMatches(pathname, "/admin/libraries/preview") ||
-		routeMatches(pathname, "/admin/devices");
+		routeMatches(route, "/admin/libraries/view") ||
+		routeMatches(route, "/admin/libraries/preview") ||
+		routeMatches(route, "/admin/devices");
 	const [root, setRoot] = useState(false);
 	const [failed, setFailed] = useState(false);
 	const [session, setSession] = useState<Session | null>(null);
-	const [drawerOpen, setDrawerOpen] = useState(false);
+	const [collapsed, setCollapsed] = useState(false);
+	const drawer = useRef<HTMLDialogElement>(null);
 	const trigger = useRef<HTMLButtonElement>(null);
-	const drawer = useRef<HTMLElement>(null);
 
 	useEffect(() => {
 		const controller = new AbortController();
@@ -100,7 +139,6 @@ function AuthenticatedShell({ children }: { children: React.ReactNode }) {
 			const response = await fetch(apiUrl("/api/admin/profile"), options);
 			if (response.status === 401 || response.status === 403) {
 				router.replace("/admin/login/");
-
 				return;
 			}
 			if (!response.ok) throw new Error();
@@ -118,36 +156,17 @@ function AuthenticatedShell({ children }: { children: React.ReactNode }) {
 	}, [router]);
 
 	useEffect(() => {
-		if (!drawerOpen) return;
-		const node = drawer.current;
-		const selector =
-			"button:not([disabled]),a[href],input:not([disabled]),select:not([disabled]),textarea:not([disabled])";
-		const focusables = () =>
-			Array.from(node?.querySelectorAll<HTMLElement>(selector) || []);
-		window.requestAnimationFrame(() => focusables()[0]?.focus());
-		const onKeyDown = (event: KeyboardEvent) => {
-			if (event.key === "Escape") setDrawerOpen(false);
-			if (event.key !== "Tab") return;
-			const items = focusables();
-			if (!items.length) return;
-			const first = items[0];
-			const last = items[items.length - 1];
-			if (event.shiftKey && document.activeElement === first) {
-				event.preventDefault();
-				last.focus();
-			} else if (!event.shiftKey && document.activeElement === last) {
-				event.preventDefault();
-				first.focus();
-			}
-		};
-		window.addEventListener("keydown", onKeyDown);
-		return () => {
-			window.removeEventListener("keydown", onKeyDown);
-			trigger.current?.focus();
-		};
-	}, [drawerOpen]);
+		drawer.current?.close();
+	}, [pathname]);
 
-	useEffect(() => setDrawerOpen(false), [pathname]);
+	useEffect(() => {
+		const breakpoint = window.matchMedia("(min-width: 1080px)");
+		function closeAtDesktop(event: MediaQueryListEvent) {
+			if (event.matches) drawer.current?.close();
+		}
+		breakpoint.addEventListener("change", closeAtDesktop);
+		return () => breakpoint.removeEventListener("change", closeAtDesktop);
+	}, []);
 
 	if (!session) {
 		return (
@@ -178,253 +197,155 @@ function AuthenticatedShell({ children }: { children: React.ReactNode }) {
 		router.replace("/admin/login");
 	}
 
-	const renderLinks = (mobile = false) =>
-		links
-			.filter(
-				([, href]) =>
-					root || (href !== "/admin/settings" && href !== "/admin/downloads"),
-			)
-			.map(([label, href, Icon]) => {
-				const active = current(pathname, href);
-				return (
-					<Link
-						key={href}
-						href={href}
-						aria-label={label}
-						aria-current={active ? "page" : undefined}
-						onClick={() => mobile && setDrawerOpen(false)}
-						style={
-							mobile
-								? {
-										display: "flex",
-										alignItems: "center",
-										gap: 12,
-										height: 44,
-										padding: "0 14px",
-										borderRadius: 8,
-										color: active ? "var(--primary)" : "#606060",
-										textDecoration: "none",
-									}
-								: {
-										position: "relative",
-										display: "flex",
-										alignItems: "center",
-										justifyContent: "center",
-										width: 36,
-										height: 36,
-										border: "none",
-										borderRadius: 8,
-										background: active ? "#111" : "none",
-										color: active ? "var(--primary)" : "#606060",
-										transition: "color 0.15s, background 0.15s",
-									}
-						}
-					>
-						<Icon size={16} stroke={1.6} />
-						{mobile && <span style={{ fontSize: 13 }}>{label}</span>}
-					</Link>
-				);
-			});
+	const navigation = groups.map((group) => ({
+		...group,
+		destinations: group.destinations.filter(
+			(destination: Destination) => root || !destination.rootOnly,
+		),
+	}));
+	const activeGroup = navigation.find(({ destinations }) =>
+		destinations.some(({ href }) => routeMatches(route, href)),
+	);
+	const signOut = tr("Sign out");
+	const navigationLabel = tr("Dashboard navigation");
+	const closeDrawer = () => drawer.current?.close();
+
+	function primaryLinks(inDrawer = false) {
+		return (
+			<nav aria-label={navigationLabel} className={styles.primaryNavigation}>
+				{navigation.map(({ label, destinations, icon: Icon }) => {
+					const href = destinations[0].href;
+					const current =
+						route === href
+							? "page"
+							: activeGroup?.label === label
+								? "location"
+								: undefined;
+					return (
+						<Link
+							key={label}
+							href={href}
+							aria-current={current}
+							className={styles.navigationLink}
+							title={!inDrawer && collapsed ? tr(label) : undefined}
+							onNavigate={inDrawer ? closeDrawer : undefined}
+						>
+							<Icon size={19} stroke={1.7} aria-hidden="true" />
+							<span className={styles.linkLabel}>{tr(label)}</span>
+						</Link>
+					);
+				})}
+			</nav>
+		);
+	}
 
 	return (
-		<div
-			className="dashboard-design dashboard-shell"
-			style={{ display: "flex", minHeight: "100vh", background: "#000" }}
-		>
-			<nav
-				className="dashboard-rail"
-				style={{
-					width: 52,
-					flexShrink: 0,
-					background: "#060606",
-					borderRight: "1px solid #111",
-					display: "flex",
-					flexDirection: "column",
-					alignItems: "center",
-					padding: "10px 0",
-					position: "fixed",
-					top: 0,
-					left: 0,
-					bottom: 0,
-					zIndex: 20,
-				}}
-			>
-				<div
-					style={{
-						width: "100%",
-						display: "flex",
-						justifyContent: "center",
-						paddingBottom: 12,
-						borderBottom: "1px solid #111",
-						marginBottom: 10,
-					}}
-				>
-					<Link href="/admin/" aria-label="ZenStream dashboard">
-						<img
-							src="/icons/icon.png"
-							alt="ZenStream"
-							style={{ width: 28, height: 28, display: "block" }}
-						/>
+		<div className={`dashboard-design ${styles.shell}`}>
+			<aside className={styles.sidebar} data-collapsed={collapsed}>
+				<div className={styles.sidebarTop}>
+					<Link href="/admin/" className={styles.brand}>
+						<Image src="/icons/icon.png" alt="" width={28} height={28} unoptimized />
+						<span className={styles.linkLabel}>ZenStream</span>
 					</Link>
-				</div>
-				<div
-					style={{
-						flex: 1,
-						width: "100%",
-						display: "flex",
-						flexDirection: "column",
-						alignItems: "center",
-						gap: 4,
-					}}
-				>
-					{renderLinks()}
-				</div>
-				<div
-					style={{
-						width: "100%",
-						display: "flex",
-						justifyContent: "center",
-						paddingTop: 10,
-						borderTop: "1px solid #111",
-					}}
-				>
 					<button
-						title="Sign out"
-						aria-label="Sign out"
-						onClick={logout}
-						style={{
-							display: "flex",
-							alignItems: "center",
-							justifyContent: "center",
-							width: 36,
-							height: 36,
-							border: "none",
-							borderRadius: 8,
-							background: "none",
-							cursor: "pointer",
-							color: "#606060",
-						}}
+						type="button"
+						className={styles.iconButton}
+						onClick={() => setCollapsed(!collapsed)}
+						aria-label={tr("Compact sidebar")}
+						aria-pressed={collapsed}
+						title={tr("Compact sidebar")}
 					>
-						<IconLogout size={16} stroke={1.6} />
+						<IconMenu2 size={19} stroke={1.7} aria-hidden="true" />
 					</button>
 				</div>
-			</nav>
-			<header
-				className="dashboard-mobile-bar"
-				style={{
-					display: "none",
-					height: 56,
-					alignItems: "center",
-					justifyContent: "space-between",
-					padding: "0 16px",
-					background: "#060606",
-					borderBottom: "1px solid #111",
-				}}
-			>
+				{primaryLinks()}
+				<button
+					type="button"
+					className={`${styles.navigationLink} ${styles.sidebarSignOut}`}
+					onClick={logout}
+					title={collapsed ? signOut : undefined}
+				>
+					<IconLogout size={19} stroke={1.7} aria-hidden="true" />
+					<span className={styles.linkLabel}>{signOut}</span>
+				</button>
+			</aside>
+
+			<header className={styles.mobileBar}>
 				<button
 					ref={trigger}
-					onClick={() => setDrawerOpen(true)}
-					aria-label="Open dashboard navigation"
-					style={{ background: "none", border: 0, color: "#888" }}
+					type="button"
+					className={styles.iconButton}
+					onClick={() => drawer.current?.showModal()}
+					aria-label={tr("Open dashboard navigation")}
+					aria-haspopup="dialog"
 				>
-					<IconMenu2 size={20} />
+					<IconMenu2 size={20} aria-hidden="true" />
 				</button>
-				<Link href="/admin/" aria-label="ZenStream dashboard">
-					<img
-						src="/icons/icon.png"
-						alt="ZenStream"
-						style={{ width: 30, height: 30, display: "block" }}
-					/>
+				<Link href="/admin/" className={styles.brand} aria-label="ZenStream">
+					<Image src="/icons/icon.png" alt="" width={28} height={28} unoptimized />
 				</Link>
 				<button
+					type="button"
+					className={styles.iconButton}
 					onClick={logout}
-					aria-label="Sign out"
-					style={{ background: "none", border: 0, color: "#888" }}
+					aria-label={signOut}
 				>
-					<IconLogout size={19} />
+					<IconLogout size={19} aria-hidden="true" />
 				</button>
 			</header>
-			{drawerOpen && (
-				<div style={{ position: "fixed", inset: 0, zIndex: 50 }}>
-					<button
-						aria-label="Close navigation"
-						onClick={() => setDrawerOpen(false)}
-						style={{
-							position: "absolute",
-							inset: 0,
-							width: "100%",
-							border: 0,
-							background: "rgba(0,0,0,.75)",
-						}}
-					/>
-					<aside
-						ref={drawer}
-						role="dialog"
-						aria-modal="true"
-						aria-label="Dashboard navigation"
-						style={{
-							position: "relative",
-							display: "flex",
-							flexDirection: "column",
-							width: "min(20rem, calc(100vw - 3rem))",
-							height: "100%",
-							background: "#0d0d0d",
-							boxShadow: "12px 0 36px rgba(0,0,0,.35)",
-						}}
-					>
-						<div
-							style={{
-								display: "flex",
-								alignItems: "center",
-								justifyContent: "space-between",
-								padding: 20,
-							}}
-						>
-							<Link href="/admin/" aria-label="ZenStream dashboard">
-								<img
-									src="/icons/icon.png"
-									alt="ZenStream"
-									style={{ width: 30, height: 30, display: "block" }}
-								/>
-							</Link>
-							<button
-								aria-label="Close navigation"
-								onClick={() => setDrawerOpen(false)}
-								style={{ background: "none", border: 0, color: "#888" }}
-							>
-								<IconX size={20} />
-							</button>
-						</div>
-						<nav style={{ padding: "0 12px" }}>{renderLinks(true)}</nav>
-						<button
-							onClick={logout}
-							style={{
-								marginTop: "auto",
-								display: "flex",
-								alignItems: "center",
-								gap: 12,
-								padding: 16,
-								border: 0,
-								borderTop: "1px solid #111",
-								background: "none",
-								color: "#888",
-							}}
-						>
-							<IconLogout size={18} />
-							<span>Sign out</span>
-						</button>
-					</aside>
-				</div>
-			)}
-			<main
-				className="dashboard-content"
-				style={{
-					marginLeft: 52,
-					flex: 1,
-					padding: "44px 52px",
-					maxWidth: wideContent ? "none" : 1080,
+
+			<dialog
+				ref={drawer}
+				className={styles.drawer}
+				aria-label={navigationLabel}
+				onClose={() => trigger.current?.focus()}
+				onClick={(event) => {
+					if (event.target === event.currentTarget) closeDrawer();
 				}}
 			>
+				<div className={styles.drawerContent}>
+					<div className={styles.drawerTop}>
+						<Link href="/admin/" className={styles.brand} onNavigate={closeDrawer}>
+							<Image src="/icons/icon.png" alt="" width={28} height={28} unoptimized />
+							<span>ZenStream</span>
+						</Link>
+						<button
+							autoFocus
+							type="button"
+							className={styles.iconButton}
+							onClick={closeDrawer}
+							aria-label={tr("Close navigation")}
+						>
+							<IconX size={20} aria-hidden="true" />
+						</button>
+					</div>
+					{primaryLinks(true)}
+				</div>
+			</dialog>
+
+			<main className={styles.content} data-wide={wideContent}>
+				{activeGroup && activeGroup.destinations.length > 1 && (
+					<nav
+						aria-label={tr(activeGroup.label)}
+						className={styles.secondaryNavigation}
+					>
+						{activeGroup.destinations.map(({ label, href }) => (
+							<Link
+								key={href}
+								href={href}
+								aria-current={
+									route === href
+										? "page"
+										: routeMatches(route, href)
+											? "location"
+											: undefined
+								}
+							>
+								{tr(label)}
+							</Link>
+						))}
+					</nav>
+				)}
 				{children}
 			</main>
 		</div>

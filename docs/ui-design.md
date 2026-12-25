@@ -22,6 +22,7 @@ Reuse or extend the owning shared component before creating another variant. Mat
 ## Navigation and task flow
 
 - Keep dashboard destinations, sidebar order, labels, and active states consistent with the admin shell. The responsive drawer must expose the same destinations and close predictably after selection.
+- The sidebar opens with labels for Overview, Libraries, Users, Playback, Providers, System, and Settings. Each section shows its pages above the main content. Keep section order the same in compact sidebar mode and in the mobile drawer.
 - Place item-specific operations beside the affected library, job, provider, or account. Avoid duplicate global navigation or a second settings hierarchy for a single feature.
 - Use a page for a destination or substantial configuration task, tabs for peer views, and a dialog for a short bounded action. Avoid nested dialogs and long forms hidden in small popups.
 - Preserve the static `/web/*` routes, query-string detail links, browser Back/Forward, and normal link behavior. Make the return from detail to its overview clear and retain relevant filtering or selection.

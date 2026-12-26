@@ -21,6 +21,11 @@ PREVIOUS = "0079_provider_enablement"
 UNIFIED = "0080_unified_accounts"
 PASSWORD = "local-migration-fixture"
 HASHER = PasswordHasher(time_cost=2, memory_cost=1024, parallelism=1)
+# Precomputed legacy argon2id-sha256 record for the public fixture password.
+LEGACY_PASSWORD_RECORD = (
+    "$argon2id$v=19$m=1024,t=2,p=1$r8HPd1zFU8svlLUHC0hU4w"
+    "$pxLevd71iDSU1bZxqy7cJLHu6ZPo7AgEEdIB6GmSzu0"
+)
 
 
 class UnifiedAccountMigrationTest(unittest.TestCase):
@@ -121,7 +126,6 @@ class UnifiedAccountMigrationTest(unittest.TestCase):
 
     def test_migration_keeps_media_data_and_separate_identities(self):
         command.upgrade(self.config, PREVIOUS)
-        wrapped = HASHER.hash(hashlib.sha256(PASSWORD.encode()).hexdigest())
         media_hash = HASHER.hash(PASSWORD)
         media_session = "existing-fixture-media-token"
         media_session_hash = hashlib.sha256(media_session.encode()).hexdigest()
@@ -153,7 +157,7 @@ class UnifiedAccountMigrationTest(unittest.TestCase):
                 connection,
                 "owner",
                 is_root=True,
-                password=wrapped,
+                password=LEGACY_PASSWORD_RECORD,
                 scheme="argon2id-sha256",
             )
             self.legacy_admin(connection, "owner-admin", disabled=True)
@@ -187,7 +191,9 @@ class UnifiedAccountMigrationTest(unittest.TestCase):
             )
             migrated = by_name["owner-admin-2"]
             self.assertNotEqual(migrated[0], "existing-media")
-            self.assertEqual(migrated[2:], (wrapped, "argon2id-sha256", "root", 0))
+            self.assertEqual(
+                migrated[2:], (LEGACY_PASSWORD_RECORD, "argon2id-sha256", "root", 0)
+            )
             self.assertEqual(by_name["owner-admin"][4:], ("admin", 1))
             self.assertEqual(by_name["invalid-credential"][4:], ("admin", 1))
             self.assertEqual(

@@ -34,6 +34,13 @@ const bridge: LauncherBridge = {
   openDashboard: () => ipcRenderer.invoke("launcher:open-dashboard"),
   checkForUpdates: () => ipcRenderer.invoke("launcher:check-for-updates"),
   openUpdateRelease: () => ipcRenderer.invoke("launcher:open-update-release"),
+  downloadUpdate: () => ipcRenderer.invoke("launcher:download-update"),
+  cancelUpdateDownload: () =>
+    ipcRenderer.invoke("launcher:cancel-update-download"),
+  showDownloadedUpdate: () =>
+    ipcRenderer.invoke("launcher:show-downloaded-update"),
+  onUpdateDownloadProgress: (callback) =>
+    subscribe("launcher:update-download-progress", callback),
   chooseDirectory: (key: EnvironmentKey) =>
     ipcRenderer.invoke("launcher:choose-directory", key),
   chooseExecutable: (key: EnvironmentKey) =>

@@ -36,11 +36,14 @@ import { FirstRunAdmin, getFirstRunOrigin } from "./first-run-admin";
 import { LauncherLogStore } from "./log-store";
 import { BackendSupervisor, type BackendCommand } from "./supervisor";
 import { discoverUpdate, type UpdateCandidate } from "./update-discovery";
+import { downloadUpdate } from "./update-download";
 
 const configStore = new ConfigStore();
 const firstRunAdmin = new FirstRunAdmin();
 let logStore: LauncherLogStore | null = null;
 let updateCandidate: UpdateCandidate | null = null;
+let updateController: AbortController | null = null;
+let downloadedUpdate: string | null = null;
 let mainWindow: BrowserWindow | null = null;
 let tray: Tray | null = null;
 let pendingCredentials: BootstrapCredentials | null = null;
@@ -277,6 +280,38 @@ function registerIpc(): void {
     updateCandidate = null;
     updateCandidate = await discoverUpdate(app.getVersion());
     return updateCandidate?.version ?? null;
+  });
+  registerHandler("launcher:download-update", async () => {
+    if (!updateCandidate) throw new Error("Check for updates first.");
+    if (updateController) throw new Error("An update is already downloading.");
+    const distribution = process.env.PORTABLE_EXECUTABLE_FILE
+      ? "portable"
+      : "setup";
+    updateController = new AbortController();
+    downloadedUpdate = null;
+    try {
+      downloadedUpdate = await downloadUpdate({
+        version: updateCandidate.version,
+        distribution,
+        tempRoot: app.getPath("temp"),
+        signal: updateController.signal,
+        progress: (value) => send("launcher:update-download-progress", value),
+      });
+      return distribution;
+    } catch (error) {
+      if (updateController.signal.aborted)
+        throw new Error("Update download cancelled. You can retry.");
+      throw error;
+    } finally {
+      updateController = null;
+    }
+  });
+  registerHandler("launcher:cancel-update-download", () => {
+    updateController?.abort();
+  });
+  registerHandler("launcher:show-downloaded-update", () => {
+    if (!downloadedUpdate) throw new Error("Download the update first.");
+    shell.showItemInFolder(downloadedUpdate);
   });
   registerHandler("launcher:open-update-release", async () => {
     if (!updateCandidate) throw new Error("Check for updates first.");
@@ -554,6 +589,7 @@ function rebuildTray(state = supervisor.snapshot()): void {
 async function requestQuit(): Promise<void> {
   if (quitRequested) return;
   quitRequested = true;
+  updateController?.abort();
   mainWindow?.hide();
   await supervisor.stop();
   await logStore?.close();

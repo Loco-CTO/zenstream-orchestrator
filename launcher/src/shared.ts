@@ -111,6 +111,11 @@ export interface SetupLibrary {
   directory: string;
 }
 
+export interface UpdateDownloadProgress {
+  received: number;
+  total: number | null;
+}
+
 export interface LauncherBridge {
   initialize(): Promise<{
     config: EditableConfig;
@@ -129,6 +134,12 @@ export interface LauncherBridge {
   openDashboard(): Promise<void>;
   checkForUpdates(): Promise<string | null>;
   openUpdateRelease(): Promise<void>;
+  downloadUpdate(): Promise<"setup" | "portable">;
+  cancelUpdateDownload(): Promise<void>;
+  showDownloadedUpdate(): Promise<void>;
+  onUpdateDownloadProgress(
+    callback: (progress: UpdateDownloadProgress) => void,
+  ): () => void;
   chooseDirectory(key: EnvironmentKey): Promise<string | null>;
   chooseExecutable(key: EnvironmentKey): Promise<string | null>;
   openDataFolder(): Promise<void>;

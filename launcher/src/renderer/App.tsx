@@ -35,6 +35,7 @@ import type {
   PagedLogEntry,
   LogSource,
   SecretChange,
+  UpdateDownloadProgress,
 } from "../shared";
 
 import { FirstRunSetup } from "./FirstRunSetup";
@@ -270,6 +271,10 @@ export default function App() {
   const [notice, setNotice] = useState<string | null>(null);
   const [updateVersion, setUpdateVersion] = useState<string | null>(null);
   const [checkingUpdates, setCheckingUpdates] = useState(false);
+  const [downloadProgress, setDownloadProgress] =
+    useState<UpdateDownloadProgress | null>(null);
+  const [downloadingUpdate, setDownloadingUpdate] = useState(false);
+  const [downloadedUpdate, setDownloadedUpdate] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
@@ -281,6 +286,8 @@ export default function App() {
       () => setTab("configuration"),
     );
     const stopState = window.zenstreamLauncher.onState(setState);
+    const stopUpdateProgress =
+      window.zenstreamLauncher.onUpdateDownloadProgress(setDownloadProgress);
     const stopCredentials =
       window.zenstreamLauncher.onCredentials(setCredentials);
     window.zenstreamLauncher
@@ -297,6 +304,7 @@ export default function App() {
     return () => {
       stopOpenConfiguration();
       stopState();
+      stopUpdateProgress();
       stopCredentials();
     };
   }, []);
@@ -533,6 +541,68 @@ export default function App() {
         </div>
       </header>
 
+      {updateVersion && (
+        <section className="restart-notice" aria-live="polite">
+          <div>
+            <strong>Version {updateVersion} is available</strong>
+            <p>
+              The matching Windows download is checked against the release
+              checksum. The checksum is not a publisher signature; installation
+              is manual.
+            </p>
+            {downloadingUpdate && (
+              <p>
+                Downloading:{" "}
+                {downloadProgress
+                  ? `${(downloadProgress.received / 1024 / 1024).toFixed(1)} MB${downloadProgress.total ? ` of ${(downloadProgress.total / 1024 / 1024).toFixed(1)} MB` : ""}`
+                  : "Preparing…"}
+              </p>
+            )}
+          </div>
+          {downloadingUpdate ? (
+            <button
+              className="button secondary"
+              onClick={() =>
+                void window.zenstreamLauncher.cancelUpdateDownload()
+              }
+            >
+              Cancel download
+            </button>
+          ) : downloadedUpdate ? (
+            <button
+              className="button secondary"
+              onClick={() =>
+                void run(() => window.zenstreamLauncher.showDownloadedUpdate())
+              }
+            >
+              Show download
+            </button>
+          ) : (
+            <button
+              className="button secondary"
+              disabled={busy}
+              onClick={() =>
+                void run(async () => {
+                  setDownloadingUpdate(true);
+                  setDownloadProgress(null);
+                  try {
+                    const distribution =
+                      await window.zenstreamLauncher.downloadUpdate();
+                    setDownloadedUpdate(true);
+                    setNotice(
+                      `The ${distribution === "portable" ? "portable" : "installer"} download is ready. Open its folder to install manually.`,
+                    );
+                  } finally {
+                    setDownloadingUpdate(false);
+                  }
+                })
+              }
+            >
+              Download update
+            </button>
+          )}
+        </section>
+      )}
       <section className="status-strip" aria-live="polite">
         <span className={`status-dot ${state.status}`} />
         <div>

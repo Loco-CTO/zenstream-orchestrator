@@ -8,6 +8,7 @@ from unittest.mock import patch
 
 from alembic import command
 from alembic.config import Config as AlembicConfig
+from api.zenstream import client_routes
 from api.zenstream.application_routes import router as dashboard_router
 from api.zenstream.client_routes import router as client_router
 from api.zenstream.library_routes import router as library_router
@@ -24,6 +25,7 @@ PASSWORD = "unified-account-test-password"
 
 class UnifiedAccountRouteTest(unittest.TestCase):
     def setUp(self):
+        self.enterContext(patch.dict(client_routes._RATE_LIMIT_EVENTS, clear=True))
         temp = tempfile.TemporaryDirectory()
         self.addCleanup(temp.cleanup)
         database = Path(temp.name, "unified.db")

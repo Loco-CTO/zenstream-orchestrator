@@ -6806,8 +6806,9 @@ class LibraryScanner:
     def _movie_reconcile_targets(
         root: Path, targets: set[str]
     ) -> tuple[set[str], list[Path] | None]:
-        """Resolve edits/removals of flat movie files or NFOs by root-local stem."""
+        """Resolve edits/removals of flat movie files and sidecars."""
         stems = set()
+        subtitles = []
         for target in targets:
             path = Path(os.fspath(target).replace("\\", "/"))
             if (
@@ -6817,15 +6818,70 @@ class LibraryScanner:
                 and path.suffix.casefold() in VIDEO_EXTENSIONS | NFO_EXTENSIONS
             ):
                 stems.add(_path_key(path.stem))
-        if not stems:
+            elif (
+                len(path.parts) == 1
+                and not path.is_absolute()
+                and not path.drive
+                and path.suffix.casefold() in SUBTITLE_EXTENSIONS
+            ):
+                subtitles.append(root / path)
+        if not stems and not subtitles:
             return targets, None
         entries = list(root.iterdir())
+        videos = [
+            path for path in entries if path.suffix.casefold() in VIDEO_EXTENSIONS
+        ]
+        owners = LibraryScanner._flat_subtitle_owners(videos, subtitles)
         return targets | {
             path.name
             for path in entries
             if path.suffix.casefold() in VIDEO_EXTENSIONS
             and _path_key(path.stem) in stems
-        }, entries
+        } | {owner.name for owner in owners.values()}, entries
+
+    @staticmethod
+    def _flat_subtitle_owners(
+        videos: list[Path], subtitles: list[Path]
+    ) -> dict[Path, Path]:
+        """Match the longest unique movie stem, rejecting ambiguous sources."""
+        by_stem: dict[str, list[Path]] = {}
+        for video in videos:
+            by_stem.setdefault(_path_key(video.stem), []).append(video)
+        owners = {}
+        for subtitle in subtitles:
+            stem = _path_key(subtitle.stem)
+            for index in range(len(stem), 0, -1):
+                if index < len(stem) and stem[index] not in ".-_ \t":
+                    continue
+                candidates = by_stem.get(stem[:index])
+                if candidates:
+                    if len(candidates) == 1:
+                        owners[subtitle] = candidates[0]
+                    break
+        return owners
+
+    @classmethod
+    def _flat_movie_subtitles(
+        cls, entries: list[Path]
+    ) -> dict[Path, list[tuple[Path, os.stat_result]]]:
+        videos = [
+            path
+            for path in entries
+            if path.suffix.casefold() in VIDEO_EXTENSIONS
+            and cls._is_supported_video(path)
+        ]
+        subtitles = [
+            path for path in entries if path.suffix.casefold() in SUBTITLE_EXTENSIONS
+        ]
+        result = {}
+        for subtitle, owner in cls._flat_subtitle_owners(videos, subtitles).items():
+            try:
+                file_stat = subtitle.lstat()
+            except OSError:
+                continue
+            if stat.S_ISREG(file_stat.st_mode):
+                result.setdefault(owner, []).append((subtitle, file_stat))
+        return result
 
     @classmethod
     def _flat_movie_nfos(
@@ -6925,6 +6981,7 @@ class LibraryScanner:
                 else []
             )
         flat_nfos = self._flat_movie_nfos(root_entries)
+        flat_subtitles = self._flat_movie_subtitles(root_entries)
         fingerprint = (
             "file.quick_fingerprint"
             if "quick_fingerprint" in self._media_file_columns()
@@ -6968,6 +7025,7 @@ class LibraryScanner:
                     files = [(entry, entry.stat())]
                     if entry in flat_nfos:
                         files.append(flat_nfos[entry])
+                    files.extend(flat_subtitles.get(entry, []))
                 except OSError:
                     self._record_access_error(entry)
                     files = []

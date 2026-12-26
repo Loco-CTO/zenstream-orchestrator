@@ -1,7 +1,6 @@
 "use client";
 
 import Link from "next/link";
-import { apiUrl } from "../api-url";
 import { useCallback, useEffect, useState } from "react";
 import { adminFetch, readSession, Session } from "./components/admin-client";
 import { useVisiblePolling } from "./components/use-visible-polling";
@@ -35,26 +34,6 @@ type Task = {
 };
 
 export default function DashboardOverview() {
-	const [player, setPlayer] = useState("");
-	useEffect(() => {
-		const controller = new AbortController();
-		const signal = controller.signal;
-		async function locatePlayer() {
-			const response = await fetch(apiUrl("/api/config/public-web-url"), {
-				signal,
-			});
-			const { publicWebUrl } = await response.json();
-			if (publicWebUrl && /^https?:\/\//i.test(publicWebUrl)) {
-				setPlayer(publicWebUrl);
-				return;
-			}
-			const home = await fetch("/", { method: "HEAD", signal });
-			if (home.ok && home.headers.get("content-type")?.includes("text/html"))
-				setPlayer("/");
-		}
-		locatePlayer().catch(() => {});
-		return () => controller.abort();
-	}, []);
 	const [session, setSession] = useState<Session | null>(null);
 	const [overview, setOverview] = useState<Overview | null>(null);
 	const [tasks, setTasks] = useState<Task[]>([]);
@@ -206,7 +185,6 @@ export default function DashboardOverview() {
 					>
 						Dashboard
 					</h1>
-					{player && <a href={player}>Open ZenStream player</a>}
 					<p
 						style={{
 							margin: "5px 0 0",

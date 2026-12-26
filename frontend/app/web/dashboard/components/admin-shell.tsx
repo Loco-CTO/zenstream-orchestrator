@@ -6,6 +6,7 @@ import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import {
 	IconAdjustments,
+	IconArrowLeft,
 	IconChartDonut,
 	IconClock,
 	IconKey,
@@ -207,6 +208,21 @@ function AuthenticatedShell({ children }: { children: React.ReactNode }) {
 		destinations.some(({ href }) => routeMatches(route, href)),
 	);
 	const signOut = tr("Sign out");
+	const backToZenStream = tr("Back to ZenStream");
+
+	function returnLink(inDrawer = false) {
+		return (
+			<a
+				href="/"
+				className={styles.navigationLink}
+				onClick={inDrawer ? closeDrawer : undefined}
+				title={!inDrawer && collapsed ? backToZenStream : undefined}
+			>
+				<IconArrowLeft size={19} stroke={1.7} aria-hidden="true" />
+				<span className={styles.linkLabel}>{backToZenStream}</span>
+			</a>
+		);
+	}
 	const navigationLabel = tr("Dashboard navigation");
 	const closeDrawer = () => drawer.current?.close();
 
@@ -259,15 +275,18 @@ function AuthenticatedShell({ children }: { children: React.ReactNode }) {
 					</button>
 				</div>
 				{primaryLinks()}
-				<button
-					type="button"
-					className={`${styles.navigationLink} ${styles.sidebarSignOut}`}
-					onClick={logout}
-					title={collapsed ? signOut : undefined}
-				>
-					<IconLogout size={19} stroke={1.7} aria-hidden="true" />
-					<span className={styles.linkLabel}>{signOut}</span>
-				</button>
+				<div className={styles.sidebarActions}>
+					{returnLink()}
+					<button
+						type="button"
+						className={styles.navigationLink}
+						onClick={logout}
+						title={collapsed ? signOut : undefined}
+					>
+						<IconLogout size={19} stroke={1.7} aria-hidden="true" />
+						<span className={styles.linkLabel}>{signOut}</span>
+					</button>
+				</div>
 			</aside>
 
 			<header className={styles.mobileBar}>
@@ -320,6 +339,7 @@ function AuthenticatedShell({ children }: { children: React.ReactNode }) {
 						</button>
 					</div>
 					{primaryLinks(true)}
+					{returnLink(true)}
 				</div>
 			</dialog>
 

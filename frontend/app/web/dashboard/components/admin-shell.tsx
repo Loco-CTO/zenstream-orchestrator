@@ -17,7 +17,13 @@ import {
 	IconX,
 } from "@tabler/icons-react";
 import { useAdminTranslation } from "../../../admin/use-admin-translation";
-import { saveSession, adminFetch, clearSession, Session } from "./admin-client";
+import {
+	RootAdminContext,
+	saveSession,
+	adminFetch,
+	clearSession,
+	Session,
+} from "./admin-client";
 import { AUTH_REFRESH_RESULT_HEADER } from "./browser-session-refresh";
 import styles from "./admin-shell.module.css";
 
@@ -71,7 +77,6 @@ const groups = [
 		destinations: [
 			{ label: "Background tasks", href: "/admin/jobs" },
 			{ label: "Storage", href: "/admin/storage" },
-			{ label: "Media preparations", href: "/admin/downloads", rootOnly: true },
 		],
 	},
 	{
@@ -367,7 +372,9 @@ function AuthenticatedShell({ children }: { children: React.ReactNode }) {
 						))}
 					</nav>
 				)}
-				{children}
+				<RootAdminContext.Provider value={root}>
+					{children}
+				</RootAdminContext.Provider>
 			</main>
 		</div>
 	);

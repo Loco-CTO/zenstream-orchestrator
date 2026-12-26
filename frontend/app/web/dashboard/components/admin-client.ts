@@ -1,8 +1,11 @@
+import { createContext } from "react";
 import { apiUrl } from "../../api-url";
 import {
 	AUTH_REFRESH_RESULT_HEADER,
 	retryBrowserRequest,
 } from "./browser-session-refresh";
+
+export const RootAdminContext = createContext(false);
 
 export type Session = {
 	username: string;

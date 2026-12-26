@@ -1,13 +1,20 @@
 "use client";
 
-import { FormEvent, useEffect, useState } from "react";
+import Link from "next/link";
+import { FormEvent, useContext, useEffect, useState } from "react";
+import { useAdminTranslation } from "../../../admin/use-admin-translation";
 import {
 	IconPhoto,
 	IconPlayerPlay,
 	IconRefresh,
 	IconTrash,
 } from "@tabler/icons-react";
-import { adminFetch, readSession, Session } from "../components/admin-client";
+import {
+	adminFetch,
+	readSession,
+	RootAdminContext,
+	Session,
+} from "../components/admin-client";
 import {
 	ConfirmDialog,
 	PageHeader,
@@ -58,6 +65,8 @@ function validTrickplaySettings(
 }
 
 export default function PlaybackPage() {
+	const root = useContext(RootAdminContext);
+	const tr = useAdminTranslation();
 	const [session, setSession] = useState<Session | null>(null);
 	const [settings, setSettings] = useState<PlaybackSettings>(DEFAULTS);
 	const [libraries, setLibraries] = useState<Library[]>([]);
@@ -486,6 +495,26 @@ export default function PlaybackPage() {
 					</button>
 				</div>
 			</SurfaceCard>
+			{root && (
+				<SurfaceCard className="mt-5 p-6">
+					<h2 className="text-xl font-bold">{tr("Offline preparation cache")}</h2>
+					<p className="mt-3 text-sm leading-6 console-muted">
+						{tr(
+							"The server temporarily keeps media prepared for device downloads. Set the server cache limit in bytes with",
+						)}{" "}
+						<code>OFFLINE_PREPARED_MAX_BYTES</code>.{" "}
+						{tr(
+							"The default is 20 GiB (range: 1 GiB to 1 TiB). Restart the server after changing this setting.",
+						)}
+					</p>
+					<Link
+						className="mt-3 inline-block text-sm underline"
+						href="/admin/jobs/#media-preparations"
+					>
+						{tr("View media preparations")}
+					</Link>
+				</SurfaceCard>
+			)}
 		</div>
 	);
 }

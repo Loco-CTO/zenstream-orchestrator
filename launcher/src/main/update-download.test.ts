@@ -81,14 +81,12 @@ describe("update download staging", () => {
     }
   });
   it("rejects a redirect to an untrusted host before fetching it", async () => {
-    const fetcher = vi
-      .fn()
-      .mockResolvedValue(
-        new Response(null, {
-          status: 302,
-          headers: { location: "https://attacker.example/file" },
-        }),
-      );
+    const fetcher = vi.fn().mockResolvedValue(
+      new Response(null, {
+        status: 302,
+        headers: { location: "https://attacker.example/file" },
+      }),
+    );
     await expect(
       downloadUpdate({
         version: "1.13.0-rc.2",

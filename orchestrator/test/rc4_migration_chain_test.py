@@ -30,7 +30,7 @@ class Rc4MigrationChainTest(unittest.TestCase):
     def test_0080_upgrade_and_downgrade_preserves_existing_account(self):
         self.assertEqual(
             ScriptDirectory.from_config(self.config).get_heads(),
-            ["0083_subtitle_pending"],
+            ["0084_legacy_0083_repair"],
         )
         command.upgrade(self.config, "head")
         with closing(sqlite3.connect(self.path)) as db, db:
@@ -67,7 +67,7 @@ class Rc4MigrationChainTest(unittest.TestCase):
             )
             self.assertEqual(
                 db.execute("SELECT version_num FROM alembic_version").fetchall(),
-                [("0083_subtitle_pending",)],
+                [("0084_legacy_0083_repair",)],
             )
         command.downgrade(self.config, "0081_subtitle_permissions")
         with closing(sqlite3.connect(self.path)) as db:
@@ -102,6 +102,75 @@ class Rc4MigrationChainTest(unittest.TestCase):
                     "SELECT request_id FROM account_consolidation_preparations WHERE id='p'"
                 ).fetchone(),
                 ("r",),
+            )
+
+    def test_legacy_0083_repairs_missing_account_tables_without_losing_data(self):
+        command.upgrade(self.config, "0083_subtitle_pending")
+        with closing(sqlite3.connect(self.path)) as db, db:
+            db.execute("INSERT INTO user_subtitle_permissions VALUES ('fixture', 1, 1)")
+            db.execute(
+                "INSERT INTO subtitle_pending_writes VALUES ('directory', 'op', 'upload', 'submitted', 1, '{}')"
+            )
+            for table in (
+                "account_consolidation_sync_snapshots",
+                "account_consolidation_epoch_snapshots",
+                "account_consolidation_observations",
+                "account_consolidation_preparations",
+            ):
+                db.execute(f"DROP TABLE {table}")
+        command.upgrade(self.config, "head")
+        with closing(sqlite3.connect(self.path)) as db:
+            self.assertEqual(
+                db.execute(
+                    "SELECT allow_upload, allow_replacement FROM user_subtitle_permissions"
+                ).fetchone(),
+                (1, 1),
+            )
+            self.assertEqual(
+                db.execute(
+                    "SELECT operation_id, state FROM subtitle_pending_writes"
+                ).fetchone(),
+                ("op", "submitted"),
+            )
+            self.assertIsNotNone(
+                db.execute(
+                    "SELECT name FROM sqlite_master WHERE type='table' AND name='account_consolidation_preparations'"
+                ).fetchone()
+            )
+            self.assertEqual(
+                db.execute("SELECT version_num FROM alembic_version").fetchall(),
+                [("0084_legacy_0083_repair",)],
+            )
+
+    def test_legacy_0083_partial_account_schema_fails_closed(self):
+        command.upgrade(self.config, "0083_subtitle_pending")
+        with closing(sqlite3.connect(self.path)) as db, db:
+            db.execute("DROP TABLE account_consolidation_sync_snapshots")
+        with self.assertRaisesRegex(RuntimeError, "incomplete"):
+            command.upgrade(self.config, "head")
+
+    def test_legacy_0083_missing_history_does_not_create_account_tables(self):
+        command.upgrade(self.config, "0083_subtitle_pending")
+        with closing(sqlite3.connect(self.path)) as db, db:
+            for table in (
+                "account_consolidation_sync_snapshots",
+                "account_consolidation_epoch_snapshots",
+                "account_consolidation_observations",
+                "account_consolidation_preparations",
+                "subtitle_write_history",
+            ):
+                db.execute(f"DROP TABLE {table}")
+        with self.assertRaisesRegex(RuntimeError, "subtitle_write_history"):
+            command.upgrade(self.config, "head")
+        with closing(sqlite3.connect(self.path)) as db:
+            self.assertIsNone(
+                db.execute(
+                    "SELECT name FROM sqlite_master WHERE type='table' AND name='account_consolidation_preparations'"
+                ).fetchone()
+            )
+            self.assertEqual(
+                db.execute("SELECT version_num FROM alembic_version").fetchall(),
+                [("0083_subtitle_pending",)],
             )
 
     def test_both_provisional_heads_merge_without_losing_state(self):

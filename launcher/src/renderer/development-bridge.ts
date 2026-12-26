@@ -117,6 +117,8 @@ export function createDevelopmentBridge(): LauncherBridge {
     hideWindow: async () => undefined,
     openPlayer: async () => undefined,
     openDashboard: async () => undefined,
+    checkForUpdates: async () => null,
+    openUpdateRelease: async () => undefined,
     chooseDirectory: async () => null,
     chooseExecutable: async () => null,
     openDataFolder: async () => undefined,

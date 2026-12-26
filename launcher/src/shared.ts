@@ -127,6 +127,8 @@ export interface LauncherBridge {
   hideWindow(): Promise<void>;
   openPlayer(): Promise<void>;
   openDashboard(): Promise<void>;
+  checkForUpdates(): Promise<string | null>;
+  openUpdateRelease(): Promise<void>;
   chooseDirectory(key: EnvironmentKey): Promise<string | null>;
   chooseExecutable(key: EnvironmentKey): Promise<string | null>;
   openDataFolder(): Promise<void>;

@@ -35,10 +35,12 @@ import { ConfigStore } from "./config-store";
 import { FirstRunAdmin, getFirstRunOrigin } from "./first-run-admin";
 import { LauncherLogStore } from "./log-store";
 import { BackendSupervisor, type BackendCommand } from "./supervisor";
+import { discoverUpdate, type UpdateCandidate } from "./update-discovery";
 
 const configStore = new ConfigStore();
 const firstRunAdmin = new FirstRunAdmin();
 let logStore: LauncherLogStore | null = null;
+let updateCandidate: UpdateCandidate | null = null;
 let mainWindow: BrowserWindow | null = null;
 let tray: Tray | null = null;
 let pendingCredentials: BootstrapCredentials | null = null;
@@ -270,6 +272,15 @@ function registerIpc(): void {
     if (configStore.firstRunPending() || state.status !== "running")
       throw new Error("Complete setup and start ZenStream Server first.");
     await shell.openExternal(new URL("/", state.dashboardUrl).href);
+  });
+  registerHandler("launcher:check-for-updates", async () => {
+    updateCandidate = null;
+    updateCandidate = await discoverUpdate(app.getVersion());
+    return updateCandidate?.version ?? null;
+  });
+  registerHandler("launcher:open-update-release", async () => {
+    if (!updateCandidate) throw new Error("Check for updates first.");
+    await shell.openExternal(updateCandidate.url);
   });
   registerHandler("launcher:open-dashboard", async () => {
     if (configStore.firstRunPending()) {

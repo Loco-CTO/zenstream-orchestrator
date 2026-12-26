@@ -268,6 +268,8 @@ export default function App() {
   const [startWithWindows, setStartWithWindows] = useState(false);
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
+  const [updateVersion, setUpdateVersion] = useState<string | null>(null);
+  const [checkingUpdates, setCheckingUpdates] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
@@ -445,6 +447,43 @@ export default function App() {
           </div>
         </div>
         <div className="header-actions">
+          {updateVersion ? (
+            <button
+              className="button secondary"
+              disabled={busy}
+              onClick={() =>
+                void run(() => window.zenstreamLauncher.openUpdateRelease())
+              }
+            >
+              <IconExternalLink size={17} />
+              Open v{updateVersion} release
+            </button>
+          ) : (
+            <button
+              className="button secondary"
+              disabled={busy}
+              onClick={() =>
+                void run(async () => {
+                  setCheckingUpdates(true);
+                  try {
+                    const version =
+                      await window.zenstreamLauncher.checkForUpdates();
+                    setUpdateVersion(version);
+                    setNotice(
+                      version
+                        ? `Version ${version} is available. Open the release page to review the installer and portable downloads.`
+                        : "No newer compatible release was found.",
+                    );
+                  } finally {
+                    setCheckingUpdates(false);
+                  }
+                })
+              }
+            >
+              <IconRefresh size={17} />
+              {checkingUpdates ? "Checking for updates…" : "Check for updates"}
+            </button>
+          )}
           <button
             className="button secondary"
             disabled={state.status !== "running" || busy}

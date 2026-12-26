@@ -26,7 +26,8 @@ class ServerSetupTest(unittest.TestCase):
         cls.base = (
             Path(cls.enterClassContext(tempfile.TemporaryDirectory())) / "base.db"
         )
-        command.upgrade(Config._alembic(cls.base), "0077_server_settings")
+        with Config._lock:
+            command.upgrade(Config._alembic(cls.base), "0077_server_settings")
 
     def setUp(self):
         self.root = Path(self.enterContext(tempfile.TemporaryDirectory()))
@@ -67,11 +68,13 @@ class ServerSetupTest(unittest.TestCase):
         return db
 
     def fresh(self):
-        self.path.write_bytes(self.base.read_bytes())
-        cfg = Config._alembic(self.path)
-        cfg.attributes["fresh_installation"] = True
-        command.upgrade(cfg, "head")
-        return self.start()
+        # Alembic's module context is shared with deferred startup on worker threads.
+        with Config._lock:
+            self.path.write_bytes(self.base.read_bytes())
+            cfg = Config._alembic(self.path)
+            cfg.attributes["fresh_installation"] = True
+            command.upgrade(cfg, "head")
+            return self.start()
 
     def payload(self):
         return {

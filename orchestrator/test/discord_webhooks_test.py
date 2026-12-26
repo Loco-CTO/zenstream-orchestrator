@@ -11,6 +11,7 @@ from alembic.migration import MigrationContext
 from alembic.operations import Operations
 from api.zenstream.webhook_routes import router
 from app import discord_webhooks as webhooks
+from app.models.account import Account
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from sqlalchemy import create_engine
@@ -102,10 +103,14 @@ class DiscordWebhookTest(unittest.IsolatedAsyncioTestCase):
             ],
         )
 
-    def test_every_route_requires_admin_cookie(self):
+    def test_every_route_requires_admin_cookie_and_mutations_require_origin(self):
         app = FastAPI()
         app.include_router(router)
-        with TestClient(app) as client:
+        origin = "https://testserver"
+        with (
+            TestClient(app, base_url=origin) as client,
+            patch.object(Account, "authenticate_token", return_value=None) as resolve,
+        ):
             for method, suffix in (
                 ("GET", ""),
                 ("POST", ""),
@@ -113,12 +118,21 @@ class DiscordWebhookTest(unittest.IsolatedAsyncioTestCase):
                 ("DELETE", "/id"),
                 ("POST", "/id/test"),
             ):
-                result = client.request(
-                    method,
-                    "/api/admin/webhooks" + suffix,
-                    headers={"Authorization": "Bearer ordinary-client-token"},
-                )
-                self.assertEqual(result.status_code, 401)
+                with self.subTest(method=method, suffix=suffix):
+                    path = "/api/admin/webhooks" + suffix
+                    headers = {"Authorization": "Bearer ordinary-client-token"}
+                    if method != "GET":
+                        rejection = client.request(method, path, headers=headers)
+                        self.assertEqual(rejection.status_code, 403)
+                        self.assertEqual(
+                            rejection.json()["detail"],
+                            "Cross-site administrator request rejected.",
+                        )
+                    result = client.request(
+                        method, path, headers={**headers, "Origin": origin}
+                    )
+                    self.assertEqual(result.status_code, 401)
+                    resolve.assert_called_with(None)
 
     def test_event_color_and_episode_metadata(self):
         with self.db.transaction() as cursor:

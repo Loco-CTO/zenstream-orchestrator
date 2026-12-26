@@ -11,6 +11,7 @@ from unittest.mock import patch
 
 from api.zenstream import application_routes
 from app import storage_overview as storage
+from app.models.account import Account
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
@@ -302,24 +303,32 @@ class StorageRouteTest(unittest.TestCase):
             ],
         )
         with (
-            TestClient(app) as client,
+            TestClient(app, base_url="https://testserver") as client,
             patch.object(
                 application_routes, "storage_overview", return_value=pending
             ) as overview,
+            patch.object(Account, "authenticate_token") as resolve,
+            patch.object(Account, "role_for_user", return_value="admin"),
         ):
+            resolve.side_effect = lambda token: (
+                {"id": "admin-id", "username": "admin"}
+                if token == "test-session"
+                else None
+            )
             self.assertEqual(client.get("/api/admin/storage").status_code, 401)
+            client.cookies.set("zenstream-admin-session", "test-session")
+            self.assertEqual(
+                client.get(
+                    "/api/admin/storage",
+                    headers={"Username": "admin", "TOKEN": "test-session"},
+                ).status_code,
+                401,
+            )
+            resolve.assert_called_with(None)
             overview.assert_not_called()
-            with patch.object(
-                application_routes.Admin,
-                "from_token",
-                return_value=SimpleNamespace(username="admin"),
-            ):
-                headers = {"Username": "admin", "TOKEN": "test-session"}
-                response = client.get(
-                    "/api/admin/storage?includePending=true&refresh=true",
-                    headers=headers,
-                )
-                compatibility = client.get("/api/admin/storage", headers=headers)
+            client.cookies.set("__Host-zenstream-session", "test-session")
+            response = client.get("/api/admin/storage?includePending=true&refresh=true")
+            compatibility = client.get("/api/admin/storage")
             self.assertEqual(response.status_code, 200)
             self.assertEqual(response.headers["Cache-Control"], "no-store")
             self.assertEqual(response.json()["totalBytes"], 75)

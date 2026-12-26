@@ -54,13 +54,21 @@ export class LauncherLogStore {
 
   private readonly segmentBytes: number;
   private readonly maxSegments: number;
+  private readonly openSegment: (filePath: string) => WriteStream;
 
   constructor(
     private directory: string,
-    options: { segmentBytes?: number; maxSegments?: number } = {},
+    options: {
+      segmentBytes?: number;
+      maxSegments?: number;
+      openSegment?: (filePath: string) => WriteStream;
+    } = {},
   ) {
     this.segmentBytes = options.segmentBytes ?? LOG_SEGMENT_BYTES;
     this.maxSegments = options.maxSegments ?? MAX_LOG_SEGMENTS;
+    this.openSegment =
+      options.openSegment ??
+      ((filePath) => createWriteStream(filePath, { flags: "a" }));
     this.ready = this.load();
   }
 
@@ -257,10 +265,17 @@ export class LauncherLogStore {
       ),
       size: 0,
     };
+    const stream = this.openSegment(segment.filePath);
+    stream.on("error", () => undefined);
+    try {
+      await once(stream, "open");
+    } catch (error) {
+      stream.destroy();
+      throw error;
+    }
     this.segments.push(segment);
     this.active = segment;
-    this.stream = createWriteStream(segment.filePath, { flags: "a" });
-    this.stream.on("error", () => undefined);
+    this.stream = stream;
     while (this.segments.length > this.maxSegments) {
       const retired = this.segments.shift()!;
       if (retired !== segment) await removeIfPresent(retired.filePath);

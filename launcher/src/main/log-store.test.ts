@@ -1,7 +1,9 @@
 import { appendFile, mkdtemp, readFile, writeFile } from "node:fs/promises";
+import { createWriteStream, type WriteStream } from "node:fs";
+import { PassThrough } from "node:stream";
 import os from "node:os";
 import path from "node:path";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { LauncherLogStore } from "./log-store";
 import type { LogSource } from "../shared";
 
@@ -21,6 +23,7 @@ afterEach(async () => {
 async function createStore(options?: {
   segmentBytes?: number;
   maxSegments?: number;
+  openSegment?: (filePath: string) => WriteStream;
 }) {
   const directory = await mkdtemp(
     path.join(os.tmpdir(), "zenstream-launcher-"),
@@ -44,6 +47,36 @@ async function append(
 }
 
 describe("LauncherLogStore", () => {
+  it("waits for a new segment to open before clear and reads complete", async () => {
+    let count = 0;
+    let pending: { filePath: string; stream: PassThrough } | undefined;
+    const { store } = await createStore({
+      openSegment: (filePath) => {
+        if (++count === 1) return createWriteStream(filePath, { flags: "a" });
+        const stream = new PassThrough();
+        pending = { filePath, stream };
+        return stream as unknown as WriteStream;
+      },
+    });
+    await append(store, "before clear");
+    let finished = false;
+    const clearing = store.clear().then(() => {
+      finished = true;
+    });
+    try {
+      await vi.waitFor(() => expect(pending).toBeDefined());
+      await new Promise<void>((resolve) => setImmediate(resolve));
+      expect(finished).toBe(false);
+    } finally {
+      if (pending) {
+        await writeFile(pending.filePath, "", "utf8");
+        pending.stream.emit("open", 1);
+      }
+      await clearing;
+    }
+    expect((await store.read({ direction: "older" })).entries).toEqual([]);
+  });
+
   it("pages older and newer records without duplicates", async () => {
     const { store } = await createStore();
     const first = await append(store, "first");

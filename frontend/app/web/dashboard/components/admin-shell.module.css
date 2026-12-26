@@ -104,9 +104,14 @@
 	white-space: nowrap;
 }
 
-.sidebarSignOut {
+.sidebarActions {
+	display: grid;
+	gap: 4px;
 	margin-top: auto;
 	color: var(--text-2);
+}
+
+.sidebarActions button {
 	cursor: pointer;
 }
 

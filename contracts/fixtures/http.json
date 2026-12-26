@@ -5132,6 +5132,7 @@
         "body": {
           "artworkTicket": "<redacted>",
           "artworkTicketExpiresIn": 1,
+          "canAdminister": true,
           "expiresAt": "2026-09-29T12:00:00Z",
           "expiresIn": 1,
           "languageOptions": [
@@ -11089,6 +11090,9 @@
       "response": {
         "body": {
           "disabled": true,
+          "id": "fixture-id",
+          "is_root": true,
+          "legacy_imported": true,
           "username": "fixture-user"
         },
         "contentType": "application/json",

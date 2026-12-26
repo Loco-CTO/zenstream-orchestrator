@@ -1,5 +1,6 @@
 import asyncio
 import unittest
+from contextlib import contextmanager
 from unittest.mock import MagicMock, patch
 
 from api.zenstream import application_routes as app_module
@@ -19,7 +20,7 @@ def _request(
     if origin is not None:
         headers.append((b"origin", origin.encode("ascii")))
     if cookie:
-        headers.append((b"cookie", b"__Host-zenstream-admin=server-owned-session"))
+        headers.append((b"cookie", b"__Host-zenstream-session=server-owned-session"))
     if forwarded_host is not None:
         headers.append((b"x-forwarded-host", forwarded_host.encode("ascii")))
     if forwarded_proto is not None:
@@ -37,17 +38,25 @@ def _request(
     )
 
 
+@contextmanager
+def _account_authentication(username="root", role="root"):
+    with patch("app.client_auth.Account") as factory:
+        accounts = factory.return_value
+        accounts.authenticate_token.return_value = (
+            {"id": "fixture-id", "username": username} if username else None
+        )
+        accounts.role_for_user.return_value = role
+        yield accounts
+
+
 class AdminProfileRouteTest(unittest.TestCase):
     def test_cookie_session_derives_identity_and_ignores_username_header(self):
-        authenticated = MagicMock(username="root")
-        with patch.object(
-            app_module.Admin, "from_token", return_value=authenticated
-        ) as from_token:
+        with _account_authentication() as accounts:
             username, token = app_module._admin_request(
                 _request(), "attacker-controlled", "header-session"
             )
         self.assertEqual((username, token), ("root", "server-owned-session"))
-        from_token.assert_called_once_with("server-owned-session")
+        accounts.authenticate_token.assert_called_once_with("server-owned-session")
 
     def test_cookie_authenticated_mutation_rejects_cross_origin(self):
         with self.assertRaises(HTTPException) as raised:
@@ -70,15 +79,14 @@ class AdminProfileRouteTest(unittest.TestCase):
 
     def test_invalid_library_admin_session_is_unauthorized(self):
         with (
-            patch.object(library_module.Admin, "from_token", return_value=None),
+            _account_authentication(username=None),
             self.assertRaises(HTTPException) as raised,
         ):
             library_module.authenticate_admin_request(_request())
         self.assertEqual(raised.exception.status_code, 401)
 
     def test_cookie_authenticated_mutation_accepts_frontend_origin_through_proxy(self):
-        authenticated = MagicMock(username="root")
-        with patch.object(app_module.Admin, "from_token", return_value=authenticated):
+        with _account_authentication():
             username, token = app_module._admin_request(
                 _request(
                     method="POST",
@@ -90,43 +98,28 @@ class AdminProfileRouteTest(unittest.TestCase):
         self.assertEqual((username, token), ("root", "server-owned-session"))
 
     def test_cookie_authenticated_mutation_accepts_direct_dev_frontend_origin(self):
-        authenticated = MagicMock(username="root")
         request = _request(method="POST", origin="http://localhost:3001")
-        with patch.object(app_module.Admin, "from_token", return_value=authenticated):
+        with _account_authentication():
             username, token = app_module._admin_request(request)
         self.assertEqual((username, token), ("root", "server-owned-session"))
 
     def test_library_mutation_accepts_direct_dev_frontend_origin(self):
-        authenticated = MagicMock(username="root")
         request = _request(method="POST", origin="http://localhost:3001")
-        with patch.object(
-            library_module.Admin, "from_token", return_value=authenticated
-        ):
+        with _account_authentication():
             username = library_module.authenticate_admin_request(request)
         self.assertEqual(username, "root")
 
     def test_invalid_admin_session_is_unauthorized(self):
         with (
-            patch.object(app_module.Admin, "from_token", return_value=None),
+            _account_authentication(username=None),
             self.assertRaises(HTTPException) as raised,
         ):
             app_module._admin_request(_request())
         self.assertEqual(raised.exception.status_code, 401)
 
     def test_root_boundary_rejects_non_root_administrator(self):
-        admin = MagicMock()
-        admin.profile.return_value = {
-            "username": "operator",
-            "is_root": False,
-            "disabled": False,
-        }
         with (
-            patch.object(
-                app_module,
-                "_admin_request",
-                return_value=("operator", "server-owned-session"),
-            ),
-            patch.object(app_module, "Admin", return_value=admin),
+            _account_authentication(username="operator", role="admin"),
             self.assertRaises(HTTPException) as raised,
         ):
             app_module._root_admin_request(_request())
@@ -149,7 +142,7 @@ class AdminProfileRouteTest(unittest.TestCase):
         self.assertEqual(result["username"], "root")
         admin.profile.assert_called_once_with()
 
-    def test_patch_profile_preserves_current_session_token(self):
+    def test_patch_profile_passes_reauthentication_and_session(self):
         admin = MagicMock()
         admin.update_profile.return_value = {"username": "renamed", "token": "token"}
         with (
@@ -160,12 +153,15 @@ class AdminProfileRouteTest(unittest.TestCase):
                 app_module.admin_update_profile(
                     New_Username="renamed",
                     New_Password="new-password",
+                    Current_Password="previous-password",
                     Username="root",
                     TOKEN="token",
                 )
             )
         self.assertEqual(result, {"username": "renamed"})
-        admin.update_profile.assert_called_once_with("renamed", "new-password", "token")
+        admin.update_profile.assert_called_once_with(
+            "renamed", "new-password", "token", "previous-password"
+        )
 
     def test_patch_profile_returns_bad_request_for_invalid_update(self):
         admin = MagicMock()
@@ -181,6 +177,7 @@ class AdminProfileRouteTest(unittest.TestCase):
                 app_module.admin_update_profile(
                     New_Username=None,
                     New_Password="short",
+                    Current_Password="previous-password",
                     Username="root",
                     TOKEN="token",
                 )

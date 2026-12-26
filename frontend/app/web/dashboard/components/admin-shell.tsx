@@ -25,8 +25,8 @@ import {
 	IconWebhook,
 	IconX,
 } from "@tabler/icons-react";
-import { apiUrl } from "../../api-url";
 import { saveSession, adminFetch, clearSession, Session } from "./admin-client";
+import { AUTH_REFRESH_RESULT_HEADER } from "./browser-session-refresh";
 
 const links = [
 	["Dashboard", "/admin", IconChartDonut],
@@ -84,6 +84,7 @@ function AuthenticatedShell({ children }: { children: React.ReactNode }) {
 		routeMatches(pathname, "/admin/devices");
 	const [root, setRoot] = useState(false);
 	const [failed, setFailed] = useState(false);
+	const [forbidden, setForbidden] = useState(false);
 	const [session, setSession] = useState<Session | null>(null);
 	const [drawerOpen, setDrawerOpen] = useState(false);
 	const trigger = useRef<HTMLButtonElement>(null);
@@ -97,16 +98,22 @@ function AuthenticatedShell({ children }: { children: React.ReactNode }) {
 			signal: controller.signal,
 		} as const;
 		async function restore() {
-			const response = await fetch(apiUrl("/api/admin/profile"), options);
-			if (response.status === 401 || response.status === 403) {
-				router.replace("/admin/login/");
-
+			const response = await adminFetch("/api/admin/profile", null, options);
+			if (response.headers.has(AUTH_REFRESH_RESULT_HEADER)) throw new Error();
+			if (response.status === 401) return;
+			if (response.status === 403) {
+				setForbidden(true);
 				return;
 			}
 			if (!response.ok) throw new Error();
 			const profile = await response.json();
 			if (controller.signal.aborted) return;
-			const identity = { username: profile.username };
+			const identity = {
+				username: profile.username,
+				isRoot: profile.is_root === true,
+				userId: profile.id,
+				legacyImported: profile.legacy_imported === true,
+			};
 			saveSession(identity);
 			setRoot(profile.is_root === true);
 			setSession(identity);
@@ -160,7 +167,17 @@ function AuthenticatedShell({ children }: { children: React.ReactNode }) {
 					placeItems: "center",
 				}}
 			>
-				{failed ? (
+				{forbidden ? (
+					<div className="space-y-3 text-center text-sm text-white">
+						<p>This account does not have administrator access.</p>
+						<a className="block underline" href="/">
+							Back to ZenStream
+						</a>
+						<Link className="block underline" href="/admin/login/?signin=1">
+							Sign in with another account
+						</Link>
+					</div>
+				) : failed ? (
 					<button onClick={() => window.location.reload()}>
 						Unable to load administrator profile. Retry
 					</button>
@@ -173,7 +190,10 @@ function AuthenticatedShell({ children }: { children: React.ReactNode }) {
 
 	async function logout() {
 		if (!session) return;
-		await adminFetch("/api/admin/logout", session, { method: "POST" });
+		const response = await adminFetch("/api/admin/logout", session, {
+			method: "POST",
+		});
+		if (!response.ok) return;
 		clearSession();
 		router.replace("/admin/login");
 	}

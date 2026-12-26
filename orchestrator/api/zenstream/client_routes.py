@@ -4,6 +4,7 @@ import asyncio
 import hashlib
 import json
 import os
+import sqlite3
 import subprocess
 import time
 import uuid
@@ -44,6 +45,7 @@ from app.client_auth import (
     refresh_cookie_name,
     refresh_cookie_token,
     require_account,
+    require_browser_administrator,
     session_cookie_name,
     session_id_for_token,
     websocket_account,
@@ -296,28 +298,13 @@ def _authenticate_and_create_session(
     ip_address: str | None = None,
     supports_refresh: bool = False,
 ):
-    account_model = Account()
-    account = account_model.authenticate_password(username, password)
-    if not account:
-        return None
-    if device_metadata is None:
-        if supports_refresh:
-            session = account_model.create_session(account["id"], supports_refresh=True)
-        else:
-            session = account_model.create_session(account["id"])
-    else:
-        if supports_refresh:
-            session = account_model.create_session(
-                account["id"],
-                device_metadata=device_metadata,
-                ip_address=ip_address,
-                supports_refresh=True,
-            )
-        else:
-            session = account_model.create_session(
-                account["id"], device_metadata=device_metadata, ip_address=ip_address
-            )
-    return account, session
+    return Account().login_session(
+        username,
+        password,
+        device_metadata=device_metadata,
+        ip_address=ip_address if device_metadata is not None else None,
+        supports_refresh=supports_refresh,
+    )
 
 
 def _supports_refresh_flow(data: dict) -> bool:
@@ -894,6 +881,9 @@ async def auth_bootstrap(request: Request):
         "languages": languages,
         "languageOptions": language_options(locale),
     }
+    if not bearer_token(request.headers.get("authorization")):
+        role = await run_auth(Account().role_for_user, account["id"])
+        payload["canAdminister"] = role in {"admin", "root"}
     if upgraded_session:
         if bearer_token(request.headers.get("authorization")):
             payload.update(
@@ -2500,18 +2490,34 @@ async def set_user_libraries(
     Username: str | None = Header(None),
     TOKEN: str | None = Header(None),
 ):
-    await run_auth(authenticate_admin_request, request, TOKEN)
-    data = await request.json()
+    actor, _ = await run_auth(require_browser_administrator, request)
+    data = await _bounded_json_object(request)
+    proof = _account_reauthentication(request, data)
     try:
         return {
-            "libraryIds": await run_control(
-                Account().set_library_ids, user_id, data.get("libraryIds") or []
+            "libraryIds": await run_auth(
+                Account().set_library_ids,
+                user_id,
+                data.get("libraryIds") or [],
+                actor_id=actor["id"],
+                current_password=proof,
             )
         }
+    except PermissionError as error:
+        raise HTTPException(403, str(error)) from error
     except KeyError as error:
         raise HTTPException(404, str(error)) from error
     except ValueError as error:
         raise HTTPException(400, str(error)) from error
+
+
+def _account_reauthentication(request: Request, data: dict) -> str | None:
+    password = data.get("currentPassword")
+    if password is not None:
+        if not isinstance(password, str):
+            raise HTTPException(400, "Current password must be text.")
+        _enforce_rate_limit(request, "administrator-reauthentication", 15)
+    return password
 
 
 @router.post("/api/admin/users/{user_id}/reset-password")
@@ -2521,13 +2527,19 @@ async def reset_user_password(
     Username: str | None = Header(None),
     TOKEN: str | None = Header(None),
 ):
-    await run_auth(authenticate_admin_request, request, TOKEN)
+    actor, _ = await run_auth(require_browser_administrator, request)
+    data = await _bounded_json_object(request)
+    proof = _account_reauthentication(request, data)
     try:
         return await run_auth(
             Account().set_password,
             user_id,
-            str((await request.json()).get("password") or ""),
+            str(data.get("password") or ""),
+            actor_id=actor["id"],
+            current_password=proof,
         )
+    except PermissionError as error:
+        raise HTTPException(403, str(error)) from error
     except KeyError as error:
         raise HTTPException(404, str(error)) from error
     except ValueError as error:
@@ -2541,13 +2553,28 @@ async def update_user(
     Username: str | None = Header(None),
     TOKEN: str | None = Header(None),
 ):
-    await run_auth(authenticate_admin_request, request, TOKEN)
+    actor, _ = await run_auth(require_browser_administrator, request)
+    data = await _bounded_json_object(request)
+    disabled = data.get("disabled")
+    if type(disabled) is not bool:
+        raise HTTPException(400, "Disabled must be true or false.")
+    proof = _account_reauthentication(request, data)
     try:
-        return await run_control(
+        return await run_auth(
             Account().set_disabled,
             user_id,
-            bool((await request.json()).get("disabled")),
+            disabled,
+            actor_id=actor["id"],
+            current_password=proof,
         )
+    except PermissionError as error:
+        raise HTTPException(403, str(error)) from error
+    except sqlite3.IntegrityError as error:
+        raise HTTPException(
+            409, "Keep at least one enabled root administrator."
+        ) from error
+    except ValueError as error:
+        raise HTTPException(400, str(error)) from error
     except KeyError as error:
         raise HTTPException(404, str(error)) from error
 
@@ -2559,6 +2586,49 @@ async def delete_user(
     Username: str | None = Header(None),
     TOKEN: str | None = Header(None),
 ):
-    await run_auth(authenticate_admin_request, request, TOKEN)
-    if not await run_control(Account().delete, user_id):
+    actor, _ = await run_auth(require_browser_administrator, request)
+    proof = _account_reauthentication(
+        request, await _bounded_json_object(request, allow_empty=True)
+    )
+    try:
+        removed = await run_auth(
+            Account().delete, user_id, actor_id=actor["id"], current_password=proof
+        )
+    except PermissionError as error:
+        raise HTTPException(403, str(error)) from error
+    except sqlite3.IntegrityError as error:
+        raise HTTPException(
+            409, "Keep at least one enabled root administrator."
+        ) from error
+    except KeyError as error:
+        raise HTTPException(404, "User not found.") from error
+    if not removed:
         raise HTTPException(404, "User not found.")
+
+
+@router.put("/api/admin/users/{user_id}/role")
+async def update_user_role(user_id: str, request: Request):
+    actor, _ = await run_auth(require_browser_administrator, request, root=True)
+    data = await _bounded_json_object(request)
+    proof = _account_reauthentication(request, data)
+    if proof is None:
+        raise HTTPException(403, "Reauthentication is required.")
+    try:
+        role = await run_auth(
+            Account().set_role,
+            user_id,
+            str(data.get("role") or ""),
+            actor_id=actor["id"],
+            current_password=proof,
+        )
+    except PermissionError as error:
+        raise HTTPException(403, str(error)) from error
+    except sqlite3.IntegrityError as error:
+        raise HTTPException(
+            409, "Keep at least one enabled root administrator."
+        ) from error
+    except KeyError as error:
+        raise HTTPException(404, "User not found.") from error
+    except ValueError as error:
+        raise HTTPException(400, str(error)) from error
+    return {"role": role}

@@ -140,8 +140,10 @@ class ClientBrowserLoginRouteTest(unittest.TestCase):
     def test_success_returns_user_and_secure_session_cookie(self):
         account = {"id": "user-1", "username": "viewer"}
         account_model = MagicMock()
-        account_model.authenticate_password.return_value = account
-        account_model.create_session.return_value = {"token": "opaque-session"}
+        account_model.login_session.return_value = (
+            account,
+            {"token": "opaque-session"},
+        )
 
         with patch.object(client_routes, "Account", return_value=account_model):
             response = asyncio.run(
@@ -157,14 +159,21 @@ class ClientBrowserLoginRouteTest(unittest.TestCase):
         self.assertIn("HttpOnly", cookie)
         self.assertIn("Secure", cookie)
         self.assertIn("SameSite=strict", cookie)
-        account_model.authenticate_password.assert_called_once_with("viewer", "secret")
-        account_model.create_session.assert_called_once_with("user-1")
+        account_model.login_session.assert_called_once_with(
+            "viewer",
+            "secret",
+            device_metadata=None,
+            ip_address=None,
+            supports_refresh=False,
+        )
 
     def test_loopback_login_sets_port_scoped_cookie_and_expires_legacy_cookie(self):
         account = {"id": "user-1", "username": "viewer"}
         account_model = MagicMock()
-        account_model.authenticate_password.return_value = account
-        account_model.create_session.return_value = {"token": "opaque-session"}
+        account_model.login_session.return_value = (
+            account,
+            {"token": "opaque-session"},
+        )
 
         with patch.object(client_routes, "Account", return_value=account_model):
             response = asyncio.run(

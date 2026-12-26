@@ -9,6 +9,7 @@ export default function AdminLogin() {
 	const router = useRouter();
 	const [username, setUsername] = useState("");
 	const [password, setPassword] = useState("");
+	const [legacyUsername, setLegacyUsername] = useState(false);
 	const [error, setError] = useState("");
 	const [loading, setLoading] = useState(false);
 	const usernameRef = useRef<HTMLInputElement>(null);
@@ -44,7 +45,8 @@ export default function AdminLogin() {
 			const response = await fetch(apiUrl("/api/admin/login"), {
 				method: "POST",
 				credentials: "include",
-				headers: { Username: username, Password: password },
+				headers: { "Content-Type": "application/json" },
+				body: JSON.stringify({ username, password, legacyUsername }),
 			});
 			if (!response.ok) {
 				setError(
@@ -59,7 +61,13 @@ export default function AdminLogin() {
 			const setup = await fetch(apiUrl("/api/setup/status"), { cache: "no-store" })
 				.then((response) => (response.ok ? response.json() : null))
 				.catch(() => null);
-			router.push(setup?.state === "configuring" ? "/admin/setup/" : "/admin/");
+			router.push(
+				setup?.state === "configuring"
+					? "/admin/setup/"
+					: legacyUsername && profile.username !== username.trim()
+						? "/admin/profile/?migrated=1"
+						: "/admin/",
+			);
 		} catch {
 			setError("Unable to reach the Orchestrator.");
 		} finally {
@@ -186,6 +194,14 @@ export default function AdminLogin() {
 							onBlur={(e) => (e.target.style.borderColor = "#1c1c1c")}
 							style={inputStyle}
 						/>
+						<label className="flex items-start gap-2 text-sm text-[var(--text-2)]">
+							<input
+								type="checkbox"
+								checked={legacyUsername}
+								onChange={(event) => setLegacyUsername(event.target.checked)}
+							/>
+							Use my administrator username from before the account upgrade
+						</label>
 					</div>
 					{error && (
 						<div

@@ -1,5 +1,69 @@
 # Accounts and playback access
 
+## Administrator accounts
+
+One account signs in to ZenStream Web, the administration dashboard, Desktop, and
+Android. The first account created in setup is the root administrator. Finishing
+setup grants that account access to the first configured library. Other
+accounts receive their library grants through Users.
+
+An administrator can manage member accounts and server settings within their
+role. A root administrator can change account roles and manage other
+administrators after confirming their current password. Role changes revoke
+the affected account's sessions. The server requires at least one enabled
+root administrator.
+
+### Upgrading from separate accounts
+
+The upgrade preserves each media account's ID, library grants, saved data,
+and compatible sessions. The server imports each former administrator as a
+separate account and preserves the existing root or administrator role. When a
+username is already taken, the media user keeps that name and the imported
+administrator receives an available name ending in `-admin` or `-admin-N`.
+
+After the upgrade, sign in once in the administration dashboard. Select
+**Use my administrator username from before the account upgrade** to sign in
+with the former administrator credentials. After a successful sign-in, the
+dashboard shows the new username if it had to change. Use that username to sign
+in to any client. The upgrade revokes the old, separate administrator sessions.
+If an imported credential cannot be used, a working root administrator can
+reset that account's password. The upgrade stops if it would leave the
+installation without a usable root administrator.
+
+A root administrator can assign an administrator role to an existing media
+account in **Users**. Each account keeps its own library permissions and
+associated media data.
+
+An imported root administrator can transfer ownership to an existing member
+account from **Administrators**. Confirm the current passwords of both accounts.
+The transfer promotes the destination and demotes the imported account together,
+then revokes both accounts' sessions. Sign back in with the destination account.
+The transfer leaves each account's media data and offline identity under its
+original ID.
+
+### Backup and recovery
+
+Stop the server and retain the database, metadata directory, and original
+`SECRET_KEY` before upgrading. The server also creates a verified database
+backup in the metadata directory's `backups` folder before migrating an
+existing installation. For rollback, stop the upgraded server, preserve a
+copy of its current data, and restore the pre-upgrade database alongside the
+previous server release. Use the original metadata directory and secret to
+keep the installation identity and encrypted provider credentials. Changes
+made after the upgrade remain in the upgraded copy.
+
+### Shared browser refresh
+
+The dashboard and media Web application share the HttpOnly, SameSite cookie
+pair. Both use `POST /api/auth/refresh` with a `refreshAttemptId` UUID and
+`X-ZenStream-Auth-Flow: refresh-v1`. They coordinate a retry under the Web
+Locks key `zenstream:auth-refresh:<origin>` and share the attempt ID in the
+`zenstream-auth-refresh-attempts` IndexedDB database, the `attempts` store,
+and the `zenstream.auth-refresh-attempt-id:<origin>` key. The same storage key
+is used for the localStorage fallback. Browser bootstrap exposes
+`canAdminister` for navigation. The server checks the account's current role on
+administrator requests.
+
 ## Password storage
 
 Client and administrator passwords use Argon2id. On upgrade, the database wraps

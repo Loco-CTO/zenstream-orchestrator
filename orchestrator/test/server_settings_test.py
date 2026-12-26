@@ -102,7 +102,9 @@ class ServerSettingsTest(unittest.TestCase):
                     if override is not None:
                         os.environ["ZENSTREAM_UTAITE_METADATA"] = override
                         os.environ["ZENSTREAM_NETEASE_LYRICS"] = "0"
-                    command.upgrade(Config._alembic(self.path), "head")
+                    command.upgrade(
+                        Config._alembic(self.path), "0079_provider_enablement"
+                    )
                 with contextlib.closing(sqlite3.connect(self.path)) as db:
                     values = dict(db.execute("SELECT key,value FROM metadata_settings"))
                     self.assertEqual(
@@ -210,7 +212,29 @@ class ServerSettingsTest(unittest.TestCase):
         )
         config = self.start()
         for table, rows in before.items():
+            if table in {"admins", "admin_sessions", "users"}:
+                continue
             self.assertEqual(config.database.execute(f"SELECT * FROM {table}"), rows)
+        self.assertEqual(
+            config.database.execute(
+                "SELECT id,username,password,disabled,password_scheme FROM users WHERE role='member'"
+            ),
+            before["users"],
+        )
+        self.assertEqual(
+            config.database.execute(
+                "SELECT username,password,disabled,password_scheme FROM users WHERE role='root'"
+            ),
+            [
+                (name, password, disabled, scheme)
+                for name, password, _, disabled, scheme in before["admins"]
+            ],
+        )
+        self.assertFalse(
+            config.database.execute(
+                "SELECT name FROM sqlite_master WHERE name IN ('admins','admin_sessions')"
+            )
+        )
         self.assertEqual(config.instance_id, before["offline_server"][0][1])
         self.assertEqual(PlaybackSettings().get()["maxTranscodes"], 6)
         self.assertEqual(MetadataCredentials().get("tmdb")["value"], "provider-token")
@@ -387,14 +411,18 @@ class ServerSettingsTest(unittest.TestCase):
         self.start()
         token = Admin("owner").login("original")
 
-        def request(origin):
+        def request(origin, credential):
             return Request(
                 {
                     "type": "http",
                     "scheme": "https",
                     "method": "PATCH",
                     "path": "/api/admin/settings",
-                    "headers": [(b"host", b"host.test"), (b"origin", origin)],
+                    "headers": [
+                        (b"host", b"host.test"),
+                        (b"origin", origin),
+                        (b"cookie", f"__Host-zenstream-session={credential}".encode()),
+                    ],
                 }
             )
 
@@ -408,12 +436,12 @@ class ServerSettingsTest(unittest.TestCase):
             with self.assertRaises(HTTPException):
                 asyncio.run(
                     routes.change_server_settings(
-                        request(origin), change, "owner", credential
+                        request(origin, credential), change, "owner", credential
                     )
                 )
         result = asyncio.run(
             routes.change_server_settings(
-                request(b"https://host.test"), change, "owner", token
+                request(b"https://host.test", token), change, "owner", token
             )
         )
         self.assertEqual(result["revision"], 1)
@@ -471,15 +499,19 @@ class ServerSettingsTest(unittest.TestCase):
     def test_non_root_administrator_cannot_read_settings(self):
         self.legacy()
         db = self.start().database
-        token = Admin("owner").login("original")
-        db.execute("UPDATE admins SET is_root=0 WHERE username='owner'")
+        db.execute(
+            "INSERT INTO users(id,username,password,password_scheme,role) "
+            "VALUES('fixture-operator','operator',?,'argon2id','admin')",
+            (Admin.hash_password("fixture-operator-password"),),
+        )
+        token = Admin("operator").login("fixture-operator-password")
         request = Request(
             {
                 "type": "http",
                 "method": "GET",
                 "scheme": "https",
                 "path": "/api/admin/settings",
-                "headers": [],
+                "headers": [(b"cookie", f"__Host-zenstream-session={token}".encode())],
             }
         )
         with self.assertRaises(HTTPException) as rejected:

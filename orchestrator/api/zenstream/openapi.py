@@ -472,6 +472,9 @@ class UserResponse(DocsModel):
 
 class BootstrapResponse(DocsModel):
     user: User | None = None
+    canAdminister: bool | None = Field(
+        default=None, description="Current administrator access for a browser session."
+    )
     token: str | None = Field(default=None, json_schema_extra={"readOnly": True})
     expiresAt: str | None = Field(default=None, json_schema_extra={"readOnly": True})
     expiresIn: int | None = Field(default=None)
@@ -852,8 +855,49 @@ class NotificationPatchRequest(DocsModel):
     read: bool = Field(default=True, examples=[True])
 
 
-class AdminUserUpdateRequest(DocsModel):
+class AdminReauthentication(DocsModel):
+    currentPassword: str | None = Field(
+        default=None,
+        description="The acting administrator's password for a sensitive operation.",
+        json_schema_extra={"writeOnly": True},
+    )
+
+
+class AdminLoginRequest(CredentialsRequest):
+    legacyUsername: bool = Field(
+        default=False,
+        description="Use an administrator name from before the account upgrade.",
+    )
+
+
+class AdminProfileUpdateRequest(AdminReauthentication):
+    username: str | None = None
+    password: str | None = Field(default=None, json_schema_extra={"writeOnly": True})
+
+
+class AdminManagePasswordRequest(PasswordResetRequest, AdminReauthentication):
+    pass
+
+
+class AdminLibraryGrantsRequest(AdminReauthentication):
+    libraryIds: list[str] = Field(default_factory=list)
+
+
+class AdminUserUpdateRequest(AdminReauthentication):
     disabled: bool = Field(default=False, examples=[False])
+
+
+class AdminAccountRole(DocsModel):
+    role: str = Field(examples=["member"], description="member, admin or root.")
+
+
+class AdminAccountRoleRequest(AdminAccountRole, AdminReauthentication):
+    pass
+
+
+class AdminLegacyRoleTransferRequest(AdminReauthentication):
+    targetUsername: str = Field(examples=["existing-member"])
+    targetPassword: str = Field(json_schema_extra={"writeOnly": True})
 
 
 class MatchesResponse(DocsModel):
@@ -1546,6 +1590,7 @@ class AdminUser(DocsModel):
     id: str | None = Field(default=None, examples=["user-0001"])
     username: str | None = Field(default=None, examples=["example-user"])
     disabled: bool | None = Field(default=None, examples=[False])
+    role: str | None = Field(default=None, examples=["member"])
     libraries: list[str] = Field(default_factory=list)
 
 
@@ -1554,11 +1599,15 @@ class AdminUsersResponse(DocsModel):
 
 
 class AdminProfile(DocsModel):
+    id: str | None = Field(default=None, examples=["user-0001"])
     username: str | None = Field(default=None, examples=["administrator"])
+    is_root: bool | None = Field(default=None, examples=[False])
+    legacy_imported: bool | None = Field(default=None, examples=[False])
     disabled: bool | None = Field(default=None, examples=[False])
 
 
 class AdminAccount(DocsModel):
+    id: str | None = Field(default=None, examples=["user-0001"])
     username: str | None = Field(default=None, examples=["operator"])
     is_root: bool | None = Field(default=None, examples=[False])
     disabled: bool | None = Field(default=None, examples=[False])
@@ -1681,13 +1730,8 @@ class InviteRequest(DocsModel):
     expiresInSeconds: int | None = Field(default=604800, examples=[604800])
 
 
-class AdminAccountRequest(DocsModel):
-    targetUsername: str = Field(default="operator", examples=["operator"])
-    newPassword: str = Field(
-        default="",
-        json_schema_extra={"writeOnly": True},
-        description="New administrator password.",
-    )
+class AdminAccountRequest(CredentialsRequest, AdminReauthentication):
+    pass
 
 
 class SyncplayMember(DocsModel):
@@ -1938,6 +1982,14 @@ DOC_MODELS: tuple[type[BaseModel], ...] = (
     InvitesResponse,
     InviteRequest,
     AdminAccountRequest,
+    AdminReauthentication,
+    AdminLoginRequest,
+    AdminProfileUpdateRequest,
+    AdminManagePasswordRequest,
+    AdminLibraryGrantsRequest,
+    AdminAccountRole,
+    AdminAccountRoleRequest,
+    AdminLegacyRoleTransferRequest,
     SyncplayMember,
     SyncplayGroup,
     SyncplayGroupsResponse,
@@ -2071,10 +2123,10 @@ capability tickets. Pass resource/artwork tickets as the `access` query
 parameter when a media URL cannot carry headers, and pass socket tickets as
 the `ticket` query parameter when opening a WebSocket.
 
-Administrator routes accept the HttpOnly administrator session cookie or the
-legacy `Username` plus `TOKEN` headers. `/api/admin/login` accepts `Username`
-and `Password` headers and sets the administrator cookie. The legacy headers
-remain documented for existing dashboard clients.
+Administrator routes use the same HttpOnly browser session and verify the
+account's current role. Same-origin protection applies to browser mutations.
+`/api/admin/login` accepts credentials in JSON or the legacy `Username` and
+`Password` headers for the Launcher.
 
 ## Requests, pagination, and locale
 
@@ -2544,6 +2596,10 @@ _SUMMARY_OVERRIDES = {
     ("POST", "/api/admin/users"): "Create a user",
     ("GET", "/api/admin/users/{user_id}/avatar"): "Get a user avatar as administrator",
     ("PUT", "/api/admin/users/{user_id}/libraries"): "Set user library grants",
+    (
+        "PUT",
+        "/api/admin/users/{user_id}/role",
+    ): "Change an account role as root administrator",
     ("POST", "/api/admin/users/{user_id}/reset-password"): "Reset a user password",
     ("PATCH", "/api/admin/users/{user_id}"): "Update a user",
     ("DELETE", "/api/admin/users/{user_id}"): "Delete a user",
@@ -2653,6 +2709,10 @@ _SUMMARY_OVERRIDES = {
     ("POST", "/api/admin/trickplay/clear"): "Clear trickplay data",
     ("GET", "/api/admin/accounts"): "List administrator accounts",
     ("POST", "/api/admin/accounts"): "Create an administrator account",
+    (
+        "POST",
+        "/api/admin/accounts/transfer-legacy-role",
+    ): "Transfer imported root authority",
     (
         "PATCH",
         "/api/admin/accounts/{target_username}",
@@ -2937,9 +2997,19 @@ _REQUEST_MODELS: dict[tuple[str, str], type[BaseModel]] = {
     ("POST", "/api/admin/trickplay/clear"): FlexibleObject,
     ("POST", "/api/admin/invites"): InviteRequest,
     ("POST", "/api/admin/users"): CredentialsRequest,
-    ("PUT", "/api/admin/users/{user_id}/libraries"): LibraryIdsResponse,
-    ("POST", "/api/admin/users/{user_id}/reset-password"): PasswordResetRequest,
+    ("PUT", "/api/admin/users/{user_id}/libraries"): AdminLibraryGrantsRequest,
+    ("PUT", "/api/admin/users/{user_id}/role"): AdminAccountRoleRequest,
+    ("POST", "/api/admin/users/{user_id}/reset-password"): AdminManagePasswordRequest,
     ("PATCH", "/api/admin/users/{user_id}"): AdminUserUpdateRequest,
+    ("DELETE", "/api/admin/users/{user_id}"): AdminReauthentication,
+    ("POST", "/api/admin/login"): AdminLoginRequest,
+    ("PATCH", "/api/admin/profile"): AdminProfileUpdateRequest,
+    ("POST", "/api/admin/accounts"): AdminAccountRequest,
+    (
+        "POST",
+        "/api/admin/accounts/transfer-legacy-role",
+    ): AdminLegacyRoleTransferRequest,
+    ("PATCH", "/api/admin/accounts/{target_username}"): AdminReauthentication,
     ("POST", "/api/syncplay/groups/{group_id}/join"): SyncplayMutationRequest,
     ("DELETE", "/api/syncplay/groups/{group_id}"): SyncplayMutationRequest,
     ("PATCH", "/api/syncplay/groups/{group_id}"): SyncplaySettingsRequest,
@@ -2971,12 +3041,10 @@ _NO_REQUEST_BODY = frozenset(
         ("DELETE", "/api/notifications/{notification_id}"),
         ("POST", "/api/admin/downloads/{asset_id}/retry"),
         ("POST", "/api/admin/setup/complete"),
-        ("POST", "/api/admin/login"),
         ("POST", "/api/admin/logout"),
         ("POST", "/api/admin/lumi/models/{model_id}/download"),
         ("POST", "/api/admin/lumi/models/{model_id}/cancel"),
         ("DELETE", "/api/admin/lumi/models/{model_id}"),
-        ("DELETE", "/api/admin/users/{user_id}"),
         ("DELETE", "/api/admin/libraries/{library_id}"),
         ("DELETE", "/api/admin/devices/{device_id}"),
         ("DELETE", "/api/admin/invites/{invite_id}"),
@@ -2984,9 +3052,6 @@ _NO_REQUEST_BODY = frozenset(
         ("POST", "/api/admin/libraries/{library_id}/scan"),
         ("POST", "/api/admin/library-items/{entity_id}/metadata/refresh"),
         ("POST", "/api/admin/jobs/{job_id}/runs/{run_id}/terminate"),
-        ("PATCH", "/api/admin/profile"),
-        ("POST", "/api/admin/accounts"),
-        ("PATCH", "/api/admin/accounts/{target_username}"),
         ("POST", "/api/syncplay/groups"),
     }
 )
@@ -3134,6 +3199,7 @@ _RESPONSE_MODELS: dict[tuple[str, str], type[BaseModel]] = {
     ("GET", "/api/admin/users"): AdminUsersResponse,
     ("POST", "/api/admin/users"): AdminUser,
     ("PUT", "/api/admin/users/{user_id}/libraries"): LibraryIdsResponse,
+    ("PUT", "/api/admin/users/{user_id}/role"): AdminAccountRole,
     ("POST", "/api/admin/users/{user_id}/reset-password"): AdminUser,
     ("PATCH", "/api/admin/users/{user_id}"): AdminUser,
     ("GET", "/api/catalog/items/{entity_id}/bazarr/status"): BazarrStatus,
@@ -3204,6 +3270,7 @@ _RESPONSE_MODELS: dict[tuple[str, str], type[BaseModel]] = {
     ("POST", "/api/admin/trickplay/clear"): ClearMaintenanceResponse,
     ("GET", "/api/admin/accounts"): AdminAccount,
     ("POST", "/api/admin/accounts"): FlexibleObject,
+    ("POST", "/api/admin/accounts/transfer-legacy-role"): AdminProfile,
     ("PATCH", "/api/admin/accounts/{target_username}"): AdminProfile,
     ("POST", "/api/admin/invites"): Invite,
     ("GET", "/api/admin/invites"): InvitesResponse,
@@ -3766,13 +3833,8 @@ def _security_for(path: str, method: str) -> list[dict[str, list[Any]]] | list[A
         "/api/admin/login",
     }:
         return []
-    if path == "/api/admin/metadata/artist-artwork":
-        return [{"AdminSessionCookie": []}]
     if path.startswith("/api/admin/"):
-        return [
-            {"AdminSessionCookie": []},
-            {"AdminTokenHeader": [], "AdminUsernameHeader": []},
-        ]
+        return [{"AdminSessionCookie": []}]
     if path.startswith("/api/playback/"):
         return [
             {"UserBearerAuth": []},
@@ -4260,20 +4322,8 @@ def _install_security_schemes(components: dict[str, Any]) -> None:
         "AdminSessionCookie": {
             "type": "apiKey",
             "in": "cookie",
-            "name": "__Host-zenstream-admin",
-            "description": "HttpOnly administrator session cookie. Loopback HTTP uses zenstream-admin-session.",
-        },
-        "AdminTokenHeader": {
-            "type": "apiKey",
-            "in": "header",
-            "name": "TOKEN",
-            "description": "Legacy administrator session token header; use with Username.",
-        },
-        "AdminUsernameHeader": {
-            "type": "apiKey",
-            "in": "header",
-            "name": "Username",
-            "description": "Legacy administrator identity header; use with TOKEN.",
+            "name": "__Host-zenstream-session",
+            "description": "HttpOnly browser session cookie for accounts with administrative authority. Loopback HTTP uses the port-scoped zenstream-session-<api-port> name.",
         },
     }
 

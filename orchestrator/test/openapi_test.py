@@ -479,10 +479,13 @@ class OpenApiContractTest(unittest.TestCase):
             "ArtworkTicket",
             "SocketTicket",
             "AdminSessionCookie",
-            "AdminTokenHeader",
-            "AdminUsernameHeader",
         ):
             self.assertIn(name, schemes)
+        for retired in ("AdminTokenHeader", "AdminUsernameHeader"):
+            self.assertNotIn(retired, schemes)
+        self.assertEqual(
+            schemes["AdminSessionCookie"]["name"], schemes["UserSessionCookie"]["name"]
+        )
         self.assertEqual(
             self.schema["paths"]["/api/auth/login"]["post"]["security"], []
         )
@@ -500,9 +503,9 @@ class OpenApiContractTest(unittest.TestCase):
                 "security"
             ][-1],
         )
-        self.assertIn(
-            "AdminSessionCookie",
-            self.schema["paths"]["/api/admin/libraries"]["get"]["security"][0],
+        self.assertEqual(
+            self.schema["paths"]["/api/admin/libraries"]["get"]["security"],
+            [{"AdminSessionCookie": []}],
         )
         self.assertEqual(
             set(self.schema["x-zenstream-websockets"]), set(REALTIME_CHANNELS)

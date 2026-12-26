@@ -1,0 +1,109 @@
+import sqlite3
+import tempfile
+import unittest
+from contextlib import closing
+from pathlib import Path
+
+from alembic import command
+from alembic.config import Config
+from alembic.script import ScriptDirectory
+
+ROOT = Path(__file__).resolve().parents[2]
+
+
+class Rc4MigrationChainTest(unittest.TestCase):
+    def setUp(self):
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        self.path = Path(temporary.name) / "database.db"
+        self.config = Config(str(ROOT / "alembic.ini"))
+        self.config.set_main_option("script_location", (ROOT / "migrations").as_posix())
+        self.config.set_main_option(
+            "sqlalchemy.url", f"sqlite:///{self.path.as_posix()}"
+        )
+        command.upgrade(self.config, "0080_unified_accounts")
+        with closing(sqlite3.connect(self.path)) as db, db:
+            db.execute(
+                "INSERT INTO users(id, username, password) VALUES ('fixture', 'fixture', 'unused')"
+            )
+
+    def test_0080_upgrade_and_downgrade_preserves_existing_account(self):
+        self.assertEqual(
+            ScriptDirectory.from_config(self.config).get_heads(),
+            ["0083_subtitle_pending"],
+        )
+        command.upgrade(self.config, "head")
+        with closing(sqlite3.connect(self.path)) as db, db:
+            db.execute(
+                "INSERT INTO user_subtitle_permissions(user_id) VALUES ('fixture')"
+            )
+            self.assertEqual(
+                db.execute(
+                    "SELECT allow_upload, allow_replacement FROM user_subtitle_permissions"
+                ).fetchone(),
+                (0, 0),
+            )
+            with self.assertRaises(sqlite3.IntegrityError):
+                db.execute("UPDATE user_subtitle_permissions SET allow_replacement=1")
+        command.downgrade(self.config, "0080_unified_accounts")
+        with closing(sqlite3.connect(self.path)) as db:
+            self.assertEqual(
+                db.execute("SELECT username FROM users WHERE id='fixture'").fetchone(),
+                ("fixture",),
+            )
+        command.upgrade(self.config, "head")
+
+    def test_legacy_subtitle_revision_preserves_permissions(self):
+        command.upgrade(self.config, "0081_subtitle_permissions")
+        with closing(sqlite3.connect(self.path)) as db, db:
+            db.execute("INSERT INTO user_subtitle_permissions VALUES ('fixture', 1, 1)")
+        command.upgrade(self.config, "head")
+        with closing(sqlite3.connect(self.path)) as db:
+            self.assertEqual(
+                db.execute(
+                    "SELECT allow_upload, allow_replacement FROM user_subtitle_permissions WHERE user_id='fixture'"
+                ).fetchone(),
+                (1, 1),
+            )
+            self.assertEqual(
+                db.execute("SELECT version_num FROM alembic_version").fetchall(),
+                [("0083_subtitle_pending",)],
+            )
+        command.downgrade(self.config, "0081_subtitle_permissions")
+        with closing(sqlite3.connect(self.path)) as db:
+            self.assertEqual(
+                db.execute(
+                    "SELECT allow_upload, allow_replacement FROM user_subtitle_permissions WHERE user_id='fixture'"
+                ).fetchone(),
+                (1, 1),
+            )
+        command.upgrade(self.config, "head")
+
+    def test_legacy_incompatible_table_stops_upgrade(self):
+        command.upgrade(self.config, "0081_subtitle_permissions")
+        with closing(sqlite3.connect(self.path)) as db, db:
+            db.execute("DROP TABLE user_subtitle_permissions")
+            db.execute(
+                "CREATE TABLE user_subtitle_permissions (user_id TEXT PRIMARY KEY)"
+            )
+        with self.assertRaisesRegex(RuntimeError, "incompatible"):
+            command.upgrade(self.config, "head")
+
+    def test_prepared_account_revision_keeps_preparation(self):
+        command.upgrade(self.config, "0081_consolidation_prepare")
+        with closing(sqlite3.connect(self.path)) as db, db:
+            db.execute(
+                "INSERT INTO account_consolidation_preparations (id, request_id, server_id, source_id, destination_id, created_at, expires_at) VALUES ('p', 'r', 's', 'source', 'destination', '2026', '2027')"
+            )
+        command.upgrade(self.config, "head")
+        with closing(sqlite3.connect(self.path)) as db:
+            self.assertEqual(
+                db.execute(
+                    "SELECT request_id FROM account_consolidation_preparations WHERE id='p'"
+                ).fetchone(),
+                ("r",),
+            )
+
+
+if __name__ == "__main__":
+    unittest.main()

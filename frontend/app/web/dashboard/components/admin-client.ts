@@ -1,4 +1,7 @@
+import { createContext } from "react";
 import { apiUrl } from "../../api-url";
+
+export const RootAdminContext = createContext(false);
 
 export type Session = { username: string };
 

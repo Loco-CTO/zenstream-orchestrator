@@ -35,8 +35,17 @@ import { ConfigStore } from "./config-store";
 import { FirstRunAdmin, getFirstRunOrigin } from "./first-run-admin";
 import { LauncherLogStore } from "./log-store";
 import { BackendSupervisor, type BackendCommand } from "./supervisor";
-import { discoverUpdate, type UpdateCandidate } from "./update-discovery";
+import {
+  discoverUpdate,
+  isEligibleUpdate,
+  type UpdateCandidate,
+} from "./update-discovery";
 import { downloadUpdate } from "./update-download";
+import {
+  ensureStagingRoot,
+  recordStagedUpdate,
+  recoverStagedUpdate,
+} from "./update-journal";
 
 const configStore = new ConfigStore();
 const firstRunAdmin = new FirstRunAdmin();
@@ -282,6 +291,31 @@ function registerIpc(): void {
     updateCandidate = await discoverUpdate(app.getVersion());
     return updateCandidate?.version ?? null;
   });
+  registerHandler("launcher:recover-staged-update", async () => {
+    if (updateCandidate || updateController) return null;
+    const root = path.join(
+      app.getPath("temp"),
+      "net.rystal.zenstream.orchestrator.update-staging",
+    );
+    const recovered = await recoverStagedUpdate(root);
+    const distribution = process.env.PORTABLE_EXECUTABLE_FILE
+      ? "portable"
+      : "setup";
+    if (
+      !recovered ||
+      updateCandidate ||
+      updateController ||
+      recovered.distribution !== distribution ||
+      !isEligibleUpdate(app.getVersion(), recovered.version)
+    )
+      return null;
+    downloadedUpdate = recovered.file;
+    updateCandidate = {
+      version: recovered.version,
+      url: `https://github.com/Loco-CTO/zenstream-orchestrator/releases/tag/v${recovered.version}`,
+    };
+    return { version: recovered.version, distribution: recovered.distribution };
+  });
   registerHandler("launcher:download-update", async () => {
     if (!updateCandidate) throw new Error("Check for updates first.");
     if (updateController) throw new Error("An update is already downloading.");
@@ -291,13 +325,31 @@ function registerIpc(): void {
     updateController = new AbortController();
     downloadedUpdate = null;
     try {
-      pendingUpdateDownload = downloadUpdate({
-        version: updateCandidate.version,
-        distribution,
-        tempRoot: app.getPath("temp"),
-        signal: updateController.signal,
-        progress: (value) => send("launcher:update-download-progress", value),
-      });
+      const version = updateCandidate.version;
+      const signal = updateController.signal;
+      const root = path.join(
+        app.getPath("temp"),
+        "net.rystal.zenstream.orchestrator.update-staging",
+      );
+      pendingUpdateDownload = (async () => {
+        await ensureStagingRoot(root);
+        const result = await downloadUpdate({
+          version,
+          distribution,
+          tempRoot: root,
+          signal,
+          progress: (value) => send("launcher:update-download-progress", value),
+        });
+        signal.throwIfAborted();
+        await recordStagedUpdate(
+          root,
+          { version, distribution, file: result.file },
+          result.sha256,
+          signal,
+        );
+        signal.throwIfAborted();
+        return result.file;
+      })();
       downloadedUpdate = await pendingUpdateDownload;
       return distribution;
     } catch (error) {

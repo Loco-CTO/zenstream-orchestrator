@@ -18,7 +18,7 @@ export async function downloadUpdate(options: {
   signal: AbortSignal;
   progress: (value: DownloadProgress) => void;
   fetcher?: typeof fetch;
-}): Promise<string> {
+}): Promise<{ file: string; sha256: string }> {
   const { version, distribution, tempRoot, signal, progress } = options;
   if (
     !/^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-rc\.(0|[1-9]\d*))?$/.test(
@@ -117,7 +117,7 @@ export async function downloadUpdate(options: {
       hash.digest("hex") !== expected
     )
       throw new Error("Update verification failed. Please retry.");
-    return destination;
+    return { file: destination, sha256: expected };
   } catch (error) {
     await rm(directory, { recursive: true, force: true });
     throw error;

@@ -33,7 +33,8 @@ describe("update download staging", () => {
         progress,
         fetcher,
       });
-      expect(await readFile(file)).toEqual(bytes);
+      expect(await readFile(file.file)).toEqual(bytes);
+      expect(file.sha256).toBe(hash);
       expect(fetcher.mock.calls[1][0]).toContain(filename);
       expect(progress).toHaveBeenLastCalledWith({
         received: bytes.length,

@@ -1,5 +1,9 @@
 import { describe, expect, it, vi } from "vitest";
-import { discoverUpdate, selectUpdate } from "./update-discovery";
+import {
+  discoverUpdate,
+  isEligibleUpdate,
+  selectUpdate,
+} from "./update-discovery";
 
 function release(version: string, prerelease = false) {
   return {
@@ -15,6 +19,12 @@ function release(version: string, prerelease = false) {
 }
 
 describe("Launcher update discovery", () => {
+  it("only recovers a newer staged update on the allowed channel", () => {
+    expect(isEligibleUpdate("1.13.0", "1.13.0-rc.2")).toBe(false);
+    expect(isEligibleUpdate("1.12.1", "1.13.0-rc.2")).toBe(false);
+    expect(isEligibleUpdate("1.13.0-rc.2", "1.13.0")).toBe(true);
+    expect(isEligibleUpdate("unknown", "1.13.0")).toBe(false);
+  });
   it("keeps stable installations on the stable channel and chooses the highest release", () => {
     expect(
       selectUpdate("1.12.1", [
@@ -42,6 +52,9 @@ describe("Launcher update discovery", () => {
         { ...release("1.14.0"), draft: true },
         release("1.15.0-rc.1"),
       ]),
+    ).toBeNull();
+    expect(
+      selectUpdate("1.12.1", [{ ...release("1.13.0"), tag_name: "1.13.0" }]),
     ).toBeNull();
     expect(() => selectUpdate("unknown", [])).toThrow();
   });

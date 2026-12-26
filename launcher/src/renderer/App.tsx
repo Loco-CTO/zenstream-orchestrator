@@ -271,6 +271,7 @@ export default function App() {
   const [notice, setNotice] = useState<string | null>(null);
   const [updateVersion, setUpdateVersion] = useState<string | null>(null);
   const [checkingUpdates, setCheckingUpdates] = useState(false);
+  const [recoveringUpdate, setRecoveringUpdate] = useState(true);
   const [downloadProgress, setDownloadProgress] =
     useState<UpdateDownloadProgress | null>(null);
   const [downloadingUpdate, setDownloadingUpdate] = useState(false);
@@ -285,6 +286,19 @@ export default function App() {
     const stopOpenConfiguration = window.zenstreamLauncher.onOpenConfiguration(
       () => setTab("configuration"),
     );
+    window.zenstreamLauncher
+      .recoverStagedUpdate()
+      .then((update) => {
+        if (update) {
+          setUpdateVersion(update.version);
+          setDownloadedUpdate(true);
+          setNotice(
+            `Recovered the previously downloaded ${update.distribution === "portable" ? "portable" : "installer"} update. Its checksum was rechecked.`,
+          );
+        }
+      })
+      .catch(() => undefined)
+      .finally(() => setRecoveringUpdate(false));
     const stopState = window.zenstreamLauncher.onState(setState);
     const stopUpdateProgress =
       window.zenstreamLauncher.onUpdateDownloadProgress(setDownloadProgress);
@@ -469,7 +483,7 @@ export default function App() {
           ) : (
             <button
               className="button secondary"
-              disabled={busy}
+              disabled={busy || recoveringUpdate}
               onClick={() =>
                 void run(async () => {
                   setCheckingUpdates(true);
@@ -489,7 +503,11 @@ export default function App() {
               }
             >
               <IconRefresh size={17} />
-              {checkingUpdates ? "Checking for updates…" : "Check for updates"}
+              {recoveringUpdate
+                ? "Checking saved update…"
+                : checkingUpdates
+                  ? "Checking for updates…"
+                  : "Check for updates"}
             </button>
           )}
           <button

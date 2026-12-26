@@ -23,6 +23,18 @@ function compare(a: Version, b: Version): number {
   return a.rc > b.rc ? 1 : -1;
 }
 
+/** Apply the same channel and version policy to a recovered download. */
+export function isEligibleUpdate(current: string, candidate: string): boolean {
+  const installed = parseVersion(current);
+  const available = parseVersion(candidate);
+  return Boolean(
+    installed &&
+    available &&
+    (installed.rc !== null || available.rc === null) &&
+    compare(available, installed) > 0,
+  );
+}
+
 export interface UpdateCandidate {
   version: string;
   url: string;
@@ -45,6 +57,7 @@ export function selectUpdate(
       typeof item !== "object" ||
       item.draft !== false ||
       typeof item.tag_name !== "string" ||
+      !item.tag_name.startsWith("v") ||
       typeof item.prerelease !== "boolean"
     )
       continue;

@@ -34,6 +34,8 @@ const bridge: LauncherBridge = {
   openDashboard: () => ipcRenderer.invoke("launcher:open-dashboard"),
   checkForUpdates: () => ipcRenderer.invoke("launcher:check-for-updates"),
   openUpdateRelease: () => ipcRenderer.invoke("launcher:open-update-release"),
+  recoverStagedUpdate: () =>
+    ipcRenderer.invoke("launcher:recover-staged-update"),
   downloadUpdate: () => ipcRenderer.invoke("launcher:download-update"),
   cancelUpdateDownload: () =>
     ipcRenderer.invoke("launcher:cancel-update-download"),

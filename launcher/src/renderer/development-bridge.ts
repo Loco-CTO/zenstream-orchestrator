@@ -119,6 +119,7 @@ export function createDevelopmentBridge(): LauncherBridge {
     openDashboard: async () => undefined,
     checkForUpdates: async () => null,
     openUpdateRelease: async () => undefined,
+    recoverStagedUpdate: async () => null,
     downloadUpdate: async () => "setup",
     cancelUpdateDownload: async () => undefined,
     showDownloadedUpdate: async () => undefined,

@@ -134,6 +134,10 @@ export interface LauncherBridge {
   openDashboard(): Promise<void>;
   checkForUpdates(): Promise<string | null>;
   openUpdateRelease(): Promise<void>;
+  recoverStagedUpdate(): Promise<{
+    version: string;
+    distribution: "setup" | "portable";
+  } | null>;
   downloadUpdate(): Promise<"setup" | "portable">;
   cancelUpdateDownload(): Promise<void>;
   showDownloadedUpdate(): Promise<void>;

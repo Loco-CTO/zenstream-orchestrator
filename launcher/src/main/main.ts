@@ -43,6 +43,7 @@ const firstRunAdmin = new FirstRunAdmin();
 let logStore: LauncherLogStore | null = null;
 let updateCandidate: UpdateCandidate | null = null;
 let updateController: AbortController | null = null;
+let pendingUpdateDownload: Promise<string> | null = null;
 let downloadedUpdate: string | null = null;
 let mainWindow: BrowserWindow | null = null;
 let tray: Tray | null = null;
@@ -290,13 +291,14 @@ function registerIpc(): void {
     updateController = new AbortController();
     downloadedUpdate = null;
     try {
-      downloadedUpdate = await downloadUpdate({
+      pendingUpdateDownload = downloadUpdate({
         version: updateCandidate.version,
         distribution,
         tempRoot: app.getPath("temp"),
         signal: updateController.signal,
         progress: (value) => send("launcher:update-download-progress", value),
       });
+      downloadedUpdate = await pendingUpdateDownload;
       return distribution;
     } catch (error) {
       if (updateController.signal.aborted)
@@ -304,6 +306,7 @@ function registerIpc(): void {
       throw error;
     } finally {
       updateController = null;
+      pendingUpdateDownload = null;
     }
   });
   registerHandler("launcher:cancel-update-download", () => {
@@ -591,6 +594,8 @@ async function requestQuit(): Promise<void> {
   quitRequested = true;
   updateController?.abort();
   mainWindow?.hide();
+  // Wait for the cancelled staging operation to close and remove its partial file.
+  await pendingUpdateDownload?.catch(() => undefined);
   await supervisor.stop();
   await logStore?.close();
   await configStore.flush();

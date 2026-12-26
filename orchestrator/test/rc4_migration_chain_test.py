@@ -104,6 +104,53 @@ class Rc4MigrationChainTest(unittest.TestCase):
                 ("r",),
             )
 
+    def test_both_provisional_heads_merge_without_losing_state(self):
+        command.upgrade(self.config, "0081_consolidation_prepare")
+        command.upgrade(self.config, "0081_subtitle_permissions")
+        with closing(sqlite3.connect(self.path)) as db, db:
+            db.execute("INSERT INTO user_subtitle_permissions VALUES ('fixture', 1, 1)")
+            db.execute(
+                "INSERT INTO account_consolidation_preparations (id, request_id, server_id, source_id, destination_id, created_at, expires_at) VALUES ('p', 'r', 's', 'source', 'destination', '2026', '2027')"
+            )
+            self.assertEqual(
+                len(db.execute("SELECT version_num FROM alembic_version").fetchall()), 2
+            )
+        command.upgrade(self.config, "head")
+        with closing(sqlite3.connect(self.path)) as db:
+            self.assertEqual(
+                db.execute(
+                    "SELECT allow_upload, allow_replacement FROM user_subtitle_permissions"
+                ).fetchone(),
+                (1, 1),
+            )
+            self.assertEqual(
+                db.execute(
+                    "SELECT request_id FROM account_consolidation_preparations"
+                ).fetchone(),
+                ("r",),
+            )
+        command.downgrade(self.config, "0081_consolidation_prepare")
+        with closing(sqlite3.connect(self.path)) as db:
+            self.assertEqual(
+                {
+                    row[0]
+                    for row in db.execute("SELECT version_num FROM alembic_version")
+                },
+                {"0081_consolidation_prepare", "0081_subtitle_permissions"},
+            )
+            self.assertEqual(
+                db.execute(
+                    "SELECT request_id FROM account_consolidation_preparations"
+                ).fetchone(),
+                ("r",),
+            )
+            self.assertEqual(
+                db.execute(
+                    "SELECT allow_upload, allow_replacement FROM user_subtitle_permissions"
+                ).fetchone(),
+                (1, 1),
+            )
+
 
 if __name__ == "__main__":
     unittest.main()

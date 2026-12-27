@@ -136,7 +136,14 @@ export function PageHeader({
 			</div>
 			{actions && (
 				<div
-					style={{ display: "flex", gap: 8, flexShrink: 0, alignItems: "center" }}
+					style={{
+						display: "flex",
+						gap: 8,
+						minWidth: 0,
+						maxWidth: "100%",
+						flexWrap: "wrap",
+						alignItems: "center",
+					}}
 				>
 					{actions}
 				</div>

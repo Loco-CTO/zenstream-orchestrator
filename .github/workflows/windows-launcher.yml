@@ -82,3 +82,16 @@ jobs:
         run: ./scripts/build-windows.ps1 -PythonExecutable python
       - name: Smoke-test packaged backend lifecycle
         run: node scripts/smoke-windows-backend.mjs
+      - name: Retain Windows packages for candidate acceptance
+        if: github.event_name == 'pull_request'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: launcher-verification-${{ github.event.pull_request.head.sha }}
+          path: |
+            launcher/release/ZenStream-Orchestrator-Setup-*.exe
+            launcher/release/ZenStream-Orchestrator-Portable-*.exe
+            launcher/release/compose.server.yaml
+            launcher/release/SHA256SUMS.txt
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 14

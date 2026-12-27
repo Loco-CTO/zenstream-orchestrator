@@ -49,9 +49,20 @@ class BazarrCandidateTest(unittest.TestCase):
             frozenset({"Example.Movie.srt"}),
         )
 
+    def test_regular_and_sdh_candidates_cover_bazarr_reclassification(self):
+        self.assertEqual(
+            self.derive(forced=False, hi_extension="hi"),
+            frozenset({"Example.Movie.en.srt", "Example.Movie.en.hi.srt"}),
+        )
+        self.assertEqual(
+            self.derive(forced=False, hi=True, hi_extension="sdh", language="ja"),
+            frozenset({"Example.Movie.ja.srt", "Example.Movie.ja.sdh.srt"}),
+        )
+
     def test_unknown_naming_fails_closed(self):
         for changes in (
             {"forced": False},
+            {"forced": False, "hi_extension": "../unsupported"},
             {"language": "pb"},
             {"upload_name": "subtitle.ssa"},
             {"original_format": None},

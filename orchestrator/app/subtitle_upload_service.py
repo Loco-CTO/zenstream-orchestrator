@@ -127,6 +127,7 @@ def upload(
             original_format=bool(original),
             postprocessing_enabled=general.get("use_postprocessing"),
             automatic_sync_enabled=subsync.get("use_subsync"),
+            hi_extension=general.get("hi_extension"),
         )
         collision = check_candidates(
             target.library_directory, target.relative_path, general, candidates

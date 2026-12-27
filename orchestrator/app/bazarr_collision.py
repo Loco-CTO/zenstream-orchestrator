@@ -27,6 +27,7 @@ def stock_filename_candidates(
     original_format,
     postprocessing_enabled,
     automatic_sync_enabled,
+    hi_extension=None,
 ):
     """Return known stock output names, or None when naming is uncertain.
 
@@ -74,11 +75,22 @@ def stock_filename_candidates(
         return frozenset({media_stem + output_extension})
     # The stock custom language map makes some code2 values differ from their
     # filename tags. Only these plain, unregioned languages are established.
-    if language not in {"en", "ja"} or not forced:
+    if language not in {"en", "ja"}:
         return None
-    # Forced takes precedence over HI in get_subtitle_path. Non-forced uploads
-    # may acquire or lose HI, whose suffix is an unexposed environment value.
-    return frozenset({f"{media_stem}.{language}.forced{output_extension}"})
+    tagged_stem = f"{media_stem}.{language}"
+    # Forced takes precedence in stock Bazarr's filename calculation.
+    if forced:
+        return frozenset({f"{tagged_stem}.forced{output_extension}"})
+    # Stock Bazarr sets its runtime HI suffix from general.hi_extension. The
+    # upload processing can also remove or add HI, so check both destinations.
+    if hi_extension not in ("hi", "sdh"):
+        return None
+    return frozenset(
+        {
+            tagged_stem + output_extension,
+            f"{tagged_stem}.{hi_extension}{output_extension}",
+        }
+    )
 
 
 def check_candidates(library_directory, relative_media_path, general, candidates):

@@ -14,6 +14,7 @@ from app.bazarr import (
     BazarrTarget,
     _associated_sidecar,
     _candidate,
+    _connection_cache_identity,
     _effective_bazarr_root,
     _find_episode,
     _find_movie,
@@ -245,6 +246,23 @@ def _seed_movie_inventory(
     db.execute(
         "INSERT INTO entity_provider_ids(entity_id,provider,identifier_type,provider_id) VALUES('movie','imdb','imdb','tt0042')"
     )
+
+
+class BazarrConnectionIdentityTest(unittest.TestCase):
+    def test_cache_identity_is_order_independent_and_changes_with_credentials(self):
+        connection = {"host": "localhost", "password": "first-secret"}
+        identity = _connection_cache_identity(connection)
+        self.assertEqual(
+            identity,
+            _connection_cache_identity(dict(reversed(list(connection.items())))),
+        )
+        self.assertNotEqual(
+            identity,
+            _connection_cache_identity({**connection, "password": "second-secret"}),
+        )
+        self.assertNotIn(b"first-secret", identity)
+        with patch("app.bazarr._bazarr_cache_identity_key", b"different-process-key"):
+            self.assertNotEqual(identity, _connection_cache_identity(connection))
 
 
 class BazarrMatchingTest(unittest.TestCase):

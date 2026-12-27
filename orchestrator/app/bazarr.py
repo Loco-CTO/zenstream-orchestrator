@@ -1,8 +1,10 @@
 from __future__ import annotations
 
 import hashlib
+import hmac
 import json
 import re
+import secrets
 import threading
 import time
 from dataclasses import dataclass
@@ -29,6 +31,7 @@ BAZARR_SYNC_PENDING_MESSAGE = "The subtitle downloader mapping is being refreshe
 _ADDRESS_RE = re.compile(r"^[^\s/:]+$")
 
 _bazarr_cache_lock = threading.Lock()
+_bazarr_cache_identity_key = secrets.token_bytes(32)
 _bazarr_health_lock = threading.Lock()
 _bazarr_health_state: dict = {}
 _bazarr_source_health: dict = {}
@@ -45,11 +48,15 @@ class BazarrError(RuntimeError):
     """A transport or payload error from the configured Bazarr instance."""
 
 
+def _connection_cache_identity(connection: dict) -> bytes:
+    """Identify a connection within this process without retaining its secrets."""
+    data = json.dumps(connection, sort_keys=True, separators=(",", ":")).encode()
+    return hmac.digest(_bazarr_cache_identity_key, data, "sha256")
+
+
 def _bazarr_health_available(connection: dict) -> bool:
     """Return cached health while scheduling at most one bounded background probe."""
-    identity = hashlib.sha256(
-        json.dumps(connection, sort_keys=True, separators=(",", ":")).encode()
-    ).digest()
+    identity = _connection_cache_identity(connection)
     now = time.monotonic()
     with _bazarr_health_lock:
         if _bazarr_health_state.get("identity") != identity:
@@ -1835,9 +1842,7 @@ class BazarrSubtitleService:
 
     @staticmethod
     def _source_health_key(connection: dict, target: BazarrTarget, resolution: dict):
-        fingerprint = hashlib.sha256(
-            json.dumps(connection, sort_keys=True, separators=(",", ":")).encode()
-        ).digest()
+        fingerprint = _connection_cache_identity(connection)
         return (
             fingerprint,
             target.media_file_id,
@@ -2004,11 +2009,7 @@ class BazarrSubtitleService:
                     "The subtitle service is unavailable for this library.",
                 )
             if not _bazarr_health_available(connection):
-                identity = hashlib.sha256(
-                    json.dumps(
-                        connection, sort_keys=True, separators=(",", ":")
-                    ).encode()
-                ).digest()
+                identity = _connection_cache_identity(connection)
                 with _bazarr_health_lock:
                     checking = (
                         _bazarr_health_state.get("identity") == identity

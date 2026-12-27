@@ -1,5 +1,3 @@
-import hashlib
-import json
 import unittest
 from unittest.mock import MagicMock, patch
 
@@ -31,9 +29,7 @@ class BazarrHealthStatusTest(unittest.TestCase):
         )
 
     def test_global_pending_is_checking_but_failed_is_unavailable(self):
-        identity = hashlib.sha256(
-            json.dumps(self.connection, sort_keys=True, separators=(",", ":")).encode()
-        ).digest()
+        identity = bazarr._connection_cache_identity(self.connection)
         with (
             patch.object(bazarr, "_bazarr_health_available", return_value=False),
             patch.dict(

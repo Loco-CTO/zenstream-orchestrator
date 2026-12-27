@@ -272,7 +272,7 @@ export function AccountConsolidation({ session }: { session: Session }) {
 								<button
 									type="button"
 									disabled={pending}
-									className="material-icon-button px-3"
+									className="min-h-10 rounded-lg border console-divider px-3 text-sm font-semibold console-muted disabled:opacity-50"
 									onClick={() => {
 										setReview(null);
 										setError("");

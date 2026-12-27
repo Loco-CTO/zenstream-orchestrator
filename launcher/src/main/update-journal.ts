@@ -177,3 +177,17 @@ export async function recoverStagedUpdate(
     return null;
   }
 }
+
+/** Recheck the exact artifact before exposing it to the user. */
+export async function verifyStagedUpdate(
+  root: string,
+  expected: StagedUpdate,
+): Promise<boolean> {
+  const actual = await recoverStagedUpdate(root);
+  return (
+    actual !== null &&
+    actual.file === expected.file &&
+    actual.version === expected.version &&
+    actual.distribution === expected.distribution
+  );
+}

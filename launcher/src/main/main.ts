@@ -45,6 +45,7 @@ import {
   ensureStagingRoot,
   recordStagedUpdate,
   recoverStagedUpdate,
+  verifyStagedUpdate,
 } from "./update-journal";
 
 const configStore = new ConfigStore();
@@ -364,9 +365,33 @@ function registerIpc(): void {
   registerHandler("launcher:cancel-update-download", () => {
     updateController?.abort();
   });
-  registerHandler("launcher:show-downloaded-update", () => {
-    if (!downloadedUpdate) throw new Error("Download the update first.");
-    shell.showItemInFolder(downloadedUpdate);
+  registerHandler("launcher:show-downloaded-update", async () => {
+    const candidate = updateCandidate;
+    const file = downloadedUpdate;
+    if (!file || !candidate) throw new Error("Download the update first.");
+    const root = path.join(
+      app.getPath("temp"),
+      "net.rystal.zenstream.orchestrator.update-staging",
+    );
+    const distribution = process.env.PORTABLE_EXECUTABLE_FILE
+      ? "portable"
+      : "setup";
+    const verified = await verifyStagedUpdate(root, {
+      file,
+      version: candidate.version,
+      distribution,
+    });
+    if (
+      !verified ||
+      downloadedUpdate !== file ||
+      updateCandidate !== candidate
+    ) {
+      if (downloadedUpdate === file) downloadedUpdate = null;
+      throw new Error(
+        "The downloaded update is unavailable or changed. Download it again.",
+      );
+    }
+    shell.showItemInFolder(file);
   });
   registerHandler("launcher:open-update-release", async () => {
     if (!updateCandidate) throw new Error("Check for updates first.");

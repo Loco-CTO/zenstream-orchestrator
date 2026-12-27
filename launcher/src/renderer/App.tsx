@@ -590,7 +590,14 @@ export default function App() {
             <button
               className="button secondary"
               onClick={() =>
-                void run(() => window.zenstreamLauncher.showDownloadedUpdate())
+                void run(async () => {
+                  try {
+                    await window.zenstreamLauncher.showDownloadedUpdate();
+                  } catch (error) {
+                    setDownloadedUpdate(false);
+                    throw error;
+                  }
+                })
               }
             >
               Show download

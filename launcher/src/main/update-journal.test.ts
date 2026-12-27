@@ -11,7 +11,11 @@ import {
 import os from "node:os";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
-import { recordStagedUpdate, recoverStagedUpdate } from "./update-journal";
+import {
+  recordStagedUpdate,
+  recoverStagedUpdate,
+  verifyStagedUpdate,
+} from "./update-journal";
 
 async function fixture() {
   const root = await mkdtemp(path.join(os.tmpdir(), "update-journal-test-"));
@@ -31,6 +35,31 @@ async function fixture() {
 }
 
 describe("staged update restart journal", () => {
+  it("revalidates the exact recovered artifact before use", async () => {
+    const f = await fixture();
+    try {
+      await recordStagedUpdate(
+        f.root,
+        f,
+        createHash("sha256").update("complete artifact").digest("hex"),
+      );
+      expect(await verifyStagedUpdate(f.root, f)).toBe(true);
+      expect(
+        await verifyStagedUpdate(f.root, { ...f, version: "1.13.0" }),
+      ).toBe(false);
+      expect(
+        await verifyStagedUpdate(f.root, { ...f, file: f.file + ".other" }),
+      ).toBe(false);
+      expect(
+        await verifyStagedUpdate(f.root, { ...f, distribution: "setup" }),
+      ).toBe(false);
+      await writeFile(f.file, "replaced artifact");
+      expect(await verifyStagedUpdate(f.root, f)).toBe(false);
+    } finally {
+      await rm(f.root, { recursive: true, force: true });
+    }
+  });
+
   it("recovers a completed staged update and detects same-size tampering", async () => {
     const f = await fixture();
     try {

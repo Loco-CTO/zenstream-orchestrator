@@ -95,3 +95,8 @@ jobs:
           if-no-files-found: error
           compression-level: 0
           retention-days: 14
+      - name: Install the candidate and smoke-test the installed backend
+        if: github.event_name == 'pull_request'
+        timeout-minutes: 8
+        shell: pwsh
+        run: ./scripts/test-windows-installer.ps1

@@ -36,6 +36,31 @@ class TemporaryDatabase:
 
 
 class SubtitleUploadServiceTest(unittest.TestCase):
+    def test_upload_options_match_the_profile_and_do_not_reserve_a_write(self):
+        self.service._fresh_media_profile.return_value = {
+            "items": [
+                {"language": "ja", "forced": True, "hi": False},
+                {"language": "ja", "forced": True, "hi": False},
+                {"language": "en", "forced": False, "hi": True},
+                {"language": "fr", "hi": False},
+                {"language": "eng", "forced": False, "hi": False},
+            ],
+        }
+        self.assertEqual(
+            subject.upload_options("viewer", "item", "selected"),
+            {
+                "options": [
+                    {"language": "en", "forced": False, "hi": True},
+                    {"language": "ja", "forced": True, "hi": False},
+                ]
+            },
+        )
+        self.service._fresh_matched_media.assert_called_once()
+        self.client.close.assert_called_once()
+        self.assertEqual(
+            self.db.read_execute("SELECT * FROM subtitle_pending_writes", ()), []
+        )
+
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
         self.addCleanup(self.temp.cleanup)

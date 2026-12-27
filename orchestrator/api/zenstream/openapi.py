@@ -1532,6 +1532,16 @@ class BazarrUploadResponse(DocsModel):
     operationId: str | None = None
 
 
+class BazarrUploadOption(DocsModel):
+    language: str = Field(pattern=r"^[a-z]{2}$", examples=["en"])
+    forced: bool = Field(examples=[False])
+    hi: bool = Field(examples=[False])
+
+
+class BazarrUploadOptionsResponse(DocsModel):
+    options: list[BazarrUploadOption]
+
+
 class MetadataProviderSettings(DocsModel):
     configured: dict[str, bool] = Field(default_factory=dict)
     providers: dict[str, Any] = Field(default_factory=dict)
@@ -2061,6 +2071,8 @@ DOC_MODELS: tuple[type[BaseModel], ...] = (
     BazarrSearchResponse,
     BazarrDownloadResponse,
     BazarrUploadResponse,
+    BazarrUploadOption,
+    BazarrUploadOptionsResponse,
     MetadataProviderSettings,
     MetadataLanguageSettingsResponse,
     ArtistArtworkSettings,
@@ -3078,6 +3090,7 @@ def _error_responses(statuses: tuple[int, ...]) -> dict[str, Any]:
                 416: "The requested byte range is invalid.",
                 422: "The request cannot be processed or a media conversion failed.",
                 429: "The request rate limit has been exceeded.",
+                502: "The upstream subtitle downloader request failed.",
                 503: "The required service or media tool is unavailable.",
             }[status],
         )
@@ -3407,6 +3420,10 @@ _RESPONSE_MODELS: dict[tuple[str, str], type[BaseModel]] = {
     ("POST", "/api/catalog/items/{entity_id}/bazarr/search"): BazarrSearchResponse,
     ("POST", "/api/catalog/items/{entity_id}/bazarr/download"): BazarrDownloadResponse,
     ("POST", "/api/catalog/items/{entity_id}/bazarr/upload"): BazarrUploadResponse,
+    (
+        "GET",
+        "/api/catalog/items/{entity_id}/bazarr/upload/options",
+    ): BazarrUploadOptionsResponse,
     (
         "GET",
         "/api/catalog/items/{entity_id}/bazarr/upload/status",
@@ -4349,6 +4366,8 @@ def _error_statuses(path: str, method: str) -> tuple[int, ...]:
         return (400, 401, 403, 404, 409, 413, 429, 503)
     if path == "/api/catalog/items/{entity_id}/bazarr/upload/status":
         return (400, 401, 403, 404, 503)
+    if path == "/api/catalog/items/{entity_id}/bazarr/upload/options":
+        return (400, 401, 403, 404, 409, 502, 503)
     if path.startswith("/api/admin/settings"):
         return (401, 403) if method == "GET" else (401, 403, 409, 422)
     if path == "/api/setup/status":

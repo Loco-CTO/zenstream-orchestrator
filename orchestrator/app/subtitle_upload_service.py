@@ -1,6 +1,7 @@
 """Source-bound, best-effort admission for stock Bazarr subtitle uploads."""
 
 import hashlib
+import re
 from pathlib import Path
 
 from app.bazarr import (
@@ -36,6 +37,50 @@ def _profile_matches(profile, language, forced, hi):
     return False
 
 
+def _source_profile(service, target, resolution, client):
+    media = service._fresh_matched_media(target, resolution, client)
+    if target.media_type == "episode":
+        series = client.fresh_series(resolution["seriesId"])
+        media = _resolve_series_values(
+            target.bazarr_root_path,
+            target.series_relative_path,
+            target.series_provider_ids,
+            [series],
+        )
+    return service._fresh_media_profile(media, client)
+
+
+def upload_options(user_id, entity_id, source_id):
+    target = _target(user_id, entity_id, source_id)
+    resolution = _find_mapped_target(target)
+    service = BazarrSubtitleService()
+    client = service._client(target)
+    try:
+        profile = _source_profile(service, target, resolution, client)
+    finally:
+        client.close()
+    languages = {
+        item["language"]
+        for item in profile.get("items", [])
+        if isinstance(item, dict)
+        and isinstance(item.get("language"), str)
+        and re.fullmatch(r"[a-z]{2}", item["language"])
+    }
+    return {
+        "options": [
+            {"language": language, "forced": forced, "hi": hi}
+            for language in sorted(languages)
+            for forced, hi in (
+                (False, False),
+                (True, False),
+                (False, True),
+                (True, True),
+            )
+            if _profile_matches(profile, language, forced, hi)
+        ],
+    }
+
+
 def upload(
     user_id, entity_id, source_id, language, forced, hi, filename, content, replace
 ):
@@ -51,18 +96,7 @@ def upload(
     try:
         resolution = _find_mapped_target(target)
         client = service._client(target)
-        media = service._fresh_matched_media(target, resolution, client)
-        if target.media_type == "episode":
-            series = client.fresh_series(resolution["seriesId"])
-            profile_source = _resolve_series_values(
-                target.bazarr_root_path,
-                target.series_relative_path,
-                target.series_provider_ids,
-                [series],
-            )
-        else:
-            profile_source = media
-        profile = service._fresh_media_profile(profile_source, client)
+        profile = _source_profile(service, target, resolution, client)
         if not _profile_matches(profile, language, forced, hi):
             raise HTTPException(
                 409,

@@ -23,3 +23,11 @@ an upstream failure.
 Removing the configuration uses the existing Admin action and clears its
 mappings. Saving or removing configuration invalidates the cached check.
 Availability responses never include the service credentials or health payload.
+
+The upload form reads `GET /api/catalog/items/{entity_id}/bazarr/upload/options`
+with the selected `sourceId`. It requires upload permission and resolves the
+exact mapped movie or episode to its current Bazarr language profile. It returns
+the language, Forced and hearing-impaired combinations the profile permits.
+The client displays localized language names. This read does not reserve a
+write. Upload still checks permission, mapping, profile and replacement
+confirmation before writing because settings can change after the form loads.

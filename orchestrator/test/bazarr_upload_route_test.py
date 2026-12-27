@@ -60,6 +60,23 @@ class SubtitleUploadRouteTest(unittest.TestCase):
         self.assertEqual(response.status_code, 403)
         upstream.assert_not_called()
 
+    def test_upload_options_are_source_bound_permission_gated_and_not_cached(self):
+        path = "/api/catalog/items/item/bazarr/upload/options?sourceId=selected"
+        result = {"options": [{"language": "ja", "forced": True, "hi": False}]}
+        with patch.object(
+            bazarr_routes, "_upload_options", return_value=result
+        ) as options:
+            response = self.client.get(path)
+            self.assertEqual(response.status_code, 200)
+            self.assertEqual(response.json(), result)
+            self.assertEqual(response.headers["cache-control"], "no-store")
+            options.assert_called_once_with("viewer", "item", "selected")
+            self.account.return_value.subtitle_permissions.return_value[
+                "allowSubtitleUploads"
+            ] = False
+            self.assertEqual(self.client.get(path).status_code, 403)
+            options.assert_called_once()
+
     def test_cross_site_cookie_request_is_rejected(self):
         response = self.client.post(
             "/api/catalog/items/item/bazarr/upload",

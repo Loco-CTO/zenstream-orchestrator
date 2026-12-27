@@ -1947,6 +1947,57 @@
         "title": "BazarrStatus",
         "type": "object"
       },
+      "BazarrUploadOption": {
+        "additionalProperties": true,
+        "properties": {
+          "forced": {
+            "examples": [
+              false
+            ],
+            "title": "Forced",
+            "type": "boolean"
+          },
+          "hi": {
+            "examples": [
+              false
+            ],
+            "title": "Hi",
+            "type": "boolean"
+          },
+          "language": {
+            "examples": [
+              "en"
+            ],
+            "pattern": "^[a-z]{2}$",
+            "title": "Language",
+            "type": "string"
+          }
+        },
+        "required": [
+          "language",
+          "forced",
+          "hi"
+        ],
+        "title": "BazarrUploadOption",
+        "type": "object"
+      },
+      "BazarrUploadOptionsResponse": {
+        "additionalProperties": true,
+        "properties": {
+          "options": {
+            "items": {
+              "$ref": "#/components/schemas/BazarrUploadOption"
+            },
+            "title": "Options",
+            "type": "array"
+          }
+        },
+        "required": [
+          "options"
+        ],
+        "title": "BazarrUploadOptionsResponse",
+        "type": "object"
+      },
       "BazarrUploadResponse": {
         "additionalProperties": true,
         "properties": {
@@ -30609,6 +30660,130 @@
           }
         ],
         "summary": "Post /api/catalog/items/{entity_id}/bazarr/upload",
+        "tags": [
+          "Subtitles & Bazarr"
+        ]
+      }
+    },
+    "/api/catalog/items/{entity_id}/bazarr/upload/options": {
+      "get": {
+        "description": "Get /api/catalog/items/{entity_id}/bazarr/upload/options. The exact catalog media source is carried through the subtitle workflow; provider identity is not a library lookup key. Method: `GET`; path: `/api/catalog/items/{entity_id}/bazarr/upload/options`.",
+        "operationId": "get_api_catalog_items_by_entity_id_bazarr_upload_options",
+        "parameters": [
+          {
+            "description": "Stable catalog entity identifier.",
+            "example": "item-0001",
+            "in": "path",
+            "name": "entity_id",
+            "required": true,
+            "schema": {
+              "title": "Entity Id",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Playback source identifier selected during negotiation.",
+            "example": "source-0001",
+            "in": "query",
+            "name": "sourceId",
+            "required": true,
+            "schema": {
+              "title": "Sourceid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BazarrUploadOptionsResponse"
+                }
+              }
+            },
+            "description": "The operation completed successfully."
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is malformed or contains an unsupported value."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Authentication is required or the supplied credential has expired."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The authenticated principal is not allowed to perform this operation."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The requested resource is not available to this principal."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The resource is in conflict or the supplied revision is stale."
+          },
+          "502": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The upstream subtitle downloader request failed."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The required service or media tool is unavailable."
+          }
+        },
+        "security": [
+          {
+            "UserBearerAuth": []
+          },
+          {
+            "UserSessionCookie": []
+          }
+        ],
+        "summary": "Get /api/catalog/items/{entity_id}/bazarr/upload/options",
         "tags": [
           "Subtitles & Bazarr"
         ]

@@ -13,13 +13,14 @@ from app.foreground import run_auth, run_control, run_foreground
 from app.logging_config import get_logger
 from app.models.account import Account
 from app.subtitle_upload_service import upload as _upload
+from app.subtitle_upload_service import upload_options as _upload_options
 from app.subtitle_upload_service import upload_status as _upload_status
 from app.subtitle_upload_validation import (
     MAX_SUBTITLE_BYTES,
     SubtitleUploadError,
     read_subtitle_upload,
 )
-from fastapi import APIRouter, HTTPException, Query, Request
+from fastapi import APIRouter, HTTPException, Query, Request, Response
 from starlette.datastructures import UploadFile
 
 from api.zenstream.library_routes import authenticate_admin_request
@@ -225,6 +226,26 @@ async def bazarr_upload(entity_id: str, request: Request):
             raise _provider_error(error) from error
     finally:
         _upload_slots.release()
+
+
+@router.get("/api/catalog/items/{entity_id}/bazarr/upload/options")
+async def bazarr_upload_options(
+    entity_id: str, request: Request, response: Response, sourceId: str
+):
+    account, _ = await _require_account(request)
+    permissions = await run_auth(Account().subtitle_permissions, account["id"])
+    if not permissions["allowSubtitleUploads"]:
+        raise HTTPException(403, "Subtitle upload is not permitted.")
+    if not sourceId.strip():
+        raise HTTPException(400, "sourceId is required.")
+    try:
+        result = await run_foreground(
+            _upload_options, account["id"], entity_id, sourceId
+        )
+    except BazarrError as error:
+        raise _provider_error(error) from error
+    response.headers["Cache-Control"] = "no-store"
+    return result
 
 
 @router.get("/api/catalog/items/{entity_id}/bazarr/upload/status")

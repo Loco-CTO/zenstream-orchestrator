@@ -7454,6 +7454,36 @@
       }
     },
     {
+      "operationId": "get_api_catalog_items_by_entity_id_bazarr_upload_options",
+      "request": {
+        "method": "GET",
+        "parameters": {
+          "path": {
+            "entity_id": "fixture-id"
+          },
+          "query": {
+            "sourceId": "fixture-id"
+          }
+        },
+        "path": "/api/catalog/items/fixture-id/bazarr/upload/options",
+        "pathTemplate": "/api/catalog/items/{entity_id}/bazarr/upload/options"
+      },
+      "response": {
+        "body": {
+          "options": [
+            {
+              "forced": true,
+              "hi": true,
+              "language": "en"
+            }
+          ]
+        },
+        "contentType": "application/json",
+        "schemaRef": "#/components/schemas/BazarrUploadOptionsResponse",
+        "status": 200
+      }
+    },
+    {
       "operationId": "get_api_catalog_items_by_entity_id_bazarr_upload_status",
       "request": {
         "method": "GET",

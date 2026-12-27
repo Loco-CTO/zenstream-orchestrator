@@ -1346,6 +1346,78 @@ async def admin_accounts(
     return await run_control(Admin(username).list_accounts)
 
 
+@router.post("/api/admin/accounts/consolidation-preview")
+async def preview_legacy_consolidation(request: Request):
+    actor, token = await run_auth(require_browser_administrator, request, root=True)
+    _enforce_rate_limit(request, "administrator-reauthentication", 15)
+    data = await _bounded_json_object(request)
+    values = (
+        data.get("currentPassword"),
+        data.get("targetUsername"),
+        data.get("targetPassword"),
+    )
+    if not all(isinstance(value, str) and value for value in values):
+        raise HTTPException(400, "Enter the destination username and both passwords.")
+    try:
+        preview = await run_auth(
+            Account().preview_legacy_consolidation, actor["id"], *values, token
+        )
+    except PermissionError as error:
+        raise HTTPException(403, str(error)) from error
+    except ValueError as error:
+        raise HTTPException(400, str(error)) from error
+    return JSONResponse(preview, headers={"Cache-Control": "no-store"})
+
+
+@router.post("/api/admin/accounts/consolidation-preparations")
+async def prepare_legacy_consolidation(request: Request):
+    actor, token = await run_auth(require_browser_administrator, request, root=True)
+    _enforce_rate_limit(request, "administrator-reauthentication", 15)
+    data = await _bounded_json_object(request)
+    values = (
+        data.get("currentPassword"),
+        data.get("targetUsername"),
+        data.get("targetPassword"),
+        data.get("requestId"),
+    )
+    if not all(isinstance(value, str) and value for value in values):
+        raise HTTPException(
+            400, "Enter the destination username, both passwords and a request ID."
+        )
+    try:
+        result = await run_auth(
+            Account().prepare_legacy_consolidation, actor["id"], *values, token
+        )
+    except PermissionError as error:
+        raise HTTPException(403, str(error)) from error
+    except ValueError as error:
+        raise HTTPException(409, str(error)) from error
+    return JSONResponse(result, headers={"Cache-Control": "no-store"})
+
+
+@router.post("/api/admin/accounts/consolidation-preparations/{operation_id}/cancel")
+async def cancel_legacy_consolidation(operation_id: str, request: Request):
+    actor, token = await run_auth(require_browser_administrator, request, root=True)
+    _enforce_rate_limit(request, "administrator-reauthentication", 15)
+    data = await _bounded_json_object(request)
+    password = data.get("currentPassword")
+    if not isinstance(password, str) or not password:
+        raise HTTPException(400, "Enter the current password.")
+    try:
+        result = await run_auth(
+            Account().cancel_legacy_consolidation,
+            actor["id"],
+            password,
+            operation_id,
+            token,
+        )
+    except PermissionError as error:
+        raise HTTPException(403, str(error)) from error
+    except KeyError as error:
+        raise HTTPException(404, "Preparation not found.") from error
+    return JSONResponse(result, headers={"Cache-Control": "no-store"})
+
+
 @router.post("/api/admin/accounts/transfer-legacy-role")
 async def transfer_legacy_administrator(request: Request):
     actor, _ = await run_auth(require_browser_administrator, request, root=True)

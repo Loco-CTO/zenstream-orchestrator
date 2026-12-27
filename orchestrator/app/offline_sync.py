@@ -1,3 +1,5 @@
+import hashlib
+import json
 import math
 import time
 from datetime import UTC, datetime
@@ -82,6 +84,17 @@ class AccountSyncService:
             raise HTTPException(409, "Server identity changed.")
         acknowledgements = []
         for operation in batch.operations:
+            try:
+                canonical = json.dumps(
+                    operation.model_dump(mode="json"),
+                    sort_keys=True,
+                    separators=(",", ":"),
+                    ensure_ascii=True,
+                    allow_nan=False,
+                ).encode("ascii")
+            except (TypeError, ValueError) as error:
+                raise HTTPException(422, "Invalid sync operation content.") from error
+            digest = hashlib.sha256(canonical).hexdigest()
             with self.db.transaction() as cursor:
                 rows = self.db.read_execute(
                     "SELECT sequence FROM account_sync_devices WHERE user_id=? AND device_id=?",
@@ -89,6 +102,27 @@ class AccountSyncService:
                 )
                 previous = rows[0][0] if rows else 0
                 if operation.sequence <= previous:
+                    receipt = cursor.execute(
+                        "SELECT operation_id,content_digest,digest_version FROM account_sync_receipts "
+                        "WHERE user_id=? AND device_id=? AND sequence=?",
+                        (user_id, batch.deviceId, operation.sequence),
+                    ).fetchone()
+                    if receipt is None:
+                        raise HTTPException(
+                            409,
+                            {
+                                "code": "sync_receipt_unavailable",
+                                "message": "This operation cannot be safely acknowledged. Keep the pending changes and resync this device.",
+                            },
+                        )
+                    if receipt != (str(operation.id), digest, 1):
+                        raise HTTPException(
+                            409,
+                            {
+                                "code": "sync_sequence_conflict",
+                                "message": "This device sequence belongs to a different operation. Keep the pending changes and resync this device.",
+                            },
+                        )
                     outcome = "duplicate"
                 elif operation.sequence != previous + 1:
                     raise HTTPException(
@@ -108,6 +142,17 @@ class AccountSyncService:
                     cursor.execute(
                         "INSERT INTO account_sync_devices(user_id,device_id,sequence) VALUES(?,?,?) ON CONFLICT(user_id,device_id) DO UPDATE SET sequence=excluded.sequence",
                         (user_id, batch.deviceId, operation.sequence),
+                    )
+                    cursor.execute(
+                        "INSERT INTO account_sync_receipts(user_id,device_id,sequence,operation_id,content_digest,digest_version) "
+                        "VALUES(?,?,?,?,?,1)",
+                        (
+                            user_id,
+                            batch.deviceId,
+                            operation.sequence,
+                            str(operation.id),
+                            digest,
+                        ),
                     )
                 state = self._canonical(user_id, operation)
                 acknowledgements.append(

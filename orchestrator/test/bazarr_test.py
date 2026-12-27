@@ -1,3 +1,4 @@
+import tempfile
 import unittest
 from pathlib import Path
 from unittest.mock import patch
@@ -76,6 +77,7 @@ class _SearchBazarrClient:
 
 class _MovieSubtitleClient:
     def __init__(self):
+        self.connection = {"address": "example.invalid"}
         self.search_calls = []
         self.download_values = None
         self.closed = False
@@ -696,10 +698,13 @@ class BazarrMappingCacheTest(unittest.TestCase):
                 return_value={"address": "bazarr"},
             ),
             patch("app.bazarr.BazarrMappingStore.resolve", return_value=resolution),
+            patch("app.bazarr._bazarr_health_available", return_value=True),
+            patch.object(BazarrSubtitleService, "_source_available", return_value=True),
             patch("app.bazarr.BazarrClient") as client,
         ):
             result = BazarrSubtitleService().status("user", "episode", "source")
         self.assertEqual(result["state"], "matched")
+        self.assertTrue(result["available"])
         self.assertTrue(result["episode"]["subtitles"][0]["hearingImpaired"])
         client.assert_not_called()
 
@@ -734,6 +739,7 @@ class BazarrMappingCacheTest(unittest.TestCase):
             patch("app.bazarr._target", return_value=target),
             patch("app.bazarr._find_mapped_target", return_value=resolution),
             patch.object(BazarrSubtitleService, "_client", return_value=client),
+            patch.object(BazarrSubtitleService, "_source_available", return_value=True),
             patch("app.bazarr._search_candidates", return_value=[candidate]),
             patch("app.bazarr.issue_ticket", return_value="movie-ticket") as issue,
         ):
@@ -749,7 +755,12 @@ class BazarrMappingCacheTest(unittest.TestCase):
         client.close()
 
     def test_movie_download_validates_movie_ticket_and_uses_movie_endpoint(self):
-        target = _movie_target()
+        temporary = self.enterContext(tempfile.TemporaryDirectory())
+        Path(temporary, "film.mkv").write_bytes(b"media")
+        target = _movie_target(library_directory=temporary, relative_path="film.mkv")
+        self.db.execute(
+            "CREATE TABLE subtitle_pending_writes (destination TEXT PRIMARY KEY, operation_id TEXT UNIQUE NOT NULL, kind TEXT NOT NULL, state TEXT NOT NULL, created_at INTEGER NOT NULL, metadata TEXT NOT NULL DEFAULT '{}')"
+        )
         resolution = {"movieId": 42, "movie": {"title": "Film"}}
         client = _MovieSubtitleClient()
         payload = {
@@ -773,13 +784,26 @@ class BazarrMappingCacheTest(unittest.TestCase):
             patch("app.bazarr.read_ticket", return_value=payload),
             patch("app.bazarr._find_mapped_target", return_value=resolution),
             patch.object(BazarrSubtitleService, "_client", return_value=client),
+            patch.object(BazarrSubtitleService, "_source_available", return_value=True),
+            patch("app.bazarr.Config") as config,
+            patch.object(
+                client,
+                "request",
+                create=True,
+                side_effect=[{"data": {"start_time": 123.0}}, {"data": []}],
+            ),
             patch("app.library.runtime.request_reconcile"),
         ):
+            config.return_value.database = self.db
             result = BazarrSubtitleService().download(
                 "user", "movie", "source", "movie-ticket"
             )
         self.assertEqual(result["state"], "download_started")
         self.assertEqual(client.download_values["movieId"], 42)
+        self.assertEqual(
+            self.db.execute("SELECT kind,state FROM subtitle_pending_writes"),
+            [("download", "submitted")],
+        )
         client.close()
 
     def test_movie_download_rejects_a_ticket_for_a_different_movie(self):

@@ -85,5 +85,14 @@
 	"Missing lyrics on request": "歌詞がない場合の検索",
 	"Embedded tags": "埋め込みタグ",
 	"Sidecars": "サイドカーファイル",
-	"Lyrics": "歌詞"
+	"Lyrics": "歌詞",
+	"Permissions": "権限",
+	"Edit user": "ユーザーを編集",
+	"Allow subtitle uploads": "字幕のアップロードを許可",
+	"Allow subtitle replacement": "字幕の置き換えを許可",
+	"Replacement requires subtitle upload permission.": "字幕を置き換えるには、字幕のアップロード権限が必要です。",
+	"Choose which subtitle actions this user may perform.": "このユーザーが行える字幕操作を選択します。",
+	"Save permissions": "権限を保存",
+	"Subtitle permissions updated.": "字幕の権限を更新しました。",
+	"Could not update subtitle permissions.": "字幕の権限を更新できませんでした。"
 }

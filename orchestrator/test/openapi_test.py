@@ -53,6 +53,24 @@ def _examples(value):
 
 
 class OpenApiContractTest(unittest.TestCase):
+    def test_subtitle_upload_documents_multipart_and_queued_status(self):
+        path = "/api/catalog/items/{entity_id}/bazarr/upload"
+        upload = self.schema["paths"][path]["post"]
+        schema = upload["requestBody"]["content"]["multipart/form-data"]["schema"]
+        self.assertTrue(upload["requestBody"]["required"])
+        self.assertEqual(
+            set(schema["required"]), {"sourceId", "language", "forced", "hi", "file"}
+        )
+        self.assertEqual(schema["properties"]["file"]["format"], "binary")
+        self.assertIn("202", upload["responses"])
+        self.assertIn("409", upload["responses"])
+        collision = upload["responses"]["409"]["content"]["application/json"]["example"]
+        self.assertEqual(collision["detail"]["code"], "SUBTITLE_EXISTS")
+        status = self.schema["paths"][path + "/status"]["get"]
+        self.assertTrue(
+            any(p["name"] == "sourceId" and p["required"] for p in status["parameters"])
+        )
+
     def test_offline_discovery_is_authenticated_and_typed(self):
         operation = self.schema["paths"]["/api/offline/capabilities"]["get"]
         self.assertTrue(operation["security"])

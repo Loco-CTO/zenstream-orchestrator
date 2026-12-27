@@ -30,7 +30,7 @@ class Rc4MigrationChainTest(unittest.TestCase):
     def test_0080_upgrade_and_downgrade_preserves_existing_account(self):
         self.assertEqual(
             ScriptDirectory.from_config(self.config).get_heads(),
-            ["0084_legacy_0083_repair"],
+            ["0085_account_sync_receipts"],
         )
         command.upgrade(self.config, "head")
         with closing(sqlite3.connect(self.path)) as db, db:
@@ -53,6 +53,26 @@ class Rc4MigrationChainTest(unittest.TestCase):
             )
         command.upgrade(self.config, "head")
 
+    def test_0085_downgrade_refuses_to_discard_invitation_history(self):
+        command.upgrade(self.config, "head")
+        with closing(sqlite3.connect(self.path)) as db, db:
+            columns = {
+                row[1] for row in db.execute("PRAGMA table_info(invites)").fetchall()
+            }
+            self.assertIn("revoked_at", columns)
+            db.execute(
+                "INSERT INTO invites(id,url,max_uses,used_uses,created_at,revoked_at) "
+                "VALUES ('invite','sha256',1,0,'2026','2026')"
+            )
+
+        with self.assertRaisesRegex(RuntimeError, "invitation revocation history"):
+            command.downgrade(self.config, "0084_legacy_0083_repair")
+        with closing(sqlite3.connect(self.path)) as db:
+            self.assertEqual(
+                db.execute("SELECT version_num FROM alembic_version").fetchall(),
+                [("0085_account_sync_receipts",)],
+            )
+
     def test_legacy_subtitle_revision_preserves_permissions(self):
         command.upgrade(self.config, "0081_subtitle_permissions")
         with closing(sqlite3.connect(self.path)) as db, db:
@@ -67,7 +87,7 @@ class Rc4MigrationChainTest(unittest.TestCase):
             )
             self.assertEqual(
                 db.execute("SELECT version_num FROM alembic_version").fetchall(),
-                [("0084_legacy_0083_repair",)],
+                [("0085_account_sync_receipts",)],
             )
         command.downgrade(self.config, "0081_subtitle_permissions")
         with closing(sqlite3.connect(self.path)) as db:
@@ -139,7 +159,7 @@ class Rc4MigrationChainTest(unittest.TestCase):
             )
             self.assertEqual(
                 db.execute("SELECT version_num FROM alembic_version").fetchall(),
-                [("0084_legacy_0083_repair",)],
+                [("0085_account_sync_receipts",)],
             )
 
     def test_legacy_0083_partial_account_schema_fails_closed(self):

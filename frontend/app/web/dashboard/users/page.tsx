@@ -1,6 +1,7 @@
 "use client";
 
 import { FormEvent, useEffect, useMemo, useState } from "react";
+import { useAdminTranslation } from "../../../admin/use-admin-translation";
 import {
 	IconBan,
 	IconKey,
@@ -35,6 +36,10 @@ type User = {
 	disabled: boolean;
 	role: Role;
 	libraryIds: string[];
+	subtitlePermissions: {
+		allowSubtitleUploads: boolean;
+		allowSubtitleReplacement: boolean;
+	};
 };
 type Library = { id: string; name: string; type: string };
 
@@ -53,19 +58,22 @@ async function fetchUserSettings(session: Session, signal?: AbortSignal) {
 }
 
 export default function UsersPage() {
+	const tr = useAdminTranslation();
 	const [session] = useState<Session | null>(readSession);
 	const [users, setUsers] = useState<User[]>([]);
 	const [libraries, setLibraries] = useState<Library[]>([]);
 	const [query, setQuery] = useState("");
 	const [message, setMessage] = useState("");
 	const [accountDialog, setAccountDialog] = useState<
-		"create" | "reset" | "role" | null
+		"create" | "reset" | "role" | "permissions" | null
 	>(null);
 	const [targetUser, setTargetUser] = useState<User | null>(null);
 	const [draftUsername, setDraftUsername] = useState("");
 	const [draftPassword, setDraftPassword] = useState("");
 	const [currentPassword, setCurrentPassword] = useState("");
 	const [draftRole, setDraftRole] = useState<Role>("member");
+	const [draftUpload, setDraftUpload] = useState(false);
+	const [draftReplacement, setDraftReplacement] = useState(false);
 	const [accountBusy, setAccountBusy] = useState(false);
 	const [userToDelete, setUserToDelete] = useState<User | null>(null);
 	const [protectedChange, setProtectedChange] = useState<{
@@ -117,6 +125,8 @@ export default function UsersPage() {
 	function openCreateUser() {
 		setDraftUsername("");
 		setDraftPassword("");
+		setDraftUpload(false);
+		setDraftReplacement(false);
 		setTargetUser(null);
 		setAccountDialog("create");
 	}
@@ -135,6 +145,16 @@ export default function UsersPage() {
 		setAccountDialog("role");
 	}
 
+	function openPermissions(user: User) {
+		setCurrentPassword("");
+		setDraftUpload(user.subtitlePermissions?.allowSubtitleUploads === true);
+		setDraftReplacement(
+			user.subtitlePermissions?.allowSubtitleReplacement === true,
+		);
+		setTargetUser(user);
+		setAccountDialog("permissions");
+	}
+
 	async function submitAccount(event: FormEvent<HTMLFormElement>) {
 		event.preventDefault();
 		if (!session || !accountDialog) return;
@@ -147,40 +167,64 @@ export default function UsersPage() {
 						body: JSON.stringify({
 							username: draftUsername.trim(),
 							password: draftPassword,
+							subtitlePermissions: {
+								allowSubtitleUploads: draftUpload,
+								allowSubtitleReplacement: draftReplacement,
+							},
 						}),
 					})
-				: accountDialog === "role"
+				: accountDialog === "permissions"
 					? await adminFetch(
-							`/api/admin/users/${encodeURIComponent(targetUser?.id || "")}/role`,
+							`/api/admin/users/${encodeURIComponent(targetUser?.id || "")}/subtitle-permissions`,
 							session,
 							{
 								method: "PUT",
 								headers: { "Content-Type": "application/json" },
-								body: JSON.stringify({ role: draftRole, currentPassword }),
+								body: JSON.stringify({
+									subtitlePermissions: {
+										allowSubtitleUploads: draftUpload,
+										allowSubtitleReplacement: draftReplacement,
+									},
+									currentPassword: currentPassword || undefined,
+								}),
 							},
 						)
-					: await adminFetch(
-							`/api/admin/users/${encodeURIComponent(targetUser?.id || "")}/reset-password`,
-							session,
-							{
-								method: "POST",
-								headers: { "Content-Type": "application/json" },
-								body: JSON.stringify({ password: draftPassword, currentPassword }),
-							},
-						);
+					: accountDialog === "role"
+						? await adminFetch(
+								`/api/admin/users/${encodeURIComponent(targetUser?.id || "")}/role`,
+								session,
+								{
+									method: "PUT",
+									headers: { "Content-Type": "application/json" },
+									body: JSON.stringify({ role: draftRole, currentPassword }),
+								},
+							)
+						: await adminFetch(
+								`/api/admin/users/${encodeURIComponent(targetUser?.id || "")}/reset-password`,
+								session,
+								{
+									method: "POST",
+									headers: { "Content-Type": "application/json" },
+									body: JSON.stringify({ password: draftPassword, currentPassword }),
+								},
+							);
 		setMessage(
 			response.ok
 				? accountDialog === "create"
 					? "User created with no library access."
 					: accountDialog === "role"
 						? "Role updated and existing sessions revoked."
-						: "Password reset and existing sessions revoked."
+						: accountDialog === "permissions"
+							? tr("Subtitle permissions updated.")
+							: "Password reset and existing sessions revoked."
 				: (await response.json().catch(() => null))?.detail ||
 						(accountDialog === "create"
 							? "Could not create user."
 							: accountDialog === "role"
 								? "Could not update role."
-								: "Could not reset password."),
+								: accountDialog === "permissions"
+									? tr("Could not update subtitle permissions.")
+									: "Could not reset password."),
 		);
 		if (response.ok) {
 			setAccountDialog(null);
@@ -333,7 +377,9 @@ export default function UsersPage() {
 						? "Create user"
 						: accountDialog === "role"
 							? `Change role for ${targetUser?.username || "user"}`
-							: `Reset ${targetUser?.username || "user"} password`
+							: accountDialog === "permissions"
+								? `${tr("Edit user")}: ${targetUser?.username || "user"}`
+								: `Reset ${targetUser?.username || "user"} password`
 				}
 				closeDisabled={accountBusy}
 			>
@@ -341,7 +387,9 @@ export default function UsersPage() {
 					<p className="mt-3 text-sm leading-6 console-muted">
 						{accountDialog === "create"
 							? "New accounts start with no library access."
-							: "This change will revoke the account’s existing sessions."}
+							: accountDialog === "permissions"
+								? tr("Choose which subtitle actions this user may perform.")
+								: "This change will revoke the account’s existing sessions."}
 					</p>
 					{accountDialog === "create" && (
 						<label className="mt-6 block text-sm">
@@ -370,7 +418,7 @@ export default function UsersPage() {
 								))}
 							</select>
 						</label>
-					) : (
+					) : accountDialog !== "permissions" ? (
 						<label className="mt-5 block text-sm">
 							<span className="console-muted">
 								{accountDialog === "create" ? "Temporary password" : "New password"}
@@ -384,20 +432,51 @@ export default function UsersPage() {
 								className="console-input mt-2 h-11 w-full rounded-xl px-3 outline-none"
 							/>
 						</label>
+					) : null}
+					{(accountDialog === "create" || accountDialog === "permissions") && (
+						<fieldset className="mt-5 space-y-3 text-sm">
+							<legend className="font-medium">{tr("Permissions")}</legend>
+							<label className="flex items-center gap-3">
+								<input
+									type="checkbox"
+									checked={draftUpload}
+									className="accent-[#5ee3d8]"
+									onChange={(event) => {
+										setDraftUpload(event.target.checked);
+										if (!event.target.checked) setDraftReplacement(false);
+									}}
+								/>
+								{tr("Allow subtitle uploads")}
+							</label>
+							<label className="flex items-center gap-3">
+								<input
+									type="checkbox"
+									checked={draftReplacement}
+									disabled={!draftUpload}
+									className="accent-[#5ee3d8]"
+									onChange={(event) => setDraftReplacement(event.target.checked)}
+								/>
+								{tr("Allow subtitle replacement")}
+							</label>
+							<p className="console-muted">
+								{tr("Replacement requires subtitle upload permission.")}
+							</p>
+						</fieldset>
 					)}
-					{accountDialog !== "create" && (
-						<label className="mt-5 block text-sm">
-							Your current password
-							<input
-								required
-								type="password"
-								autoComplete="current-password"
-								value={currentPassword}
-								onChange={(event) => setCurrentPassword(event.target.value)}
-								className="console-input mt-2 h-11 w-full rounded-xl px-3"
-							/>
-						</label>
-					)}
+					{accountDialog !== "create" &&
+						(accountDialog !== "permissions" || targetUser?.role !== "member") && (
+							<label className="mt-5 block text-sm">
+								Your current password
+								<input
+									required
+									type="password"
+									autoComplete="current-password"
+									value={currentPassword}
+									onChange={(event) => setCurrentPassword(event.target.value)}
+									className="console-input mt-2 h-11 w-full rounded-xl px-3"
+								/>
+							</label>
+						)}
 					<div className="mt-7 flex flex-col-reverse gap-3 sm:flex-row sm:justify-end">
 						<button
 							type="button"
@@ -417,7 +496,9 @@ export default function UsersPage() {
 									? "Create user"
 									: accountDialog === "role"
 										? "Save role"
-										: "Reset password"}
+										: accountDialog === "permissions"
+											? tr("Save permissions")
+											: "Reset password"}
 						</button>
 					</div>
 				</form>
@@ -456,7 +537,7 @@ export default function UsersPage() {
 			<div className="mt-7 space-y-4">
 				{filtered.map((user) => (
 					<SurfaceCard key={user.id} className="p-5">
-						<div className="flex items-center justify-between gap-4">
+						<div className="flex flex-wrap items-center justify-between gap-4">
 							<div className="flex min-w-0 items-center gap-3">
 								<UserAvatar
 									displayName={user.username}
@@ -470,7 +551,16 @@ export default function UsersPage() {
 									</p>
 								</div>
 							</div>
-							<div className="flex items-center gap-2">
+							<div className="flex flex-wrap items-center gap-2">
+								{(user.role === "member" || session?.isRoot) && (
+									<button
+										onClick={() => openPermissions(user)}
+										className="material-icon-button px-3 text-sm"
+										aria-label={`${tr("Edit user")}: ${user.username}`}
+									>
+										{tr("Edit user")}
+									</button>
+								)}
 								<span className="mr-2 text-xs console-muted">
 									{user.libraryIds.length} libraries
 								</span>

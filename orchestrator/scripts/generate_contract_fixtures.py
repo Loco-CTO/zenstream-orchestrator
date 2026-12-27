@@ -220,6 +220,17 @@ def _sample(
         return value
     if schema_type == "string" or "format" in schema:
         normalized = re.sub(r"[^a-z0-9]", "", field.lower())
+        if owner == "ParticipantConsolidationPreparation":
+            examples = {
+                "sourceaccountid": "source-account",
+                "destinationaccountid": "destination-account",
+                "createdat": "2026-09-29T12:00:00Z",
+                "expiresat": "2026-09-29T13:00:00Z",
+            }
+            if normalized in examples:
+                return examples[normalized]
+        if not owner and field == "operation_id":
+            return "00000000-0000-4000-8000-000000000001"
         if owner == "CatalogItem" and normalized == "type":
             return "movie"
         if owner == "PlaybackNegotiationResponse" and normalized == "mimetype":

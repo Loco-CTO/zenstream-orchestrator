@@ -39,6 +39,7 @@ from app.client_auth import (
     DEV_REFRESH_SESSION_COOKIE,
     REFRESH_SESSION_COOKIE,
     account_from_access,
+    administrator_origin_allowed,
     bearer_token,
     cookie_secure,
     issue_ticket,
@@ -761,7 +762,47 @@ async def login(request: Request):
 @router.get("/api/auth/me")
 async def me(request: Request):
     account, _ = await _require_account(request)
-    return {"user": account}
+    permissions = await run_auth(Account().subtitle_permissions, account["id"])
+    return {"user": {**account, "subtitlePermissions": permissions}}
+
+
+@router.get("/api/account/consolidation-preparations")
+async def list_consolidation_preparations(request: Request):
+    account, token = await _require_account(request)
+    try:
+        result = await run_control(
+            Account().list_consolidation_preparations, account["id"], token
+        )
+    except PermissionError as error:
+        raise HTTPException(401, "Authentication required.") from error
+    except ValueError as error:
+        raise HTTPException(503, "Server identity is unavailable.") from error
+    return JSONResponse(result, headers={"Cache-Control": "no-store"})
+
+
+@router.post("/api/account/consolidation-preparations/{operation_id}/observe")
+async def observe_consolidation_preparation(operation_id: str, request: Request):
+    if not bearer_token(
+        request.headers.get("authorization")
+    ) and not administrator_origin_allowed(request):
+        raise HTTPException(403, "Cross-site request rejected.")
+    account, token = await _require_account(request)
+    data = await _bounded_json_object(request)
+    try:
+        result = await run_control(
+            Account().observe_consolidation_preparation,
+            account["id"],
+            token,
+            operation_id,
+            data.get("version"),
+        )
+    except PermissionError as error:
+        raise HTTPException(401, "Authentication required.") from error
+    except ValueError as error:
+        raise HTTPException(409, str(error)) from error
+    except KeyError as error:
+        raise HTTPException(404, "Preparation not found.") from error
+    return JSONResponse(result, headers={"Cache-Control": "no-store"})
 
 
 @router.post("/api/account/avatar")
@@ -2472,14 +2513,15 @@ async def create_user(
     TOKEN: str | None = Header(None),
 ):
     await run_auth(authenticate_admin_request, request, TOKEN)
-    data = await request.json()
+    data = await _bounded_json_object(request)
     try:
         return await run_auth(
             Account().create,
             str(data.get("username") or ""),
             str(data.get("password") or ""),
+            subtitle_permissions=data.get("subtitlePermissions"),
         )
-    except ValueError as error:
+    except (TypeError, ValueError) as error:
         raise HTTPException(400, str(error)) from error
 
 
@@ -2503,6 +2545,27 @@ async def set_user_libraries(
                 current_password=proof,
             )
         }
+    except PermissionError as error:
+        raise HTTPException(403, str(error)) from error
+    except KeyError as error:
+        raise HTTPException(404, str(error)) from error
+    except ValueError as error:
+        raise HTTPException(400, str(error)) from error
+
+
+@router.put("/api/admin/users/{user_id}/subtitle-permissions")
+async def set_user_subtitle_permissions(user_id: str, request: Request):
+    actor, _ = await run_auth(require_browser_administrator, request)
+    data = await _bounded_json_object(request)
+    proof = _account_reauthentication(request, data)
+    try:
+        return await run_auth(
+            Account().set_subtitle_permissions,
+            user_id,
+            data.get("subtitlePermissions"),
+            actor_id=actor["id"],
+            current_password=proof,
+        )
     except PermissionError as error:
         raise HTTPException(403, str(error)) from error
     except KeyError as error:

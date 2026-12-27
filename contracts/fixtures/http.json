@@ -46,6 +46,68 @@
       }
     },
     {
+      "operationId": "get_api_account_consolidation_preparations",
+      "request": {
+        "method": "GET",
+        "parameters": {},
+        "path": "/api/account/consolidation-preparations",
+        "pathTemplate": "/api/account/consolidation-preparations"
+      },
+      "response": {
+        "body": {
+          "preparations": [
+            {
+              "clientAction": "none",
+              "createdAt": "2026-09-29T12:00:00Z",
+              "destinationAccountId": "destination-account",
+              "expiresAt": "2026-09-29T13:00:00Z",
+              "operationId": "00000000-0000-4000-8000-000000000001",
+              "serverInstanceId": "fixture-id",
+              "sourceAccountId": "source-account",
+              "state": "preparing",
+              "transferAvailable": false,
+              "version": 1
+            }
+          ],
+          "version": 1
+        },
+        "contentType": "application/json",
+        "schemaRef": "#/components/schemas/ParticipantConsolidationPreparations",
+        "status": 200
+      }
+    },
+    {
+      "operationId": "post_api_account_consolidation_preparations_by_operation_id_observe",
+      "request": {
+        "body": {
+          "contentType": "application/json",
+          "value": {
+            "version": 1
+          }
+        },
+        "method": "POST",
+        "parameters": {
+          "path": {
+            "operation_id": "00000000-0000-4000-8000-000000000001"
+          }
+        },
+        "path": "/api/account/consolidation-preparations/00000000-0000-4000-8000-000000000001/observe",
+        "pathTemplate": "/api/account/consolidation-preparations/{operation_id}/observe"
+      },
+      "response": {
+        "body": {
+          "clientAction": "none",
+          "observed": true,
+          "operationId": "00000000-0000-4000-8000-000000000001",
+          "transferAvailable": false,
+          "version": 1
+        },
+        "contentType": "application/json",
+        "schemaRef": "#/components/schemas/ConsolidationObservation",
+        "status": 200
+      }
+    },
+    {
       "operationId": "post_api_account_password",
       "request": {
         "body": {
@@ -5160,6 +5222,10 @@
             "libraries": [
               "x"
             ],
+            "subtitlePermissions": {
+              "allowSubtitleReplacement": true,
+              "allowSubtitleUploads": true
+            },
             "username": "fixture-user"
           }
         },
@@ -5201,6 +5267,10 @@
             "libraries": [
               "x"
             ],
+            "subtitlePermissions": {
+              "allowSubtitleReplacement": true,
+              "allowSubtitleUploads": true
+            },
             "username": "fixture-user"
           }
         },
@@ -5249,6 +5319,10 @@
             "libraries": [
               "x"
             ],
+            "subtitlePermissions": {
+              "allowSubtitleReplacement": true,
+              "allowSubtitleUploads": true
+            },
             "username": "fixture-user"
           }
         },
@@ -5286,6 +5360,10 @@
             "libraries": [
               "x"
             ],
+            "subtitlePermissions": {
+              "allowSubtitleReplacement": true,
+              "allowSubtitleUploads": true
+            },
             "username": "fixture-user"
           }
         },
@@ -5332,6 +5410,10 @@
             "libraries": [
               "x"
             ],
+            "subtitlePermissions": {
+              "allowSubtitleReplacement": true,
+              "allowSubtitleUploads": true
+            },
             "username": "fixture-user"
           }
         },
@@ -7319,6 +7401,66 @@
         },
         "contentType": "application/json",
         "schemaRef": "#/components/schemas/BazarrStatus",
+        "status": 200
+      }
+    },
+    {
+      "operationId": "post_api_catalog_items_by_entity_id_bazarr_upload",
+      "request": {
+        "body": {
+          "contentType": "multipart/form-data",
+          "value": {
+            "file": "fixture-binary-payload",
+            "forced": "true",
+            "hi": "true",
+            "language": "x",
+            "replace": "true",
+            "sourceId": "fixture-id"
+          }
+        },
+        "method": "POST",
+        "parameters": {
+          "path": {
+            "entity_id": "fixture-id"
+          }
+        },
+        "path": "/api/catalog/items/fixture-id/bazarr/upload",
+        "pathTemplate": "/api/catalog/items/{entity_id}/bazarr/upload"
+      },
+      "response": {
+        "body": {
+          "operationId": "fixture-id",
+          "sourceId": "fixture-id",
+          "state": "processing"
+        },
+        "contentType": "application/json",
+        "schemaRef": "#/components/schemas/BazarrUploadResponse",
+        "status": 202
+      }
+    },
+    {
+      "operationId": "get_api_catalog_items_by_entity_id_bazarr_upload_status",
+      "request": {
+        "method": "GET",
+        "parameters": {
+          "path": {
+            "entity_id": "fixture-id"
+          },
+          "query": {
+            "sourceId": "fixture-id"
+          }
+        },
+        "path": "/api/catalog/items/fixture-id/bazarr/upload/status",
+        "pathTemplate": "/api/catalog/items/{entity_id}/bazarr/upload/status"
+      },
+      "response": {
+        "body": {
+          "operationId": "fixture-id",
+          "sourceId": "fixture-id",
+          "state": "processing"
+        },
+        "contentType": "application/json",
+        "schemaRef": "#/components/schemas/BazarrUploadResponse",
         "status": 200
       }
     },
@@ -12313,6 +12455,10 @@
             "libraries": [
               "x"
             ],
+            "subtitlePermissions": {
+              "allowSubtitleReplacement": true,
+              "allowSubtitleUploads": true
+            },
             "username": "fixture-user"
           }
         },

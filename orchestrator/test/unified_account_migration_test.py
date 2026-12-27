@@ -10,8 +10,10 @@ from unittest.mock import patch
 
 from alembic import command
 from alembic.config import Config
+from alembic.script import ScriptDirectory
 from app import setup
 from app.database import DatabaseHandler
+from app.installation import preflight
 from app.models.account import Account
 from argon2 import PasswordHasher
 from sqlalchemy.exc import IntegrityError
@@ -78,6 +80,109 @@ class UnifiedAccountMigrationTest(unittest.TestCase):
                 connection.execute("SELECT username FROM users").fetchall(), []
             )
             self.assertTrue(self.supports_role(connection))
+
+    def test_preparation_migration_downgrade_preserves_accounts_and_offline_ownership(
+        self,
+    ):
+        self.config.attributes["fresh_installation"] = True
+        command.upgrade(self.config, UNIFIED)
+        with self.connection() as connection, connection:
+            connection.execute(
+                "INSERT INTO users(id,username,password,password_scheme) VALUES('member','member',?,'argon2id')",
+                (HASHER.hash(PASSWORD),),
+            )
+            connection.execute(
+                "INSERT INTO offline_selections(id,user_id,root_id,root_type,language,state,created_at) VALUES('selection','member','root','movie','en','ready',CURRENT_TIMESTAMP)"
+            )
+            connection.execute(
+                "INSERT INTO account_sync_devices(user_id,device_id,sequence) VALUES('member','device',7)"
+            )
+        command.upgrade(self.config, "0081_consolidation_prepare")
+        with self.connection() as connection, connection:
+            connection.execute(
+                "INSERT INTO account_consolidation_preparations(id,request_id,server_id,source_id,destination_id,created_at,expires_at) VALUES('operation','request','server','root','member','2026','2027')"
+            )
+            connection.execute(
+                "INSERT INTO account_consolidation_observations(preparation_id,participant_id,device_id,observed_at) VALUES('operation','member','device','2026')"
+            )
+            connection.execute(
+                "INSERT INTO account_consolidation_sync_snapshots(preparation_id,participant_id,device_id,sequence) VALUES('operation','member','device',7)"
+            )
+        command.downgrade(self.config, UNIFIED)
+        with self.connection() as connection:
+            self.assertEqual(
+                connection.execute(
+                    "SELECT id,username FROM users WHERE id='member'"
+                ).fetchall(),
+                [("member", "member")],
+            )
+            self.assertEqual(
+                connection.execute(
+                    "SELECT id,user_id FROM offline_selections"
+                ).fetchall(),
+                [("selection", "member")],
+            )
+            self.assertFalse(
+                connection.execute(
+                    "SELECT 1 FROM sqlite_master WHERE name='account_consolidation_preparations'"
+                ).fetchone()
+            )
+            self.assertFalse(
+                connection.execute(
+                    "SELECT 1 FROM sqlite_master WHERE name='account_consolidation_observations'"
+                ).fetchone()
+            )
+            self.assertFalse(
+                connection.execute(
+                    "SELECT 1 FROM sqlite_master WHERE name='account_consolidation_sync_snapshots'"
+                ).fetchone()
+            )
+            self.assertEqual(
+                connection.execute(
+                    "SELECT user_id,device_id,sequence FROM account_sync_devices"
+                ).fetchall(),
+                [("member", "device", 7)],
+            )
+
+    def test_subtitle_permissions_upgrade_is_default_disabled_and_downgrade_preserves_user(
+        self,
+    ):
+        self.config.attributes["fresh_installation"] = True
+        command.upgrade(self.config, UNIFIED)
+        with self.connection() as connection, connection:
+            connection.execute(
+                "INSERT INTO users(id,username,password,password_scheme) VALUES('member','member',?,'argon2id')",
+                (HASHER.hash(PASSWORD),),
+            )
+        command.upgrade(self.config, "0081_subtitle_permissions")
+        with self.connection() as connection, connection:
+            self.assertEqual(
+                connection.execute(
+                    "SELECT COUNT(*) FROM user_subtitle_permissions"
+                ).fetchone(),
+                (0,),
+            )
+            connection.execute(
+                "INSERT INTO user_subtitle_permissions(user_id) VALUES('member')"
+            )
+            self.assertEqual(
+                connection.execute(
+                    "SELECT allow_upload,allow_replacement FROM user_subtitle_permissions WHERE user_id='member'"
+                ).fetchone(),
+                (0, 0),
+            )
+            with self.assertRaises(sqlite3.IntegrityError):
+                connection.execute(
+                    "UPDATE user_subtitle_permissions SET allow_replacement=1 WHERE user_id='member'"
+                )
+        command.downgrade(self.config, UNIFIED)
+        with self.connection() as connection:
+            self.assertEqual(
+                connection.execute(
+                    "SELECT username FROM users WHERE id='member'"
+                ).fetchone(),
+                ("member",),
+            )
 
     def test_setup_claim_creates_one_media_capable_root_principal(self):
         self.config.attributes["fresh_installation"] = True
@@ -153,6 +258,22 @@ class UnifiedAccountMigrationTest(unittest.TestCase):
             connection.execute(
                 "INSERT INTO account_preferences(user_id,locale) VALUES('existing-media','ja')"
             )
+            connection.execute(
+                "INSERT INTO offline_selections(id,user_id,root_id,root_type,language,state,created_at) "
+                "VALUES('existing-selection','existing-media','movie-root','movie','ja','ready',CURRENT_TIMESTAMP)"
+            )
+            connection.execute(
+                "INSERT INTO offline_selection_items(selection_id,entity_id,payload,ordinal) "
+                "VALUES('existing-selection','movie-entity','{\"edition\":\"hd\"}',0)"
+            )
+            connection.execute(
+                "INSERT INTO offline_assets(id,entity_id,request_json,state,result_json,created_ms,updated_ms) "
+                "VALUES('existing-asset','movie-entity','{}','ready','{\"cacheKey\":\"preserved\"}',1,1)"
+            )
+            connection.execute(
+                "INSERT INTO offline_asset_reservations(asset_id,selection_id,user_id,expires_ms) "
+                "VALUES('existing-asset','existing-selection','existing-media',9999999999999)"
+            )
             self.legacy_admin(
                 connection,
                 "owner",
@@ -223,6 +344,43 @@ class UnifiedAccountMigrationTest(unittest.TestCase):
                     "SELECT user_id,locale FROM account_preferences"
                 ).fetchall(),
                 [("existing-media", "ja")],
+            )
+            self.assertEqual(
+                connection.execute(
+                    "SELECT id,user_id,root_id,root_type,language,state "
+                    "FROM offline_selections"
+                ).fetchall(),
+                [
+                    (
+                        "existing-selection",
+                        "existing-media",
+                        "movie-root",
+                        "movie",
+                        "ja",
+                        "ready",
+                    )
+                ],
+            )
+            self.assertEqual(
+                connection.execute(
+                    "SELECT selection_id,entity_id,payload,ordinal "
+                    "FROM offline_selection_items"
+                ).fetchall(),
+                [("existing-selection", "movie-entity", '{"edition":"hd"}', 0)],
+            )
+            self.assertEqual(
+                connection.execute(
+                    "SELECT asset_id,selection_id,user_id,expires_ms "
+                    "FROM offline_asset_reservations"
+                ).fetchall(),
+                [
+                    (
+                        "existing-asset",
+                        "existing-selection",
+                        "existing-media",
+                        9999999999999,
+                    )
+                ],
             )
             self.assertEqual(
                 connection.execute("SELECT instance_id FROM offline_server").fetchone(),
@@ -333,6 +491,91 @@ class UnifiedAccountMigrationTest(unittest.TestCase):
             self.assertEqual(
                 restored.execute("SELECT username,password FROM admins").fetchall(),
                 [("owner", "incompatible")],
+            )
+
+    def test_startup_backup_preserves_offline_download_ownership_and_can_restore(self):
+        command.upgrade(self.config, PREVIOUS)
+        with self.connection() as connection, connection:
+            connection.execute(
+                "INSERT INTO users(id,username,password,password_scheme) "
+                "VALUES('existing-media','member',?,'argon2id')",
+                (HASHER.hash(PASSWORD),),
+            )
+            connection.execute(
+                "INSERT INTO offline_selections(id,user_id,root_id,root_type,language,state,created_at) "
+                "VALUES('recoverable-selection','existing-media','movie-root','movie','en','ready',CURRENT_TIMESTAMP)"
+            )
+            connection.execute(
+                "INSERT INTO offline_selection_items(selection_id,entity_id,payload,ordinal) "
+                "VALUES('recoverable-selection','movie-entity','{\"variant\":\"1080p\"}',0)"
+            )
+            self.legacy_admin(connection, "owner", is_root=True)
+
+        scripts = ScriptDirectory.from_config(self.config)
+        identity = preflight(self.path, "sqlalchemy-metadata-v2", scripts)
+        backups = list(
+            (self.path.parent / "backups").glob("before-server-settings-*.db")
+        )
+        self.assertEqual(len(backups), 1)
+        with closing(sqlite3.connect(backups[0])) as backup:
+            self.assertEqual(
+                backup.execute("PRAGMA integrity_check").fetchall(), [("ok",)]
+            )
+            self.assertFalse(self.supports_role(backup))
+            self.assertEqual(
+                backup.execute(
+                    "SELECT user_id,id,root_id FROM offline_selections"
+                ).fetchall(),
+                [("existing-media", "recoverable-selection", "movie-root")],
+            )
+            self.assertEqual(
+                backup.execute(
+                    "SELECT selection_id,entity_id,payload,ordinal "
+                    "FROM offline_selection_items"
+                ).fetchall(),
+                [
+                    (
+                        "recoverable-selection",
+                        "movie-entity",
+                        '{"variant":"1080p"}',
+                        0,
+                    )
+                ],
+            )
+            backup_identity = backup.execute(
+                "SELECT instance_id FROM offline_server WHERE id=1"
+            ).fetchone()[0]
+        self.assertEqual(identity, backup_identity)
+
+        command.upgrade(self.config, UNIFIED)
+        with self.assertRaisesRegex(
+            RuntimeError, "Restore the pre-upgrade database backup"
+        ):
+            command.downgrade(self.config, PREVIOUS)
+        with (
+            self.connection() as target,
+            closing(sqlite3.connect(backups[0])) as backup,
+        ):
+            backup.backup(target)
+        with self.connection() as restored:
+            self.assertFalse(self.supports_role(restored))
+            self.assertEqual(
+                restored.execute(
+                    "SELECT user_id,id FROM offline_selections"
+                ).fetchall(),
+                [("existing-media", "recoverable-selection")],
+            )
+            self.assertEqual(
+                restored.execute(
+                    "SELECT selection_id,entity_id,payload FROM offline_selection_items"
+                ).fetchall(),
+                [
+                    (
+                        "recoverable-selection",
+                        "movie-entity",
+                        '{"variant":"1080p"}',
+                    )
+                ],
             )
 
     def test_disable_and_demotion_race_cannot_remove_last_root(self):

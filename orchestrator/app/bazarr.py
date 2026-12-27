@@ -29,6 +29,10 @@ BAZARR_SYNC_PENDING_MESSAGE = "The subtitle downloader mapping is being refreshe
 _ADDRESS_RE = re.compile(r"^[^\s/:]+$")
 
 _bazarr_cache_lock = threading.Lock()
+_bazarr_health_lock = threading.Lock()
+_bazarr_health_state: dict = {}
+_bazarr_source_health: dict = {}
+_bazarr_source_slots = threading.BoundedSemaphore(4)
 _bazarr_series_cache: dict[tuple, tuple[float, list[dict]]] = {}
 _bazarr_episode_cache: dict[tuple, tuple[float, list[dict]]] = {}
 _bazarr_movie_cache: dict[tuple, tuple[float, list[dict]]] = {}
@@ -39,6 +43,66 @@ _bazarr_resolution_cache: dict[
 
 class BazarrError(RuntimeError):
     """A transport or payload error from the configured Bazarr instance."""
+
+
+def _bazarr_health_available(connection: dict) -> bool:
+    """Return cached health while scheduling at most one bounded background probe."""
+    identity = hashlib.sha256(
+        json.dumps(connection, sort_keys=True, separators=(",", ":")).encode()
+    ).digest()
+    now = time.monotonic()
+    with _bazarr_health_lock:
+        if _bazarr_health_state.get("identity") != identity:
+            _bazarr_health_state.clear()
+            _bazarr_health_state.update(
+                identity=identity, generation=object(), available=False, expires=0
+            )
+        available = _bazarr_health_state["available"]
+        if now >= _bazarr_health_state["expires"] and not _bazarr_health_state.get(
+            "pending"
+        ):
+            _bazarr_health_state["pending"] = True
+            try:
+                threading.Thread(
+                    target=_probe_bazarr_health,
+                    args=(connection.copy(), _bazarr_health_state["generation"]),
+                    daemon=True,
+                ).start()
+            except RuntimeError:
+                _bazarr_health_state.update(
+                    pending=False, available=False, expires=now + 3
+                )
+                return False
+        return available
+
+
+def _probe_bazarr_health(connection: dict, generation: object) -> None:
+    available = False
+    try:
+        scheme = "https" if connection["useSsl"] else "http"
+        base = str(connection.get("baseUrl") or "").rstrip("/")
+        url = f"{scheme}://{connection['address']}:{connection['port']}{base}/api/system/status"
+        with httpx.Client(
+            timeout=3.0, follow_redirects=False, trust_env=False
+        ) as client:
+            response = client.get(url, headers={"X-Api-Key": connection["apiKey"]})
+            response.raise_for_status()
+            body = response.json()
+            available = (
+                isinstance(body, dict)
+                and isinstance(body.get("data"), dict)
+                and bool(body["data"].get("bazarr_version"))
+            )
+    except (httpx.HTTPError, ValueError, KeyError):
+        pass
+    finally:
+        with _bazarr_health_lock:
+            if _bazarr_health_state.get("generation") is generation:
+                _bazarr_health_state.update(
+                    available=available,
+                    pending=False,
+                    expires=time.monotonic() + (15 if available else 3),
+                )
 
 
 class BazarrMatchError(BazarrError):
@@ -314,6 +378,9 @@ class BazarrConnectionStore:
                     for library_id, root_path in normalized_mappings.items()
                 ],
             )
+        with _bazarr_health_lock:
+            _bazarr_health_state.clear()
+            _bazarr_source_health.clear()
         return self.public()
 
     def clear(self) -> None:
@@ -323,6 +390,9 @@ class BazarrConnectionStore:
             cursor.execute("DELETE FROM bazarr_series_mappings")
             cursor.execute("DELETE FROM bazarr_movie_mappings")
             cursor.execute("DELETE FROM bazarr_settings WHERE id=1")
+        with _bazarr_health_lock:
+            _bazarr_health_state.clear()
+            _bazarr_source_health.clear()
 
 
 class BazarrClient:
@@ -412,6 +482,75 @@ class BazarrClient:
         with _bazarr_cache_lock:
             _bazarr_episode_cache[key] = (now + BAZARR_LOOKUP_CACHE_SECONDS, value)
         return value
+
+    def fresh_episode(self, episode_id: int) -> dict:
+        values = _data_list(
+            self.request("GET", "/episodes", params=[("episodeid[]", str(episode_id))])
+        )
+        if len(values) != 1 or _integer(values[0].get("sonarrEpisodeId")) != episode_id:
+            raise BazarrError("Bazarr episode lookup was indeterminate")
+        return values[0]
+
+    def fresh_series(self, series_id: int) -> dict:
+        values = _data_list(
+            self.request("GET", "/series", params=[("seriesid[]", str(series_id))])
+        )
+        if len(values) != 1 or _integer(values[0].get("sonarrSeriesId")) != series_id:
+            raise BazarrError("Bazarr series lookup was indeterminate")
+        return values[0]
+
+    def fresh_movie(self, movie_id: int) -> dict:
+        values = _data_list(
+            self.request("GET", "/movies", params=[("radarrid[]", str(movie_id))])
+        )
+        if len(values) != 1 or _integer(values[0].get("radarrId")) != movie_id:
+            raise BazarrError("Bazarr movie lookup was indeterminate")
+        return values[0]
+
+    def language_profiles(self) -> list[dict]:
+        return _data_list(self.request("GET", "/system/languages/profiles"))
+
+    def upload_subtitle(
+        self, media_type, resolution, language, forced, hi, filename, content
+    ):
+        """Submit a validated subtitle to stock Bazarr's asynchronous queue.
+
+        A successful return means only that Bazarr accepted the request. The
+        caller must persist its reservation before invoking this method and
+        handle ambiguous transport failures as potentially submitted work.
+        """
+        if media_type == "movie":
+            path = "/movies/subtitles"
+            fields = {"radarrid": str(resolution["movieId"])}
+        elif media_type == "episode":
+            path = "/episodes/subtitles"
+            fields = {
+                "seriesid": str(resolution["seriesId"]),
+                "episodeid": str(resolution["episodeId"]),
+            }
+        else:
+            raise ValueError("Unsupported subtitle media type")
+        fields.update(
+            language=language,
+            forced="true" if forced else "false",
+            hi="true" if hi else "false",
+        )
+        response = None
+        try:
+            response = self._http_client.post(
+                f"{self.base_url}{path}",
+                data=fields,
+                files={"file": (filename, content, "application/octet-stream")},
+            )
+            if response.status_code != 204:
+                raise BazarrError("Bazarr did not accept the subtitle upload")
+        except httpx.HTTPError as error:
+            raise BazarrError(
+                f"Bazarr upload outcome is uncertain: {type(error).__name__}"
+            ) from error
+        finally:
+            if response is not None:
+                response.close()
 
     def movies(self) -> list[dict]:
         key = self.cache_key
@@ -521,7 +660,7 @@ def _target(user_id: str, entity_id: str, source_id: str | None) -> BazarrTarget
     )
     bazarr_root = _effective_bazarr_root(
         mapping_rows[0][0] if mapping_rows else None,
-        row[3],
+        None,
     )
     target_path = mapped_path(bazarr_root, row[4]) if bazarr_root else None
     file_rows = db.execute(
@@ -1107,6 +1246,7 @@ def _target_status(
 ) -> dict:
     value = {
         "state": state,
+        "available": state == "matched" and resolution is not None,
         "sourceId": target.source_id,
         "relativePath": target.relative_path,
         "hasLocalSubtitle": bool(target.local_subtitles),
@@ -1640,6 +1780,199 @@ class BazarrSubtitleService:
     def __init__(self):
         self.store = BazarrConnectionStore()
 
+    def _fresh_matched_media(
+        self, target: BazarrTarget, resolution: dict, client: BazarrClient
+    ) -> dict:
+        """Recheck upstream identity and exact path before using mutable media data."""
+        if not target.target_path or not target.bazarr_root_path:
+            raise BazarrMatchError(
+                "not_configured",
+                "The subtitle service is unavailable for this library.",
+            )
+        if target.media_type == "movie":
+            media = client.fresh_movie(resolution["movieId"])
+            _resolve_movie_values(
+                target.bazarr_root_path,
+                target.target_path,
+                target.movie_provider_ids,
+                [media],
+            )
+        else:
+            media = client.fresh_episode(resolution["episodeId"])
+            if _integer(media.get("sonarrSeriesId")) != resolution["seriesId"]:
+                raise BazarrMatchError(
+                    "identity_conflict", "The subtitle service media identity changed."
+                )
+            _resolve_episode_values(
+                target.target_path,
+                target.season_number,
+                target.episode_number,
+                {"sonarrSeriesId": resolution["seriesId"]},
+                [media],
+            )
+        return media
+
+    def _fresh_media_profile(
+        self, media: dict, client: BazarrClient, profiles: list[dict] | None = None
+    ) -> dict:
+        profile_id = _integer(media.get("profileId"))
+        if profile_id is None:
+            raise BazarrMatchError(
+                "profile_unavailable", "The subtitle language profile is unavailable."
+            )
+        matches = [
+            profile
+            for profile in (
+                profiles if profiles is not None else client.language_profiles()
+            )
+            if _integer(profile.get("profileId")) == profile_id
+        ]
+        if len(matches) != 1 or not isinstance(matches[0].get("items"), list):
+            raise BazarrMatchError(
+                "profile_unavailable", "The subtitle language profile is unavailable."
+            )
+        return matches[0]
+
+    @staticmethod
+    def _source_health_key(connection: dict, target: BazarrTarget, resolution: dict):
+        fingerprint = hashlib.sha256(
+            json.dumps(connection, sort_keys=True, separators=(",", ":")).encode()
+        ).digest()
+        return (
+            fingerprint,
+            target.media_file_id,
+            target.target_path,
+            target.size,
+            target.modified_ns,
+            target.quick_fingerprint,
+            target.media_type,
+            resolution.get("seriesId"),
+            resolution.get("episodeId"),
+            resolution.get("movieId"),
+        )
+
+    def _source_available(
+        self, connection: dict, target: BazarrTarget, resolution: dict
+    ) -> bool:
+        key = self._source_health_key(connection, target, resolution)
+        now = time.monotonic()
+        with _bazarr_health_lock:
+            entry = _bazarr_source_health.get(key)
+            if entry and (entry["pending"] or entry["expires"] > now):
+                return entry["available"]
+            if not _bazarr_source_slots.acquire(blocking=False):
+                return False
+            if len(_bazarr_source_health) >= 64:
+                stale = next(
+                    (k for k, v in _bazarr_source_health.items() if not v["pending"]),
+                    None,
+                )
+                if stale is None:
+                    _bazarr_source_slots.release()
+                    return False
+                del _bazarr_source_health[stale]
+            entry = {
+                "pending": True,
+                "available": bool(entry and entry["available"]),
+                "expires": 0,
+            }
+            _bazarr_source_health[key] = entry
+            try:
+                threading.Thread(
+                    target=self._probe_source,
+                    args=(connection.copy(), target, resolution.copy(), key, entry),
+                    daemon=True,
+                ).start()
+            except RuntimeError:
+                del _bazarr_source_health[key]
+                _bazarr_source_slots.release()
+                return False
+            return entry["available"]
+
+    def _probe_source(
+        self,
+        connection: dict,
+        target: BazarrTarget,
+        resolution: dict,
+        key: tuple,
+        entry: dict,
+    ) -> None:
+        available = False
+        client = None
+        try:
+            client = BazarrClient(connection)
+            client._http_client.timeout = httpx.Timeout(3.0)
+            media = self._fresh_matched_media(target, resolution, client)
+            profiles = client.language_profiles()
+            if target.media_type == "episode":
+                series = client.fresh_series(resolution["seriesId"])
+                profile_source = _resolve_series_values(
+                    target.bazarr_root_path,
+                    target.series_relative_path,
+                    target.series_provider_ids,
+                    [series],
+                )
+            else:
+                profile_source = media
+            profile = self._fresh_media_profile(profile_source, client, profiles)
+            health = client.request("GET", "/system/health")
+            issues = health.get("data") if isinstance(health, dict) else None
+            if not isinstance(issues, list) or any(
+                not isinstance(issue, dict)
+                or not isinstance(issue.get("object"), str)
+                or not isinstance(issue.get("issue"), str)
+                for issue in issues
+            ):
+                raise BazarrError("Bazarr health response was indeterminate")
+            profile_name = profile.get("name")
+            profile_names = {
+                item.get("name")
+                for item in profiles
+                if isinstance(item.get("name"), str)
+            }
+            irrelevant_global = {
+                "Host name checking disabled",
+                "Reverse proxy scheme not applied",
+            }
+            relevant_issue = False
+            for issue in issues:
+                item = issue["object"]
+                if item in irrelevant_global:
+                    continue
+                if item.startswith("/") or re.match(r"^[A-Za-z]:[\\/]", item):
+                    relevant_issue = path_is_under(target.target_path, item)
+                elif item in profile_names:
+                    relevant_issue = item == profile_name
+                else:
+                    relevant_issue = True
+                if relevant_issue:
+                    break
+            available = (
+                bool(profile["items"])
+                and all(
+                    isinstance(item, dict)
+                    and isinstance(item.get("language"), str)
+                    and item["language"].strip()
+                    for item in profile["items"]
+                )
+                and not relevant_issue
+            )
+        except (BazarrError, httpx.HTTPError, KeyError, TypeError, ValueError):
+            pass
+        finally:
+            try:
+                if client is not None:
+                    client.close()
+            finally:
+                with _bazarr_health_lock:
+                    if _bazarr_source_health.get(key) is entry:
+                        entry.update(
+                            pending=False,
+                            available=available,
+                            expires=time.monotonic() + (15 if available else 3),
+                        )
+                _bazarr_source_slots.release()
+
     def _client(self, target: BazarrTarget) -> BazarrClient:
         connection = self.store.internal()
         if not connection:
@@ -1651,16 +1984,64 @@ class BazarrSubtitleService:
                 "not_configured",
                 "This library has no path available to the subtitle downloader.",
             )
+        if not _bazarr_health_available(connection):
+            raise BazarrMatchError(
+                "unavailable", "The subtitle service is unavailable."
+            )
         return BazarrClient(connection)
 
     def status(self, user_id: str, entity_id: str, source_id: str | None) -> dict:
         target = _target(user_id, entity_id, source_id)
         try:
-            if not self.store.internal():
+            connection = self.store.internal()
+            if not connection:
                 raise BazarrMatchError(
                     "not_configured", "The subtitle downloader is not configured."
                 )
+            if not target.bazarr_root_path:
+                raise BazarrMatchError(
+                    "not_configured",
+                    "The subtitle service is unavailable for this library.",
+                )
+            if not _bazarr_health_available(connection):
+                identity = hashlib.sha256(
+                    json.dumps(
+                        connection, sort_keys=True, separators=(",", ":")
+                    ).encode()
+                ).digest()
+                with _bazarr_health_lock:
+                    checking = (
+                        _bazarr_health_state.get("identity") == identity
+                        and _bazarr_health_state.get("pending") is True
+                    )
+                    recovered = (
+                        _bazarr_health_state.get("identity") == identity
+                        and _bazarr_health_state.get("available") is True
+                    )
+                if checking:
+                    return _target_status(
+                        target, None, "checking", "Checking the subtitle service."
+                    )
+                if not recovered:
+                    raise BazarrMatchError(
+                        "unavailable", "The subtitle service is unavailable."
+                    )
             resolution = _find_mapped_target(target)
+            if not self._source_available(connection, target, resolution):
+                key = self._source_health_key(connection, target, resolution)
+                with _bazarr_health_lock:
+                    checking = bool(_bazarr_source_health.get(key, {}).get("pending"))
+                    recovered = (
+                        _bazarr_source_health.get(key, {}).get("available") is True
+                    )
+                if checking:
+                    return _target_status(
+                        target, None, "checking", "Checking the subtitle source."
+                    )
+                if not recovered:
+                    raise BazarrMatchError(
+                        "unavailable", "The subtitle service is unavailable."
+                    )
         except BazarrMatchError as error:
             return _target_status(target, None, error.code, str(error))
         return _target_status(target, resolution, "matched")
@@ -1670,6 +2051,10 @@ class BazarrSubtitleService:
         resolution = _find_mapped_target(target)
         client = self._client(target)
         try:
+            if not self._source_available(client.connection, target, resolution):
+                raise BazarrMatchError(
+                    "unavailable", "The subtitle service is unavailable."
+                )
             media_id_key = "movieId" if target.media_type == "movie" else "episodeId"
             values = _search_candidates(
                 client, resolution[media_id_key], target.media_type
@@ -1760,7 +2145,50 @@ class BazarrSubtitleService:
                 "The subtitle downloader episode changed; search for subtitles again.",
             )
         client = self._client(target)
+        from app.subtitle_pending import SubtitlePendingWrites, subtitle_destination
+
+        pending = SubtitlePendingWrites(Config().database)
+        operation = None
+        submitted = False
         try:
+            if not self._source_available(client.connection, target, resolution):
+                raise BazarrMatchError(
+                    "unavailable", "The subtitle service is unavailable."
+                )
+            destination = subtitle_destination(target)
+            if pending.get(destination):
+                from app.subtitle_upload_service import upload_status
+
+                upload_status(user_id, entity_id, target.source_id, _recover_other=True)
+            operation = pending.reserve(destination, "download")
+            status = client.request("GET", "/system/status")
+            start = (
+                status.get("data", {}).get("start_time")
+                if isinstance(status, dict)
+                else None
+            )
+            queue = client.request("GET", "/system/jobs")
+            jobs = queue.get("data") if isinstance(queue, dict) else None
+            if (
+                isinstance(start, bool)
+                or not isinstance(start, (str, int, float))
+                or not isinstance(jobs, list)
+                or any(
+                    not isinstance(job, dict) or type(job.get("job_id")) is not int
+                    for job in jobs
+                )
+            ):
+                raise BazarrError("Subtitle job queue is indeterminate")
+            pending.submitted(
+                operation,
+                {
+                    "startTime": str(start),
+                    "jobIds": [job["job_id"] for job in jobs],
+                    "sourceId": target.source_id,
+                    "entityId": entity_id,
+                },
+            )
+            submitted = True
             if target.media_type == "movie":
                 client.download_movie(
                     {
@@ -1785,6 +2213,8 @@ class BazarrSubtitleService:
                     }
                 )
         finally:
+            if operation is not None and not submitted:
+                pending.release_before_submission(operation)
             client.close()
         from app.library import runtime
 

@@ -62,3 +62,49 @@ def server_scope_digest(cursor, source_id: str, destination_id: str) -> str:
             f"WHERE s.user_id IN (?,?) ORDER BY {ordered}",
         )
     return digest.hexdigest()
+
+
+def require_current_preparation(cursor, operation_id, participant_id, now):
+    """Validate the live participants, privacy/sync snapshots and server scope."""
+    row = cursor.execute(
+        "SELECT p.source_id,p.destination_id,p.server_id,p.server_scope_digest "
+        "FROM account_consolidation_preparations p "
+        "JOIN offline_server o ON o.id=1 AND o.instance_id=p.server_id "
+        "JOIN users s ON s.id=p.source_id AND s.role='root' AND s.disabled=0 "
+        "JOIN users d ON d.id=p.destination_id AND d.role='member' AND d.disabled=0 "
+        "JOIN legacy_admin_identities l ON l.user_id=s.id "
+        "WHERE p.id=? AND (p.source_id=? OR p.destination_id=?) "
+        "AND p.cancelled_at IS NULL AND p.expires_at>?",
+        (operation_id, participant_id, participant_id, now),
+    ).fetchone()
+    if not row:
+        raise KeyError("Preparation not found.")
+
+    source_id, destination_id, server_id, reviewed_scope = row
+    for participant in (source_id, destination_id):
+        snapshot = cursor.execute(
+            "SELECT history_epoch,privacy_epoch FROM account_consolidation_epoch_snapshots WHERE preparation_id=? AND participant_id=?",
+            (operation_id, participant),
+        ).fetchone()
+        current = cursor.execute(
+            "SELECT history_epoch,privacy_epoch FROM account_sync_epochs WHERE user_id=?",
+            (participant,),
+        ).fetchone() or (0, 0)
+        if snapshot is None or snapshot != current:
+            raise ValueError("Account privacy state changed; start a new preparation.")
+        sync_snapshot = cursor.execute(
+            "SELECT device_id,sequence FROM account_consolidation_sync_snapshots "
+            "WHERE preparation_id=? AND participant_id=? ORDER BY device_id",
+            (operation_id, participant),
+        ).fetchall()
+        sync_current = cursor.execute(
+            "SELECT device_id,sequence FROM account_sync_devices WHERE user_id=? ORDER BY device_id",
+            (participant,),
+        ).fetchall()
+        if sync_snapshot != sync_current:
+            raise ValueError(
+                "Account synchronization state changed; start a new preparation."
+            )
+    if reviewed_scope != server_scope_digest(cursor, source_id, destination_id):
+        raise ValueError("Account transfer scope changed; start a new preparation.")
+    return source_id, destination_id, server_id

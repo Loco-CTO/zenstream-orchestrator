@@ -14,6 +14,11 @@ from api.zenstream.application_routes import router as dashboard_router
 from api.zenstream.bazarr_routes import router as bazarr_router
 from api.zenstream.client_routes import router as client_router
 from api.zenstream.library_routes import router as library_router
+from app.account_consolidation_review import AccountConsolidationReview, ReviewedPlan
+from app.account_consolidation_transfer import (
+    AccountConsolidationTransfer,
+    describe_server_transfer,
+)
 from app.config import Config
 from app.database import DatabaseHandler
 from app.models.account import Account
@@ -31,6 +36,7 @@ class UnifiedAccountRouteTest(unittest.TestCase):
         temp = tempfile.TemporaryDirectory()
         self.addCleanup(temp.cleanup)
         database = Path(temp.name, "unified.db")
+        self.database_path = str(database)
         migration = AlembicConfig(str(PROJECT_ROOT / "alembic.ini"))
         migration.set_main_option("script_location", str(PROJECT_ROOT / "migrations"))
         migration.set_main_option("sqlalchemy.url", f"sqlite:///{database.as_posix()}")
@@ -734,6 +740,9 @@ class UnifiedAccountRouteTest(unittest.TestCase):
         )
         with self.db.transaction() as cursor:
             for table in (
+                "account_consolidation_approvals",
+                "account_consolidation_receipts",
+                "account_consolidation_reviews",
                 "account_sync_receipts",
                 "account_consolidation_sync_snapshots",
                 "account_consolidation_epoch_snapshots",
@@ -778,6 +787,246 @@ class UnifiedAccountRouteTest(unittest.TestCase):
         )
         self.assertEqual(Account(self.db).role_for_user(owner), "root")
         self.assertEqual(Account(self.db).role_for_user(viewer), "member")
+
+    def test_consolidation_transfer_rolls_back_and_recovers_committed_receipt(self):
+        owner, viewer = self.ids["owner"], self.ids["viewer"]
+        self.db.execute(
+            "INSERT INTO legacy_admin_identities(username,user_id,requires_password_reset) VALUES('legacy-owner',?,0)",
+            (owner,),
+        )
+        self.db.execute(
+            "INSERT INTO libraries(id,name,type,directory,created_at,updated_at) "
+            "VALUES('library','TV','tv_series','/series','2026-01-01','2026-01-01')"
+        )
+        self.db.execute(
+            "INSERT INTO library_entities(id,library_id,entity_type,created_at,updated_at) "
+            "VALUES('series','library','series','2026-01-01','2026-01-01')"
+        )
+        self.db.execute(
+            "INSERT INTO user_library_access(user_id,library_id,created_at) "
+            "VALUES(?,'library','2026-01-01')",
+            (owner,),
+        )
+        self.db.execute(
+            "INSERT INTO library_entities(id,library_id,parent_id,entity_type,created_at,updated_at) "
+            "VALUES('episode','library','series','episode','2026-01-01','2026-01-01')"
+        )
+        for principal, entity, favorite, position in (
+            (owner, "series", 1, 40),
+            (owner, "episode", 1, 30),
+            (viewer, "series", 0, 12),
+        ):
+            self.db.execute(
+                "INSERT INTO user_item_state(user_id,entity_id,favorite,position_seconds,updated_at) "
+                "VALUES(?,?,?,?,'2026-01-01')",
+                (principal, entity, favorite, position),
+            )
+        self.db.execute(
+            "INSERT INTO account_sync_epochs(user_id,history_epoch) VALUES(?,1)",
+            (viewer,),
+        )
+        self.db.execute(
+            "INSERT INTO offline_selections(id,user_id,root_id,root_type,language,state,created_at) "
+            "VALUES('selection',?,'series','series','en','ready','2026-01-01')",
+            (owner,),
+        )
+        self.db.execute(
+            "INSERT INTO user_playlists(id,user_id,name,is_private,share_token,created_at,updated_at) "
+            "VALUES('playlist',?,'My playlist',0,'old-public-link','2026-01-01','2026-01-01')",
+            (owner,),
+        )
+        account = Account(self.db)
+        owner_session = account.create_session(owner)["token"]
+        viewer_session = account.create_session(viewer)["token"]
+        operation = account.prepare_legacy_consolidation(
+            owner, PASSWORD, "viewer", PASSWORD, str(uuid.uuid4()), owner_session
+        )["operationId"]
+
+        def resolve_plan(cursor, _operation, source, destination):
+            return ReviewedPlan(
+                "0" * 64,
+                describe_server_transfer(cursor, source, destination),
+                {},
+                {
+                    "server": {
+                        "favorite": "preserve-either-favorite",
+                        "playback": "retain-destination",
+                        "other": "retain-destination",
+                    },
+                },
+            )
+
+        gate = AccountConsolidationReview(account, resolve_plan)
+        transfer = AccountConsolidationTransfer(gate)
+        review_id = gate.review(operation, owner, owner_session)["reviewId"]
+        for principal, session in ((owner, owner_session), (viewer, viewer_session)):
+            gate.approve(operation, review_id, principal, session, PASSWORD)
+
+        self.db.execute(
+            "CREATE TRIGGER fail_transfer_receipt BEFORE INSERT ON account_consolidation_receipts "
+            "BEGIN SELECT RAISE(ABORT,'simulated commit failure'); END"
+        )
+        with self.assertRaisesRegex(sqlite3.IntegrityError, "simulated commit failure"):
+            transfer.commit(operation, review_id, owner, owner_session)
+        self.assertEqual(
+            self.db.read_execute("SELECT user_id FROM offline_selections"), [(owner,)]
+        )
+        self.assertEqual(account.role_for_user(owner), "root")
+        self.assertEqual(account.role_for_user(viewer), "member")
+        with self.assertRaises(KeyError):
+            transfer.recover(operation, viewer, viewer_session)
+        self.db.execute("DROP TRIGGER fail_transfer_receipt")
+
+        receipt = transfer.commit(operation, review_id, owner, owner_session)
+        self.assertEqual(receipt["transferred"]["selections"], 1)
+        self.assertEqual(
+            self.db.read_execute("SELECT user_id FROM offline_selections"), [(viewer,)]
+        )
+        self.assertEqual(
+            self.db.read_execute(
+                "SELECT user_id,is_private,share_token FROM user_playlists"
+            ),
+            [(viewer, 1, None)],
+        )
+        self.assertEqual(
+            self.db.read_execute(
+                "SELECT field,revision FROM account_sync_fields "
+                "WHERE user_id=? AND target_id='playlist' ORDER BY field",
+                (viewer,),
+            ),
+            [("create", 1), ("description", 1), ("name", 1), ("order", 1)],
+        )
+        self.assertEqual(account.role_for_user(viewer), "root")
+        self.assertEqual(
+            self.db.read_execute("SELECT disabled FROM users WHERE id=?", (owner,)),
+            [(1,)],
+        )
+        self.assertEqual(account.library_ids(viewer), ["library"])
+        with self.assertRaisesRegex(ValueError, "retired by a completed consolidation"):
+            account.set_disabled(
+                owner, False, actor_id=viewer, current_password=PASSWORD
+            )
+        self.assertEqual(
+            self.db.read_execute(
+                "SELECT entity_id,favorite,position_seconds FROM user_item_state "
+                "WHERE user_id=? ORDER BY entity_id",
+                (viewer,),
+            ),
+            [("episode", 1, 0.0), ("series", 1, 12.0)],
+        )
+        with self.assertRaises(PermissionError):
+            transfer.commit(operation, review_id, owner, owner_session)
+        with self.assertRaises(PermissionError):
+            transfer.recover(operation, viewer, viewer_session)
+
+        restarted = DatabaseHandler("sqlite", {}, self.database_path)
+        self.addCleanup(restarted.close)
+        restarted_account = Account(restarted)
+        recovery = AccountConsolidationTransfer(
+            AccountConsolidationReview(restarted_account, resolve_plan)
+        )
+        self.assertEqual(
+            recovery.recover(
+                operation, viewer, restarted_account.create_session(viewer)["token"]
+            ),
+            receipt,
+        )
+        stranger = self.ids["manager"]
+        with self.assertRaises(KeyError):
+            recovery.recover(
+                operation, stranger, restarted_account.create_session(stranger)["token"]
+            )
+
+    def test_consolidation_review_requires_exact_plan_and_both_live_approvals(self):
+        owner, viewer = self.ids["owner"], self.ids["viewer"]
+        self.db.execute(
+            "INSERT INTO legacy_admin_identities(username,user_id,requires_password_reset) VALUES('legacy-owner',?,0)",
+            (owner,),
+        )
+        account = Account(self.db)
+        owner_session = account.create_session(owner)["token"]
+        viewer_session = account.create_session(viewer)["token"]
+        preparation = account.prepare_legacy_consolidation(
+            owner, PASSWORD, "viewer", PASSWORD, str(uuid.uuid4()), owner_session
+        )
+        operation = preparation["operationId"]
+        plan = None
+
+        def resolve_plan(cursor, operation_id, source, destination):
+            self.assertTrue(cursor.connection.in_transaction)
+            self.assertEqual(
+                (operation_id, source, destination), (operation, owner, viewer)
+            )
+            return plan
+
+        gate = AccountConsolidationReview(account, resolve_plan)
+        with self.assertRaisesRegex(ValueError, "reconciliation is incomplete"):
+            gate.review(operation, owner, owner_session)
+        plan = ReviewedPlan(
+            "0" * 64,
+            {"libraryGrants": ["project"]},
+            {
+                "downloadVariants": [
+                    {"source": "device-owned-record", "destination": "keep-both"}
+                ]
+            },
+            {"favorite": "destination", "playback": "source"},
+        )
+        with self.assertRaisesRegex(KeyError, "Review not found"):
+            gate.review(operation, viewer, viewer_session)
+        review = gate.review(operation, owner, owner_session)
+        review_id = review["reviewId"]
+        self.assertEqual(gate.review(operation, viewer, viewer_session), review)
+        with self.assertRaises(PermissionError):
+            gate.approve(operation, review_id, viewer, owner_session, PASSWORD)
+        with self.assertRaises(PermissionError):
+            gate.approve(operation, review_id, viewer, viewer_session, "wrong")
+        with self.assertRaisesRegex(ValueError, "Review this exact plan"):
+            gate.approve(operation, str(uuid.uuid4()), viewer, viewer_session, PASSWORD)
+
+        gate.approve(operation, review_id, owner, owner_session, PASSWORD)
+        with (
+            self.db.transaction() as cursor,
+            self.assertRaisesRegex(PermissionError, "Both participants"),
+        ):
+            gate.require_approvals(cursor, operation, review_id, owner, owner_session)
+        gate.approve(operation, review_id, viewer, viewer_session, PASSWORD)
+        with self.db.transaction() as cursor:
+            approved = gate.require_approvals(
+                cursor, operation, review_id, owner, owner_session
+            )
+            self.assertEqual(approved["collisionChoices"], plan.collision_choices)
+            with self.assertRaisesRegex(PermissionError, "Only the source"):
+                gate.require_approvals(
+                    cursor, operation, review_id, viewer, viewer_session
+                )
+
+        plan.collision_choices["favorite"] = "source"
+        with (
+            self.db.transaction() as cursor,
+            self.assertRaisesRegex(ValueError, "plan changed"),
+        ):
+            gate.require_approvals(cursor, operation, review_id, owner, owner_session)
+        plan.collision_choices["favorite"] = "destination"
+        gate.approve(operation, review_id, viewer, viewer_session, PASSWORD)
+        self.db.execute(
+            "UPDATE account_consolidation_approvals SET expires_at='2000' WHERE participant_id=?",
+            (viewer,),
+        )
+        with (
+            self.db.transaction() as cursor,
+            self.assertRaisesRegex(PermissionError, "Both participants"),
+        ):
+            gate.require_approvals(cursor, operation, review_id, owner, owner_session)
+        gate.approve(operation, review_id, viewer, viewer_session, PASSWORD)
+        account.revoke(viewer_session)
+        with (
+            self.db.transaction() as cursor,
+            self.assertRaisesRegex(PermissionError, "Both participants"),
+        ):
+            gate.require_approvals(cursor, operation, review_id, owner, owner_session)
+        self.assertEqual(account.role_for_user(owner), "root")
+        self.assertEqual(account.role_for_user(viewer), "member")
 
     def test_preparation_is_idempotent_cancellable_and_does_not_move_data(self):
         owner, viewer = self.ids["owner"], self.ids["viewer"]

@@ -10,7 +10,10 @@ import uuid
 from datetime import datetime, timedelta, timezone
 from typing import ClassVar
 
-from app.account_consolidation_scope import server_scope_digest
+from app.account_consolidation_scope import (
+    require_current_preparation,
+    server_scope_digest,
+)
 from app.config import Config
 from app.models.metadata import _fernet
 from app.passwords import password_hash_is_supported, password_hasher, verify_password
@@ -1000,6 +1003,18 @@ class Account:
             if (
                 not disabled
                 and cursor.execute(
+                    "SELECT 1 FROM sqlite_master WHERE type='table' "
+                    "AND name='account_consolidation_receipts'"
+                ).fetchone()
+                and cursor.execute(
+                    "SELECT 1 FROM account_consolidation_receipts WHERE source_id=?",
+                    (user_id,),
+                ).fetchone()
+            ):
+                raise ValueError("This account was retired by a completed consolidation.")
+            if (
+                not disabled
+                and cursor.execute(
                     "SELECT 1 FROM legacy_admin_identities WHERE user_id=? AND requires_password_reset=1",
                     (user_id,),
                 ).fetchone()
@@ -1116,16 +1131,19 @@ class Account:
     @staticmethod
     def _require_consolidation_session(
         cursor, actor_id: str, session_token: str
-    ) -> None:
+    ) -> str:
         now = _iso()
-        if (
-            not session_token
-            or not cursor.execute(
-                "SELECT 1 FROM user_sessions WHERE user_id=? AND token_hash=? AND revoked_at IS NULL AND access_expires_at>? AND expires_at>?",
-                (actor_id, _token_hash(session_token), now, now),
-            ).fetchone()
-        ):
+        if not session_token:
             raise PermissionError("Administrator session is no longer valid.")
+        row = cursor.execute(
+            "SELECT s.id FROM user_sessions s JOIN users u ON u.id=s.user_id AND u.disabled=0 "
+            "WHERE s.user_id=? AND s.token_hash=? AND s.revoked_at IS NULL "
+            "AND s.access_expires_at>? AND s.expires_at>?",
+            (actor_id, _token_hash(session_token), now, now),
+        ).fetchone()
+        if not row:
+            raise PermissionError("Administrator session is no longer valid.")
+        return row[0]
 
     def preview_legacy_consolidation(
         self,
@@ -1396,49 +1414,7 @@ class Account:
             raise ValueError("Unsupported consolidation preparation version.")
         with self.db.transaction() as cursor:
             self._require_consolidation_session(cursor, user_id, session_token)
-            row = cursor.execute(
-                "SELECT p.source_id,p.destination_id,p.server_scope_digest FROM account_consolidation_preparations p "
-                "JOIN offline_server o ON o.id=1 AND o.instance_id=p.server_id "
-                "JOIN users s ON s.id=p.source_id AND s.role='root' AND s.disabled=0 "
-                "JOIN users d ON d.id=p.destination_id AND d.role='member' AND d.disabled=0 "
-                "JOIN legacy_admin_identities l ON l.user_id=s.id "
-                "WHERE p.id=? AND (p.source_id=? OR p.destination_id=?) "
-                "AND p.cancelled_at IS NULL AND p.expires_at>?",
-                (operation_id, user_id, user_id, _iso()),
-            ).fetchone()
-            if not row:
-                raise KeyError("Preparation not found.")
-            source_id, destination_id, reviewed_scope = row
-            for participant in (source_id, destination_id):
-                snapshot = cursor.execute(
-                    "SELECT history_epoch,privacy_epoch FROM account_consolidation_epoch_snapshots WHERE preparation_id=? AND participant_id=?",
-                    (operation_id, participant),
-                ).fetchone()
-                current = cursor.execute(
-                    "SELECT history_epoch,privacy_epoch FROM account_sync_epochs WHERE user_id=?",
-                    (participant,),
-                ).fetchone() or (0, 0)
-                if snapshot is None or snapshot != current:
-                    raise ValueError(
-                        "Account privacy state changed; start a new preparation."
-                    )
-                sync_snapshot = cursor.execute(
-                    "SELECT device_id,sequence FROM account_consolidation_sync_snapshots "
-                    "WHERE preparation_id=? AND participant_id=? ORDER BY device_id",
-                    (operation_id, participant),
-                ).fetchall()
-                sync_current = cursor.execute(
-                    "SELECT device_id,sequence FROM account_sync_devices WHERE user_id=? ORDER BY device_id",
-                    (participant,),
-                ).fetchall()
-                if sync_snapshot != sync_current:
-                    raise ValueError(
-                        "Account synchronization state changed; start a new preparation."
-                    )
-            if reviewed_scope != server_scope_digest(cursor, source_id, destination_id):
-                raise ValueError(
-                    "Account transfer scope changed; start a new preparation."
-                )
+            require_current_preparation(cursor, operation_id, user_id, _iso())
             device = cursor.execute(
                 "SELECT d.id,d.device_key FROM user_sessions s JOIN user_devices d ON d.id=s.device_id AND d.user_id=s.user_id "
                 "WHERE s.user_id=? AND s.token_hash=?",

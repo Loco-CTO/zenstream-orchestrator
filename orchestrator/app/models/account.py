@@ -10,6 +10,7 @@ import uuid
 from datetime import datetime, timedelta, timezone
 from typing import ClassVar
 
+from app.account_consolidation_scope import server_scope_digest
 from app.config import Config
 from app.models.metadata import _fernet
 from app.passwords import password_hash_is_supported, password_hasher, verify_password
@@ -1342,8 +1343,8 @@ class Account:
                 None,
             )
             cursor.execute(
-                "INSERT INTO account_consolidation_preparations(id,request_id,server_id,source_id,destination_id,created_at,expires_at,cancelled_at) VALUES(?,?,?,?,?,?,?,?)",
-                row,
+                "INSERT INTO account_consolidation_preparations(id,request_id,server_id,source_id,destination_id,created_at,expires_at,cancelled_at,server_scope_digest) VALUES(?,?,?,?,?,?,?,?,?)",
+                (*row, server_scope_digest(cursor, actor_id, target[0])),
             )
             for participant in (actor_id, target[0]):
                 epochs = cursor.execute(
@@ -1396,7 +1397,7 @@ class Account:
         with self.db.transaction() as cursor:
             self._require_consolidation_session(cursor, user_id, session_token)
             row = cursor.execute(
-                "SELECT p.id,p.source_id,p.destination_id FROM account_consolidation_preparations p "
+                "SELECT p.source_id,p.destination_id,p.server_scope_digest FROM account_consolidation_preparations p "
                 "JOIN offline_server o ON o.id=1 AND o.instance_id=p.server_id "
                 "JOIN users s ON s.id=p.source_id AND s.role='root' AND s.disabled=0 "
                 "JOIN users d ON d.id=p.destination_id AND d.role='member' AND d.disabled=0 "
@@ -1407,7 +1408,8 @@ class Account:
             ).fetchone()
             if not row:
                 raise KeyError("Preparation not found.")
-            for participant in row[1:]:
+            source_id, destination_id, reviewed_scope = row
+            for participant in (source_id, destination_id):
                 snapshot = cursor.execute(
                     "SELECT history_epoch,privacy_epoch FROM account_consolidation_epoch_snapshots WHERE preparation_id=? AND participant_id=?",
                     (operation_id, participant),
@@ -1433,6 +1435,10 @@ class Account:
                     raise ValueError(
                         "Account synchronization state changed; start a new preparation."
                     )
+            if reviewed_scope != server_scope_digest(cursor, source_id, destination_id):
+                raise ValueError(
+                    "Account transfer scope changed; start a new preparation."
+                )
             device = cursor.execute(
                 "SELECT d.id,d.device_key FROM user_sessions s JOIN user_devices d ON d.id=s.device_id AND d.user_id=s.user_id "
                 "WHERE s.user_id=? AND s.token_hash=?",

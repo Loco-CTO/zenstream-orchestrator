@@ -1089,6 +1089,52 @@ class UnifiedAccountRouteTest(unittest.TestCase):
             401,
         )
 
+    def test_observation_rejects_same_count_server_changes(self):
+        owner, viewer = self.ids["owner"], self.ids["viewer"]
+        self.db.execute(
+            "INSERT INTO legacy_admin_identities(username,user_id,requires_password_reset) VALUES('legacy-owner',?,0)",
+            (owner,),
+        )
+        self.db.execute(
+            "INSERT INTO offline_selections(id,user_id,root_id,root_type,language,state,created_at) "
+            "VALUES('reviewed-selection',?,'root','movie','en','ready',CURRENT_TIMESTAMP)",
+            (owner,),
+        )
+        account = Account(self.db)
+        owner_token = account.create_session(owner, {"deviceId": "owner-device"})[
+            "token"
+        ]
+        viewer_token = account.create_session(viewer, {"deviceId": "viewer-device"})[
+            "token"
+        ]
+        preparation = account.prepare_legacy_consolidation(
+            owner, PASSWORD, "viewer", PASSWORD, str(uuid.uuid4()), owner_token
+        )
+        operation_id = preparation["operationId"]
+        self.db.execute(
+            "UPDATE offline_selections SET language='ja' WHERE id='reviewed-selection'"
+        )
+        response = self.client.post(
+            f"/api/account/consolidation-preparations/{operation_id}/observe",
+            headers={"Authorization": "Bearer " + viewer_token},
+            json={"version": 1},
+        )
+        self.assertEqual(response.status_code, 409, response.text)
+        self.assertIn("Account transfer scope changed", response.json()["detail"])
+        self.assertEqual(
+            self.db.read_execute(
+                "SELECT COUNT(*) FROM account_consolidation_observations WHERE preparation_id=?",
+                (operation_id,),
+            ),
+            [(0,)],
+        )
+        self.assertEqual(
+            self.db.read_execute(
+                "SELECT user_id,language FROM offline_selections WHERE id='reviewed-selection'"
+            ),
+            [(owner, "ja")],
+        )
+
     def test_observation_rejects_privacy_or_history_changes_for_either_participant(
         self,
     ):

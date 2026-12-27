@@ -14,6 +14,12 @@ from pathlib import Path
 from typing import Annotated
 
 from app import deezer_artwork, licensed_artwork, utaite_artwork
+from app.account_consolidation_devices import (
+    NativeRecoveryRequest,
+    NativeStageRequest,
+    recover_native_plan,
+    submit_native_stage,
+)
 from app.account_consolidation_review import AccountConsolidationReview
 from app.account_consolidation_transfer import AccountConsolidationTransfer
 from app.artwork_variants import (
@@ -93,6 +99,7 @@ from fastapi import (
     WebSocketDisconnect,
 )
 from fastapi.responses import FileResponse, JSONResponse, Response, StreamingResponse
+from pydantic import ValidationError
 from starlette.background import BackgroundTask
 
 from api.zenstream.library_routes import authenticate_admin_request
@@ -875,6 +882,44 @@ async def review_consolidation(operation_id: str, request: Request):
     )
 
 
+@router.post("/api/account/consolidation-preparations/{operation_id}/stage")
+async def stage_consolidation_device(operation_id: str, request: Request):
+    account, token = await _require_consolidation_writer(request)
+    data = await _bounded_json_object(request, limit=262144)
+    try:
+        stage = NativeStageRequest.model_validate(data)
+    except ValidationError as error:
+        raise HTTPException(422, "Invalid native transfer stage.") from error
+    return await _run_consolidation_write(
+        run_control,
+        submit_native_stage,
+        Account(),
+        account["id"],
+        token,
+        operation_id,
+        stage,
+    )
+
+
+@router.post("/api/account/consolidation-preparations/{operation_id}/recover-device")
+async def recover_consolidation_device(operation_id: str, request: Request):
+    account, token = await _require_consolidation_writer(request)
+    data = await _bounded_json_object(request)
+    try:
+        proof = NativeRecoveryRequest.model_validate(data)
+    except ValidationError as error:
+        raise HTTPException(422, "Invalid native transfer recovery request.") from error
+    return await _run_consolidation_write(
+        run_control,
+        recover_native_plan,
+        Account(),
+        account["id"],
+        token,
+        operation_id,
+        proof,
+    )
+
+
 @router.post("/api/account/consolidation-preparations/{operation_id}/approve")
 async def approve_consolidation(operation_id: str, request: Request):
     account, token = await _require_consolidation_writer(request)
@@ -913,6 +958,7 @@ async def commit_consolidation(operation_id: str, request: Request):
         review_id,
         account["id"],
         token,
+        True,
     )
 
 

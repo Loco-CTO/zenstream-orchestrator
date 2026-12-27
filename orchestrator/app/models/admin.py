@@ -29,6 +29,7 @@ class Admin:
         legacy_username: bool = False,
         supports_refresh: bool = True,
         ip_address: str | None = None,
+        browser: bool = False,
     ) -> tuple[dict, dict] | None:
         username = self.username
         if legacy_username:
@@ -43,6 +44,7 @@ class Admin:
         return self.accounts.login_session(
             username,
             password,
+            device_metadata={"deviceId": "browser-server"} if browser else None,
             ip_address=ip_address,
             supports_refresh=supports_refresh,
             require_administrator=True,

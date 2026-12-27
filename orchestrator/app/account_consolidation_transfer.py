@@ -205,8 +205,17 @@ class AccountConsolidationTransfer:
         self.review = review
         self.account = review.account
 
-    def commit(self, operation_id, review_id, participant, session_token):
+    def commit(
+        self,
+        operation_id,
+        review_id,
+        participant,
+        session_token,
+        require_device_recovery=False,
+    ):
         """Commit a live approved plan and save its receipt in the same write."""
+        from app.account_consolidation_devices import persist_committed_native_plans
+
         with self.account.db.transaction() as cursor:
             plan = self.review.require_approvals(
                 cursor, operation_id, review_id, participant, session_token
@@ -278,6 +287,15 @@ class AccountConsolidationTransfer:
                     json.dumps(summary, sort_keys=True),
                 ),
             )
+            persisted = persist_committed_native_plans(
+                cursor, operation_id, review_id, plan
+            )
+            if require_device_recovery and (
+                not persisted or persisted != len(plan["deviceChanges"])
+            ):
+                raise ValueError(
+                    "A recoverable native stage is required for every device."
+                )
         return self._receipt(
             operation_id, plan["serverInstanceId"], destination, now, summary
         )

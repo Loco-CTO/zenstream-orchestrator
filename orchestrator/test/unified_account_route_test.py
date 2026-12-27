@@ -1030,30 +1030,62 @@ class UnifiedAccountRouteTest(unittest.TestCase):
             record_verified_native_stage(
                 account, owner, owner_session, replace(native_stage, receipt_id=None)
             )
-        record_verified_native_stage(account, owner, owner_session, native_stage)
+        native_proof = {
+            "version": 1,
+            "serverInstanceId": server_id,
+            "deviceId": "installation",
+            "stageId": str(native_stage.stage_id),
+            "stageSecret": "a" * 64,
+        }
+        source_body = {
+            **native_proof,
+            "syncDeviceId": "installation",
+            "sequence": 1,
+            "acknowledgedOperationId": first["operations"][0]["id"],
+            "inventoryDigest": "0" * 64,
+            "collisions": {"overlap": "keep-source"},
+        }
+        response = post("stage", owner_session, source_body)
+        self.assertEqual(response.status_code, 200, response.text)
+        self.assertEqual(response.json()["state"], "staged")
+        self.assertNotIn("stageSecret", response.json())
         self.assertEqual(sync(owner_session, first).status_code, 200)
         blocked = sync(owner_session, sync_operation(2))
         self.assertEqual(blocked.status_code, 409)
         self.assertEqual(blocked.json()["detail"]["code"], "consolidation_sync_staged")
         with self.assertRaisesRegex(ValueError, "reconciliation is incomplete"):
             gate.review(operation, owner, owner_session)
-        destination_stage = replace(native_stage, sequence=0, receipt_id=None)
-        record_verified_native_stage(
-            account,
-            viewer,
-            viewer_session,
-            replace(destination_stage, collisions=(("overlap", "keep-destination"),)),
+        destination_body = {
+            **source_body,
+            "sequence": 0,
+            "acknowledgedOperationId": None,
+        }
+        self.assertEqual(
+            post(
+                "stage",
+                viewer_session,
+                {**destination_body, "collisions": {"overlap": "keep-destination"}},
+            ).status_code,
+            200,
         )
         with self.assertRaisesRegex(ValueError, "reconciliation is incomplete"):
             gate.review(operation, owner, owner_session)
-        record_verified_native_stage(account, viewer, viewer_session, destination_stage)
+        self.assertEqual(
+            post("stage", viewer_session, destination_body).status_code, 200
+        )
+        self.assertEqual(
+            post("recover-device", viewer_session, native_proof).json()["state"],
+            "pending",
+        )
         account.revoke(viewer_session)
         with self.assertRaisesRegex(ValueError, "reconciliation is incomplete"):
             gate.review(operation, owner, owner_session)
         viewer_session = account.create_session(viewer, device_metadata=metadata)[
             "token"
         ]
-        record_verified_native_stage(account, viewer, viewer_session, destination_stage)
+        self.assertEqual(
+            post("stage", viewer_session, destination_body).status_code, 200
+        )
         response = post("review", owner_session)
         self.assertEqual(response.status_code, 200, response.text)
         review = response.json()
@@ -1092,6 +1124,148 @@ class UnifiedAccountRouteTest(unittest.TestCase):
         )
         self.assertEqual(recovery.json(), receipt)
         self.assertEqual(sync(owner_session, sync_operation(2)).status_code, 401)
+        self.assertEqual(
+            post("recover-device", viewer_session, native_proof).status_code, 401
+        )
+        self.assertEqual(
+            post(
+                "recover-device",
+                fresh_session,
+                {**native_proof, "stageSecret": "b" * 64},
+            ).status_code,
+            404,
+        )
+        self.assertEqual(
+            post(
+                "recover-device",
+                fresh_session,
+                {**native_proof, "stageId": str(uuid.uuid4())},
+            ).status_code,
+            404,
+        )
+        other_device = account.create_session(
+            viewer, device_metadata={**metadata, "deviceId": "different-installation"}
+        )["token"]
+        self.assertEqual(
+            post("recover-device", other_device, native_proof).status_code, 404
+        )
+        unrelated = account.create_session(
+            self.ids["manager"], device_metadata=metadata
+        )["token"]
+        self.assertEqual(
+            post("recover-device", unrelated, native_proof).status_code, 404
+        )
+        device_recovery = post("recover-device", fresh_session, native_proof)
+        self.assertEqual(device_recovery.status_code, 200, device_recovery.text)
+        self.assertEqual(
+            device_recovery.json(),
+            {
+                "version": 1,
+                "state": "committed",
+                "operationId": operation,
+                "reviewId": review_id,
+                "serverInstanceId": server_id,
+                "sourceAccountId": owner,
+                "destinationAccountId": viewer,
+                "deviceId": "installation",
+                "stageId": native_proof["stageId"],
+                "inventoryDigest": source_body["inventoryDigest"],
+                "collisions": source_body["collisions"],
+                "sourceCursor": {
+                    "deviceId": "installation",
+                    "sequence": 1,
+                    "acknowledgedOperationId": source_body["acknowledgedOperationId"],
+                },
+                "destinationCursor": {
+                    "deviceId": "installation",
+                    "sequence": 0,
+                    "acknowledgedOperationId": None,
+                },
+            },
+        )
+
+    def test_native_recovery_releases_only_on_authenticated_terminal_preparation(self):
+        owner, viewer = self.ids["owner"], self.ids["viewer"]
+        self.db.execute(
+            "INSERT INTO legacy_admin_identities(username,user_id,requires_password_reset) "
+            "VALUES('legacy-owner',?,0)",
+            (owner,),
+        )
+        self.login("owner", admin=True)
+        self.assertEqual(
+            self.db.read_execute(
+                "SELECT device_key FROM user_devices WHERE user_id=?", (owner,)
+            ),
+            [("browser-server",)],
+        )
+        account = Account(self.db)
+        metadata = {"deviceId": "installation", "clientName": "ZenStream Android"}
+        viewer_session = account.create_session(viewer, device_metadata=metadata)[
+            "token"
+        ]
+
+        for state in ("expired", "cancelled"):
+            with self.subTest(state=state):
+                prepared = self.client.post(
+                    "/api/admin/accounts/consolidation-preparations",
+                    json={
+                        "currentPassword": PASSWORD,
+                        "targetUsername": "viewer",
+                        "targetPassword": PASSWORD,
+                        "requestId": str(uuid.uuid4()),
+                    },
+                )
+                self.assertEqual(prepared.status_code, 200, prepared.text)
+                current = prepared.json()
+                operation = current["operationId"]
+                path = f"/api/account/consolidation-preparations/{operation}"
+                proof = {
+                    "version": 1,
+                    "serverInstanceId": current["serverInstanceId"],
+                    "deviceId": "installation",
+                    "stageId": str(uuid.uuid4()),
+                    "stageSecret": "b" * 64,
+                }
+                bearer = {"Authorization": f"Bearer {viewer_session}"}
+                staged = self.client.post(
+                    f"{path}/stage",
+                    headers=bearer,
+                    json={
+                        **proof,
+                        "syncDeviceId": "installation",
+                        "sequence": 0,
+                        "acknowledgedOperationId": None,
+                        "inventoryDigest": "a" * 64,
+                        "collisions": {},
+                    },
+                )
+                self.assertEqual(staged.status_code, 200, staged.text)
+                self.db.execute(
+                    "UPDATE account_consolidation_native_stages SET expires_at='2000' "
+                    "WHERE preparation_id=?",
+                    (operation,),
+                )
+                initial = self.client.post(
+                    f"{path}/recover-device", headers=bearer, json=proof
+                )
+                self.assertEqual(initial.json()["state"], "pending")
+                if state == "expired":
+                    self.db.execute(
+                        "UPDATE account_consolidation_preparations SET expires_at='2000' WHERE id=?",
+                        (operation,),
+                    )
+                else:
+                    cancel = self.client.post(
+                        f"/api/admin/accounts/consolidation-preparations/{operation}/cancel",
+                        json={"currentPassword": PASSWORD},
+                    )
+                    self.assertEqual(cancel.status_code, 200, cancel.text)
+                recover = self.client.post(
+                    f"{path}/recover-device", headers=bearer, json=proof
+                )
+                self.assertEqual(recover.status_code, 200, recover.text)
+                self.assertEqual(recover.json()["state"], state)
+                self.assertNotIn("sourceCursor", recover.json())
 
     def test_desktop_continuity_binds_only_latest_exact_ack_and_freezes_original_queue(
         self,

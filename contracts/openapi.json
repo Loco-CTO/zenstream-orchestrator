@@ -9099,6 +9099,378 @@
         "title": "MusicTracksResponse",
         "type": "object"
       },
+      "NativeRecoveryCommitted": {
+        "properties": {
+          "collisions": {
+            "additionalProperties": {
+              "enum": [
+                "keep-source",
+                "keep-destination"
+              ],
+              "type": "string"
+            },
+            "propertyNames": {
+              "maxLength": 200,
+              "minLength": 1
+            },
+            "title": "Collisions",
+            "type": "object"
+          },
+          "destinationAccountId": {
+            "maxLength": 200,
+            "minLength": 1,
+            "title": "Destinationaccountid",
+            "type": "string"
+          },
+          "destinationCursor": {
+            "$ref": "#/components/schemas/NativeRecoveryCursor"
+          },
+          "deviceId": {
+            "maxLength": 200,
+            "minLength": 1,
+            "title": "Deviceid",
+            "type": "string"
+          },
+          "inventoryDigest": {
+            "examples": [
+              "0000000000000000000000000000000000000000000000000000000000000000"
+            ],
+            "pattern": "^[a-f0-9]{64}$",
+            "title": "Inventorydigest",
+            "type": "string"
+          },
+          "operationId": {
+            "format": "uuid",
+            "title": "Operationid",
+            "type": "string"
+          },
+          "reviewId": {
+            "format": "uuid",
+            "title": "Reviewid",
+            "type": "string"
+          },
+          "serverInstanceId": {
+            "maxLength": 200,
+            "minLength": 1,
+            "title": "Serverinstanceid",
+            "type": "string"
+          },
+          "sourceAccountId": {
+            "maxLength": 200,
+            "minLength": 1,
+            "title": "Sourceaccountid",
+            "type": "string"
+          },
+          "sourceCursor": {
+            "$ref": "#/components/schemas/NativeRecoveryCursor"
+          },
+          "stageId": {
+            "format": "uuid",
+            "title": "Stageid",
+            "type": "string"
+          },
+          "state": {
+            "const": "committed",
+            "title": "State",
+            "type": "string"
+          },
+          "version": {
+            "const": 1,
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "version",
+          "state",
+          "operationId",
+          "reviewId",
+          "serverInstanceId",
+          "sourceAccountId",
+          "destinationAccountId",
+          "deviceId",
+          "stageId",
+          "inventoryDigest",
+          "collisions",
+          "sourceCursor",
+          "destinationCursor"
+        ],
+        "title": "NativeRecoveryCommitted",
+        "type": "object"
+      },
+      "NativeRecoveryCursor": {
+        "properties": {
+          "acknowledgedOperationId": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Acknowledgedoperationid"
+          },
+          "deviceId": {
+            "maxLength": 200,
+            "minLength": 1,
+            "title": "Deviceid",
+            "type": "string"
+          },
+          "sequence": {
+            "title": "Sequence",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "deviceId",
+          "sequence",
+          "acknowledgedOperationId"
+        ],
+        "title": "NativeRecoveryCursor",
+        "type": "object"
+      },
+      "NativeRecoveryRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "deviceId": {
+            "maxLength": 200,
+            "minLength": 1,
+            "title": "Deviceid",
+            "type": "string"
+          },
+          "serverInstanceId": {
+            "maxLength": 200,
+            "minLength": 1,
+            "title": "Serverinstanceid",
+            "type": "string"
+          },
+          "stageId": {
+            "format": "uuid",
+            "title": "Stageid",
+            "type": "string"
+          },
+          "stageSecret": {
+            "examples": [
+              "0000000000000000000000000000000000000000000000000000000000000000"
+            ],
+            "pattern": "^[a-f0-9]{64}$",
+            "title": "Stagesecret",
+            "type": "string"
+          },
+          "version": {
+            "const": 1,
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "version",
+          "serverInstanceId",
+          "deviceId",
+          "stageId",
+          "stageSecret"
+        ],
+        "title": "NativeRecoveryRequest",
+        "type": "object"
+      },
+      "NativeRecoveryResponse": {
+        "anyOf": [
+          {
+            "$ref": "#/components/schemas/NativeRecoveryCommitted"
+          },
+          {
+            "$ref": "#/components/schemas/NativeRecoveryStatus"
+          }
+        ],
+        "title": "NativeRecoveryResponse"
+      },
+      "NativeRecoveryStatus": {
+        "properties": {
+          "destinationAccountId": {
+            "maxLength": 200,
+            "minLength": 1,
+            "title": "Destinationaccountid",
+            "type": "string"
+          },
+          "deviceId": {
+            "maxLength": 200,
+            "minLength": 1,
+            "title": "Deviceid",
+            "type": "string"
+          },
+          "operationId": {
+            "format": "uuid",
+            "title": "Operationid",
+            "type": "string"
+          },
+          "serverInstanceId": {
+            "maxLength": 200,
+            "minLength": 1,
+            "title": "Serverinstanceid",
+            "type": "string"
+          },
+          "stageId": {
+            "format": "uuid",
+            "title": "Stageid",
+            "type": "string"
+          },
+          "state": {
+            "enum": [
+              "pending",
+              "cancelled",
+              "expired"
+            ],
+            "title": "State",
+            "type": "string"
+          },
+          "version": {
+            "const": 1,
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "version",
+          "state",
+          "operationId",
+          "serverInstanceId",
+          "destinationAccountId",
+          "deviceId",
+          "stageId"
+        ],
+        "title": "NativeRecoveryStatus",
+        "type": "object"
+      },
+      "NativeStageRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "acknowledgedOperationId": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Acknowledgedoperationid"
+          },
+          "collisions": {
+            "additionalProperties": {
+              "enum": [
+                "keep-source",
+                "keep-destination"
+              ],
+              "type": "string"
+            },
+            "maxProperties": 1000,
+            "propertyNames": {
+              "maxLength": 200,
+              "minLength": 1
+            },
+            "title": "Collisions",
+            "type": "object"
+          },
+          "deviceId": {
+            "maxLength": 200,
+            "minLength": 1,
+            "title": "Deviceid",
+            "type": "string"
+          },
+          "inventoryDigest": {
+            "examples": [
+              "0000000000000000000000000000000000000000000000000000000000000000"
+            ],
+            "pattern": "^[a-f0-9]{64}$",
+            "title": "Inventorydigest",
+            "type": "string"
+          },
+          "sequence": {
+            "maximum": 9223372036854775807,
+            "minimum": 0,
+            "title": "Sequence",
+            "type": "integer"
+          },
+          "serverInstanceId": {
+            "maxLength": 200,
+            "minLength": 1,
+            "title": "Serverinstanceid",
+            "type": "string"
+          },
+          "stageId": {
+            "format": "uuid",
+            "title": "Stageid",
+            "type": "string"
+          },
+          "stageSecret": {
+            "examples": [
+              "0000000000000000000000000000000000000000000000000000000000000000"
+            ],
+            "pattern": "^[a-f0-9]{64}$",
+            "title": "Stagesecret",
+            "type": "string"
+          },
+          "syncDeviceId": {
+            "maxLength": 200,
+            "minLength": 1,
+            "title": "Syncdeviceid",
+            "type": "string"
+          },
+          "version": {
+            "const": 1,
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "version",
+          "serverInstanceId",
+          "deviceId",
+          "stageId",
+          "stageSecret",
+          "syncDeviceId",
+          "sequence",
+          "acknowledgedOperationId",
+          "inventoryDigest",
+          "collisions"
+        ],
+        "title": "NativeStageRequest",
+        "type": "object"
+      },
+      "NativeStageResponse": {
+        "properties": {
+          "expiresAt": {
+            "title": "Expiresat",
+            "type": "string"
+          },
+          "stageId": {
+            "format": "uuid",
+            "title": "Stageid",
+            "type": "string"
+          },
+          "state": {
+            "const": "staged",
+            "title": "State",
+            "type": "string"
+          },
+          "version": {
+            "const": 1,
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "version",
+          "state",
+          "stageId",
+          "expiresAt"
+        ],
+        "title": "NativeStageResponse",
+        "type": "object"
+      },
       "Notification": {
         "additionalProperties": true,
         "properties": {
@@ -15906,6 +16278,140 @@
         ]
       }
     },
+    "/api/account/consolidation-preparations/{operation_id}/recover-device": {
+      "post": {
+        "description": "Checks the authenticated destination account, its registered installation and the exact stage secret. Returns committed instructions or the scoped preparation status.",
+        "operationId": "post_api_account_consolidation_preparations_by_operation_id_recover_device",
+        "parameters": [
+          {
+            "description": "operation_id value supplied in the path component.",
+            "in": "path",
+            "name": "operation_id",
+            "required": true,
+            "schema": {
+              "title": "Operation Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NativeRecoveryRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NativeRecoveryResponse"
+                }
+              }
+            },
+            "description": "The operation completed successfully."
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is malformed or contains an unsupported value."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Authentication is required or the supplied credential has expired."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The authenticated principal is not allowed to perform this operation."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The requested resource is not available to this principal."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The resource is in conflict or the supplied revision is stale."
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request body is too large."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "example": {
+                  "detail": [
+                    {
+                      "loc": [
+                        "query",
+                        "page"
+                      ],
+                      "msg": "Input should be greater than or equal to 1",
+                      "type": "greater_than_equal"
+                    }
+                  ]
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ValidationErrorResponse"
+                }
+              }
+            },
+            "description": "Request validation failed."
+          }
+        },
+        "security": [
+          {
+            "UserBearerAuth": []
+          },
+          {
+            "UserSessionCookie": []
+          }
+        ],
+        "summary": "Recover a committed plan for the authenticated destination device",
+        "tags": [
+          "Account & Preferences"
+        ]
+      }
+    },
     "/api/account/consolidation-preparations/{operation_id}/review": {
       "post": {
         "description": "Returns the immutable plan only to the authenticated participants once the server verifies staged device and queue coverage.",
@@ -15993,6 +16499,140 @@
           }
         ],
         "summary": "Review a verified account consolidation plan",
+        "tags": [
+          "Account & Preferences"
+        ]
+      }
+    },
+    "/api/account/consolidation-preparations/{operation_id}/stage": {
+      "post": {
+        "description": "Requires a registered native session with the exact acknowledged cursor. The client must persist its local journal before requesting the server write barrier.",
+        "operationId": "post_api_account_consolidation_preparations_by_operation_id_stage",
+        "parameters": [
+          {
+            "description": "operation_id value supplied in the path component.",
+            "in": "path",
+            "name": "operation_id",
+            "required": true,
+            "schema": {
+              "title": "Operation Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NativeStageRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NativeStageResponse"
+                }
+              }
+            },
+            "description": "The operation completed successfully."
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is malformed or contains an unsupported value."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Authentication is required or the supplied credential has expired."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The authenticated principal is not allowed to perform this operation."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The requested resource is not available to this principal."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The resource is in conflict or the supplied revision is stale."
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request body is too large."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "example": {
+                  "detail": [
+                    {
+                      "loc": [
+                        "query",
+                        "page"
+                      ],
+                      "msg": "Input should be greater than or equal to 1",
+                      "type": "greater_than_equal"
+                    }
+                  ]
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ValidationErrorResponse"
+                }
+              }
+            },
+            "description": "Request validation failed."
+          }
+        },
+        "security": [
+          {
+            "UserBearerAuth": []
+          },
+          {
+            "UserSessionCookie": []
+          }
+        ],
+        "summary": "Freeze the acknowledged sync cursor for a native device",
         "tags": [
           "Account & Preferences"
         ]

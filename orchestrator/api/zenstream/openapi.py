@@ -18,6 +18,13 @@ from uuid import UUID
 from app.account_consolidation_devices import (
     DesktopSyncBindingRequest,
     DesktopSyncBindingResponse,
+    NativeRecoveryCommitted,
+    NativeRecoveryCursor,
+    NativeRecoveryRequest,
+    NativeRecoveryResponse,
+    NativeRecoveryStatus,
+    NativeStageRequest,
+    NativeStageResponse,
 )
 from app.models.syncplay import SYNCPLAY_PLAYBACK_RATES
 from app.offline_assets import OfflineAssetRequest, OfflineAssetResponse
@@ -2003,6 +2010,13 @@ DOC_MODELS: tuple[type[BaseModel], ...] = (
     OfflineCapabilities,
     DesktopSyncBindingRequest,
     DesktopSyncBindingResponse,
+    NativeRecoveryCommitted,
+    NativeRecoveryCursor,
+    NativeRecoveryRequest,
+    NativeRecoveryResponse,
+    NativeRecoveryStatus,
+    NativeStageRequest,
+    NativeStageResponse,
     ErrorResponse,
     ValidationErrorItem,
     ValidationErrorResponse,
@@ -2648,6 +2662,14 @@ _SUMMARY_OVERRIDES = {
         "/api/account/consolidation-preparations/{operation_id}/observe",
     ): "Record non-authorizing preparation observation",
     (
+        "POST",
+        "/api/account/consolidation-preparations/{operation_id}/stage",
+    ): "Freeze the acknowledged sync cursor for a native device",
+    (
+        "POST",
+        "/api/account/consolidation-preparations/{operation_id}/recover-device",
+    ): "Recover a committed plan for the authenticated destination device",
+    (
         "GET",
         "/api/account/consolidation-preparations/{operation_id}/receipt",
     ): "Recover a committed account consolidation receipt",
@@ -3056,6 +3078,10 @@ def _description_for(tag: str, method: str, path: str, summary: str) -> str:
         return "Binds the current authenticated Desktop installation to its existing sync ID after verifying the latest exact acknowledgement proof. This does not replay or rekey the queue or authorize a transfer by itself."
     if path == "/api/account/consolidation-preparations/{operation_id}/observe":
         return "Records an observation by the authenticated participant's session-associated device. This is not consent, a transfer grant, or evidence that all devices observed."
+    if path == "/api/account/consolidation-preparations/{operation_id}/stage":
+        return "Requires a registered native session with the exact acknowledged cursor. The client must persist its local journal before requesting the server write barrier."
+    if path == "/api/account/consolidation-preparations/{operation_id}/recover-device":
+        return "Checks the authenticated destination account, its registered installation and the exact stage secret. Returns committed instructions or the scoped preparation status."
     if path == "/api/account/consolidation-preparations/{operation_id}/receipt":
         return "Returns committed server transfer status only to the authenticated surviving account on the same server. The receipt does not grant access to any device-local data."
     if path == "/api/account/consolidation-preparations/{operation_id}/review":
@@ -3182,6 +3208,14 @@ _REQUEST_MODELS: dict[tuple[str, str], type[BaseModel]] = {
     ("POST", "/api/offline/selections"): OfflineSelectionRequest,
     ("POST", "/api/account/sync"): AccountSyncRequest,
     ("POST", "/api/account/consolidation-device-binding"): DesktopSyncBindingRequest,
+    (
+        "POST",
+        "/api/account/consolidation-preparations/{operation_id}/stage",
+    ): NativeStageRequest,
+    (
+        "POST",
+        "/api/account/consolidation-preparations/{operation_id}/recover-device",
+    ): NativeRecoveryRequest,
     ("POST", "/api/auth/login"): CredentialsRequest,
     ("POST", "/api/auth/browser-login"): CredentialsRequest,
     ("POST", "/api/auth/refresh"): RefreshRequest,
@@ -3376,6 +3410,14 @@ _RESPONSE_MODELS: dict[tuple[str, str], type[BaseModel]] = {
     ("DELETE", "/api/offline/selections/{selection_id}"): OfflineSelectionResponse,
     ("POST", "/api/account/sync"): AccountSyncResponse,
     ("POST", "/api/account/consolidation-device-binding"): DesktopSyncBindingResponse,
+    (
+        "POST",
+        "/api/account/consolidation-preparations/{operation_id}/stage",
+    ): NativeStageResponse,
+    (
+        "POST",
+        "/api/account/consolidation-preparations/{operation_id}/recover-device",
+    ): NativeRecoveryResponse,
     ("GET", "/api/offline/capabilities"): OfflineCapabilities,
     ("GET", "/"): HealthResponse,
     ("GET", "/api/setup/status"): SetupStatus,
@@ -4468,6 +4510,11 @@ def _response_for(path: str, method: str) -> dict[str, Any]:
 def _error_statuses(path: str, method: str) -> tuple[int, ...]:
     if path == "/api/account/consolidation-device-binding":
         return (400, 401, 403, 409, 413, 422)
+    if path in {
+        "/api/account/consolidation-preparations/{operation_id}/stage",
+        "/api/account/consolidation-preparations/{operation_id}/recover-device",
+    }:
+        return (400, 401, 403, 404, 409, 413, 422)
     if path == "/api/account/consolidation-preparations/{operation_id}/review":
         return (401, 403, 404, 409)
     if path == "/api/account/consolidation-preparations/{operation_id}/approve":
@@ -4564,6 +4611,8 @@ def _apply_operation_contract(
             body["required"] = True
         if path in {
             "/api/account/consolidation-preparations/{operation_id}/observe",
+            "/api/account/consolidation-preparations/{operation_id}/stage",
+            "/api/account/consolidation-preparations/{operation_id}/recover-device",
             "/api/account/consolidation-preparations/{operation_id}/approve",
             "/api/account/consolidation-preparations/{operation_id}/commit",
         }:

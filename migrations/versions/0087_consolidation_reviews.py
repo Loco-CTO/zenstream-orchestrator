@@ -75,6 +75,18 @@ def upgrade():
         sa.Column("stage_document", sa.Text(), nullable=False),
         sa.Column("expires_at", sa.Text(), nullable=False),
     )
+    op.create_table(
+        "account_consolidation_native_receipts",
+        sa.Column(
+            "preparation_id",
+            sa.Text(),
+            sa.ForeignKey("account_consolidation_receipts.preparation_id"),
+            primary_key=True,
+        ),
+        sa.Column("destination_device_id", sa.Text(), primary_key=True),
+        sa.Column("secret_hash", sa.Text(), nullable=False),
+        sa.Column("document", sa.Text(), nullable=False),
+    )
 
 
 def downgrade():
@@ -86,6 +98,7 @@ def downgrade():
         raise RuntimeError(
             "Restore a pre-transfer backup to roll back account consolidation."
         )
+    op.drop_table("account_consolidation_native_receipts")
     op.drop_table("account_consolidation_native_stages")
     op.drop_table("account_consolidation_desktop_bindings")
     op.drop_table("account_consolidation_receipts")

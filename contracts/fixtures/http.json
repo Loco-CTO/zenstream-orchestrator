@@ -230,6 +230,59 @@
       }
     },
     {
+      "operationId": "post_api_account_consolidation_preparations_by_operation_id_recover_device",
+      "request": {
+        "body": {
+          "contentType": "application/json",
+          "value": {
+            "deviceId": "fixture-id",
+            "serverInstanceId": "fixture-id",
+            "stageId": "00000000-0000-4000-8000-000000000001",
+            "stageSecret": "0000000000000000000000000000000000000000000000000000000000000000",
+            "version": 1
+          }
+        },
+        "method": "POST",
+        "parameters": {
+          "path": {
+            "operation_id": "00000000-0000-4000-8000-000000000001"
+          }
+        },
+        "path": "/api/account/consolidation-preparations/00000000-0000-4000-8000-000000000001/recover-device",
+        "pathTemplate": "/api/account/consolidation-preparations/{operation_id}/recover-device"
+      },
+      "response": {
+        "body": {
+          "collisions": {
+            "fixtureKey": "keep-source"
+          },
+          "destinationAccountId": "fixture-id",
+          "destinationCursor": {
+            "acknowledgedOperationId": "00000000-0000-4000-8000-000000000001",
+            "deviceId": "fixture-id",
+            "sequence": 1
+          },
+          "deviceId": "fixture-id",
+          "inventoryDigest": "0000000000000000000000000000000000000000000000000000000000000000",
+          "operationId": "00000000-0000-4000-8000-000000000001",
+          "reviewId": "00000000-0000-4000-8000-000000000001",
+          "serverInstanceId": "fixture-id",
+          "sourceAccountId": "fixture-id",
+          "sourceCursor": {
+            "acknowledgedOperationId": "00000000-0000-4000-8000-000000000001",
+            "deviceId": "fixture-id",
+            "sequence": 1
+          },
+          "stageId": "00000000-0000-4000-8000-000000000001",
+          "state": "committed",
+          "version": 1
+        },
+        "contentType": "application/json",
+        "schemaRef": "#/components/schemas/NativeRecoveryResponse",
+        "status": 200
+      }
+    },
+    {
       "operationId": "post_api_account_consolidation_preparations_by_operation_id_review",
       "request": {
         "body": {
@@ -260,6 +313,47 @@
         },
         "contentType": "application/json",
         "schemaRef": "#/components/schemas/ConsolidationReviewResponse",
+        "status": 200
+      }
+    },
+    {
+      "operationId": "post_api_account_consolidation_preparations_by_operation_id_stage",
+      "request": {
+        "body": {
+          "contentType": "application/json",
+          "value": {
+            "acknowledgedOperationId": "00000000-0000-4000-8000-000000000001",
+            "collisions": {
+              "fixtureKey": "keep-source"
+            },
+            "deviceId": "fixture-id",
+            "inventoryDigest": "0000000000000000000000000000000000000000000000000000000000000000",
+            "sequence": 0,
+            "serverInstanceId": "fixture-id",
+            "stageId": "00000000-0000-4000-8000-000000000001",
+            "stageSecret": "0000000000000000000000000000000000000000000000000000000000000000",
+            "syncDeviceId": "fixture-id",
+            "version": 1
+          }
+        },
+        "method": "POST",
+        "parameters": {
+          "path": {
+            "operation_id": "00000000-0000-4000-8000-000000000001"
+          }
+        },
+        "path": "/api/account/consolidation-preparations/00000000-0000-4000-8000-000000000001/stage",
+        "pathTemplate": "/api/account/consolidation-preparations/{operation_id}/stage"
+      },
+      "response": {
+        "body": {
+          "expiresAt": "2026-09-29T12:00:00Z",
+          "stageId": "00000000-0000-4000-8000-000000000001",
+          "state": "staged",
+          "version": 1
+        },
+        "contentType": "application/json",
+        "schemaRef": "#/components/schemas/NativeStageResponse",
         "status": 200
       }
     },

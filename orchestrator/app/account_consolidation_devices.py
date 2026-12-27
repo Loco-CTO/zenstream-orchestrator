@@ -6,7 +6,7 @@ import json
 import re
 from dataclasses import dataclass
 from datetime import timedelta
-from typing import Literal
+from typing import Annotated, Literal
 from uuid import UUID
 
 from app.account_consolidation_review import ReviewedPlan
@@ -14,12 +14,75 @@ from app.account_consolidation_scope import require_current_preparation
 from app.account_consolidation_transfer import describe_server_transfer
 from app.models.account import _iso, _now
 from app.models.playback_viewer import NATIVE_CLIENT_NAMES
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field, RootModel
 
 _WEB_DEVICE_KEYS = {"browser-ephemeral", "browser-server"}
 _LEGACY_DEVICE_KEYS = _WEB_DEVICE_KEYS | {"legacy"}
 _COLLISION_CHOICES = {"keep-source", "keep-destination"}
 _DESKTOP_CLIENT = "ZenStream Desktop"
+_NativeIdentifier = Annotated[str, Field(min_length=1, max_length=200)]
+_HexDigest = Annotated[str, Field(pattern=r"^[a-f0-9]{64}$", examples=["0" * 64])]
+_CollisionChoices = dict[_NativeIdentifier, Literal["keep-source", "keep-destination"]]
+
+
+class NativeRecoveryRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    version: Literal[1]
+    serverInstanceId: _NativeIdentifier
+    deviceId: _NativeIdentifier
+    stageId: UUID
+    stageSecret: _HexDigest = Field(repr=False)
+
+
+class NativeStageRequest(NativeRecoveryRequest):
+    syncDeviceId: _NativeIdentifier
+    sequence: int = Field(strict=True, ge=0, le=9223372036854775807)
+    acknowledgedOperationId: UUID | None
+    inventoryDigest: _HexDigest
+    collisions: _CollisionChoices = Field(max_length=1000)
+
+
+class NativeStageResponse(BaseModel):
+    version: Literal[1]
+    state: Literal["staged"]
+    stageId: UUID
+    expiresAt: str
+
+
+class NativeRecoveryStatus(BaseModel):
+    version: Literal[1]
+    state: Literal["pending", "cancelled", "expired"]
+    operationId: UUID
+    serverInstanceId: _NativeIdentifier
+    destinationAccountId: _NativeIdentifier
+    deviceId: _NativeIdentifier
+    stageId: UUID
+
+
+class NativeRecoveryCursor(BaseModel):
+    deviceId: _NativeIdentifier
+    sequence: int
+    acknowledgedOperationId: UUID | None
+
+
+class NativeRecoveryCommitted(BaseModel):
+    version: Literal[1]
+    state: Literal["committed"]
+    operationId: UUID
+    reviewId: UUID
+    serverInstanceId: _NativeIdentifier
+    sourceAccountId: _NativeIdentifier
+    destinationAccountId: _NativeIdentifier
+    deviceId: _NativeIdentifier
+    stageId: UUID
+    inventoryDigest: _HexDigest
+    collisions: _CollisionChoices
+    sourceCursor: NativeRecoveryCursor
+    destinationCursor: NativeRecoveryCursor
+
+
+class NativeRecoveryResponse(RootModel[NativeRecoveryCommitted | NativeRecoveryStatus]):
+    pass
 
 
 class DesktopSyncBindingRequest(BaseModel):
@@ -39,11 +102,7 @@ class DesktopSyncBindingResponse(BaseModel):
 
 @dataclass(frozen=True)
 class VerifiedNativeStage:
-    """A durable local write barrier, verified by the trusted native adapter.
-
-    There is no public adapter yet. A requester's assertion of an empty
-    outbox, or a preparation observation, cannot construct this evidence.
-    """
+    """A proposed local journal paired with the server's own write barrier."""
 
     operation_id: str
     server_id: str
@@ -54,6 +113,7 @@ class VerifiedNativeStage:
     stage_id: UUID
     inventory_digest: str
     collisions: tuple[tuple[str, str], ...]
+    secret_hash: str | None = None
 
     def document(self):
         if not isinstance(self.stage_id, UUID) or not re.fullmatch(
@@ -73,6 +133,7 @@ class VerifiedNativeStage:
                 "stageId": str(self.stage_id),
                 "inventoryDigest": self.inventory_digest,
                 "collisions": decisions,
+                "secretHash": self.secret_hash,
             },
             separators=(",", ":"),
             sort_keys=True,
@@ -185,10 +246,36 @@ def bind_desktop_sync(
         }
 
 
+def submit_native_stage(account, participant, token, operation_id, request):
+    evidence = VerifiedNativeStage(
+        operation_id=operation_id,
+        server_id=request.serverInstanceId,
+        device_key=request.deviceId,
+        sync_id=request.syncDeviceId,
+        sequence=request.sequence,
+        receipt_id=(
+            str(request.acknowledgedOperationId)
+            if request.acknowledgedOperationId is not None
+            else None
+        ),
+        stage_id=request.stageId,
+        inventory_digest=request.inventoryDigest,
+        collisions=tuple(request.collisions.items()),
+        secret_hash=hashlib.sha256(bytes.fromhex(request.stageSecret)).hexdigest(),
+    )
+    expires = record_verified_native_stage(account, participant, token, evidence)
+    return {
+        "version": 1,
+        "state": "staged",
+        "stageId": str(request.stageId),
+        "expiresAt": expires,
+    }
+
+
 def record_verified_native_stage(
     account, participant, token, evidence: VerifiedNativeStage
 ):
-    """Accept verified adapter evidence under a current, directly bound session."""
+    """Raise a server-side write barrier on an exact acknowledged sync cursor."""
     if not isinstance(evidence, VerifiedNativeStage):
         raise TypeError("Trusted native stage evidence is required.")
     document = evidence.document()
@@ -213,6 +300,7 @@ def record_verified_native_stage(
             evidence.receipt_id,
         ):
             raise ValueError("The local drain does not match the acknowledged cursor.")
+        expires = _iso(now + timedelta(minutes=5))
         cursor.execute(
             "INSERT INTO account_consolidation_native_stages "
             "(preparation_id,participant_id,device_id,device_key,sync_id,session_id,sequence,"
@@ -231,9 +319,10 @@ def record_verified_native_stage(
                 evidence.sequence,
                 evidence.receipt_id,
                 document,
-                _iso(now + timedelta(minutes=5)),
+                expires,
             ),
         )
+    return expires
 
 
 def resolve_verified_native_plan(cursor, operation_id, source, destination):
@@ -341,6 +430,142 @@ def resolve_verified_native_plan(cursor, operation_id, source, destination):
             "native": native_choices,
         },
     )
+
+
+def persist_committed_native_plans(cursor, operation_id, review_id, plan):
+    """Snapshot approved local digests before dropping their live-session dependency."""
+    source = plan["sourceAccountId"]
+    destination = plan["destinationAccountId"]
+    persisted = 0
+    for key, reviewed in plan["deviceChanges"].items():
+        rows = cursor.execute(
+            "SELECT participant_id,device_id,sync_id,sequence,receipt_id,stage_document "
+            "FROM account_consolidation_native_stages WHERE preparation_id=? "
+            "AND device_key=? AND participant_id IN (?,?)",
+            (operation_id, key, source, destination),
+        ).fetchall()
+        if len(rows) != 2:
+            continue  # Internal transfers can supply a test coordinator without device rows.
+        stages = {row[0]: row[1:] for row in rows}
+        source_stage, destination_stage = stages[source], stages[destination]
+        document = json.loads(destination_stage[4])
+        # The normal resolver already revalidated both live rows in this same transaction.
+        # Internal test stages without a secret cannot authorize a device recovery.
+        if not document.get("secretHash"):
+            continue
+        choices = plan["collisionChoices"]["native"][key]
+        if (
+            source_stage[4] != destination_stage[4]
+            or document["stageId"] != reviewed["stageId"]
+            or document["inventoryDigest"] != reviewed["inventoryDigest"]
+            or document["collisions"] != choices
+        ):
+            raise ValueError("The native recovery plan changed before commitment.")
+        recovery = {
+            "version": 1,
+            "state": "committed",
+            "operationId": operation_id,
+            "reviewId": review_id,
+            "serverInstanceId": plan["serverInstanceId"],
+            "sourceAccountId": source,
+            "destinationAccountId": destination,
+            "deviceId": key,
+            "stageId": document["stageId"],
+            "inventoryDigest": document["inventoryDigest"],
+            "collisions": choices,
+            "sourceCursor": _device_cursor(*source_stage[1:4]),
+            "destinationCursor": _device_cursor(*destination_stage[1:4]),
+        }
+        cursor.execute(
+            "INSERT INTO account_consolidation_native_receipts "
+            "(preparation_id,destination_device_id,secret_hash,document) VALUES(?,?,?,?)",
+            (
+                operation_id,
+                destination_stage[0],
+                document["secretHash"],
+                json.dumps(recovery),
+            ),
+        )
+        persisted += 1
+    return persisted
+
+
+def _device_cursor(device_id, sequence, receipt_id):
+    return {
+        "deviceId": device_id,
+        "sequence": sequence,
+        "acknowledgedOperationId": receipt_id,
+    }
+
+
+def recover_native_plan(account, participant, token, operation_id, request):
+    now = _iso()
+    secret_hash = hashlib.sha256(bytes.fromhex(request.stageSecret)).hexdigest()
+    stage_id = str(request.stageId)
+    missing = "No matching recovery plan exists for this device."
+    with account.db.transaction() as cursor:
+        session = account._require_consolidation_session(cursor, participant, token)
+        device = _registered_session(cursor, participant, session, now)
+        if not device or device[1] != request.deviceId:
+            raise KeyError(missing)
+        if cursor.execute(
+            "SELECT instance_id FROM offline_server WHERE id=1"
+        ).fetchone() != (request.serverInstanceId,):
+            raise KeyError(missing)
+        commit = cursor.execute(
+            "SELECT r.destination_id,r.server_id,n.secret_hash,n.document "
+            "FROM account_consolidation_receipts r "
+            "LEFT JOIN account_consolidation_native_receipts n ON "
+            "n.preparation_id=r.preparation_id AND n.destination_device_id=? "
+            "WHERE r.preparation_id=?",
+            (device[0], operation_id),
+        ).fetchone()
+        if commit:
+            if (
+                commit[:2] != (participant, request.serverInstanceId)
+                or not commit[2]
+                or not hmac.compare_digest(commit[2], secret_hash)
+            ):
+                raise KeyError(missing)
+            document = json.loads(commit[3])
+            if document["stageId"] != stage_id or document["deviceId"] != device[1]:
+                raise KeyError(missing)
+            return document
+        prepared = cursor.execute(
+            "SELECT p.cancelled_at,p.expires_at,n.stage_document "
+            "FROM account_consolidation_preparations p "
+            "JOIN account_consolidation_native_stages n ON n.preparation_id=p.id "
+            "AND n.participant_id=p.destination_id "
+            "WHERE p.id=? AND p.destination_id=? AND p.server_id=? "
+            "AND n.device_id=? AND n.device_key=?",
+            (operation_id, participant, request.serverInstanceId, device[0], device[1]),
+        ).fetchone()
+        if not prepared:
+            raise KeyError(missing)
+        cancelled_at, expires_at, raw_stage = prepared
+        stage = json.loads(raw_stage)
+        if (
+            stage["stageId"] != stage_id
+            or not stage.get("secretHash")
+            or not hmac.compare_digest(stage["secretHash"], secret_hash)
+        ):
+            raise KeyError(missing)
+        state = (
+            "cancelled"
+            if cancelled_at
+            else "expired"
+            if expires_at <= now
+            else "pending"
+        )
+        return {
+            "version": 1,
+            "state": state,
+            "operationId": operation_id,
+            "serverInstanceId": request.serverInstanceId,
+            "destinationAccountId": participant,
+            "deviceId": device[1],
+            "stageId": stage_id,
+        }
 
 
 def native_sync_is_staged(cursor, participant, sync_id, now):

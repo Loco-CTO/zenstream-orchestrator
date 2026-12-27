@@ -938,6 +938,7 @@ async def _admin_session(request, username, password, status, legacy_username=Fa
         password,
         legacy_username=legacy_username,
         ip_address=_client_address(request),
+        browser=True,
     )
     if not authenticated:
         raise HTTPException(403, "Invalid administrator credentials.")

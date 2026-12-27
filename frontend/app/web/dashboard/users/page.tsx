@@ -520,11 +520,11 @@ export default function UsersPage() {
 								value={query}
 								onChange={(event) => setQuery(event.target.value)}
 								placeholder="Search users"
-								className="console-input h-11 rounded-xl px-4 text-sm outline-none placeholder:text-white/30"
+								className="console-input h-11 min-w-0 flex-1 rounded-xl px-4 text-sm outline-none placeholder:text-white/30"
 							/>
 							<button
 								onClick={openCreateUser}
-								className="console-button flex items-center gap-2 rounded-xl px-4 text-sm font-semibold"
+								className="console-button flex shrink-0 items-center gap-2 whitespace-nowrap rounded-xl px-4 text-sm font-semibold"
 							>
 								<IconPlus size={16} />
 								Create user
@@ -555,7 +555,7 @@ export default function UsersPage() {
 								{(user.role === "member" || session?.isRoot) && (
 									<button
 										onClick={() => openPermissions(user)}
-										className="material-icon-button px-3 text-sm"
+										className="inline-flex min-h-8 shrink-0 items-center whitespace-nowrap rounded-lg px-3 text-sm hover:bg-white/10 focus-visible:outline-2"
 										aria-label={`${tr("Edit user")}: ${user.username}`}
 									>
 										{tr("Edit user")}

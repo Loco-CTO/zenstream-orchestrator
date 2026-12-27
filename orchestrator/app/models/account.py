@@ -1011,7 +1011,9 @@ class Account:
                     (user_id,),
                 ).fetchone()
             ):
-                raise ValueError("This account was retired by a completed consolidation.")
+                raise ValueError(
+                    "This account was retired by a completed consolidation."
+                )
             if (
                 not disabled
                 and cursor.execute(

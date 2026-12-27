@@ -61,6 +61,7 @@ class SyncAcknowledgement(BaseModel):
         "applied", "superseded", "duplicate", "privacy_blocked", "rejected"
     ]
     targetId: str
+    continuityProof: str | None = None
     state: dict[str, Any] | None = None
     revision: dict[str, Any] | None = None
 
@@ -185,6 +186,7 @@ class AccountSyncService:
                         "sequence": operation.sequence,
                         "targetId": operation.targetId,
                         "outcome": outcome,
+                        "continuityProof": digest,
                         "state": state,
                         "revision": field_revision(
                             self.db, user_id, operation.targetId, self._field(operation)

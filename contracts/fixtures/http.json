@@ -46,6 +46,36 @@
       }
     },
     {
+      "operationId": "post_api_account_consolidation_device_binding",
+      "request": {
+        "body": {
+          "contentType": "application/json",
+          "value": {
+            "continuityProof": "0000000000000000000000000000000000000000000000000000000000000000",
+            "operationId": "00000000-0000-4000-8000-000000000001",
+            "sequence": 1,
+            "serverInstanceId": "fixture-id",
+            "syncDeviceId": "fixture-id"
+          }
+        },
+        "method": "POST",
+        "parameters": {},
+        "path": "/api/account/consolidation-device-binding",
+        "pathTemplate": "/api/account/consolidation-device-binding"
+      },
+      "response": {
+        "body": {
+          "bound": true,
+          "serverInstanceId": "fixture-id",
+          "syncDeviceId": "fixture-id",
+          "version": 1
+        },
+        "contentType": "application/json",
+        "schemaRef": "#/components/schemas/DesktopSyncBindingResponse",
+        "status": 200
+      }
+    },
+    {
       "operationId": "get_api_account_consolidation_preparations",
       "request": {
         "method": "GET",
@@ -5261,6 +5291,7 @@
         "body": {
           "acknowledgements": [
             {
+              "continuityProof": "x",
               "id": "fixture-id",
               "outcome": "applied",
               "revision": {},
@@ -10458,6 +10489,7 @@
       "response": {
         "body": {
           "contractVersion": "offline-v1",
+          "desktopSyncContinuity": true,
           "enabled": true,
           "features": [
             "x"

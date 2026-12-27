@@ -15,6 +15,10 @@ from datetime import datetime
 from typing import Annotated, Any, Literal
 from uuid import UUID
 
+from app.account_consolidation_devices import (
+    DesktopSyncBindingRequest,
+    DesktopSyncBindingResponse,
+)
 from app.models.syncplay import SYNCPLAY_PLAYBACK_RATES
 from app.offline_assets import OfflineAssetRequest, OfflineAssetResponse
 from app.offline_bundle import OfflineBundleResponse, OfflineItemBundleResponse
@@ -49,6 +53,7 @@ class OfflineCapabilities(DocsModel):
     serverTime: str = Field(examples=["2026-01-01T00:00:00Z"])
     contractVersion: Literal["offline-v1"]
     enabled: bool
+    desktopSyncContinuity: bool = False
     features: list[str]
     profiles: list[str]
     hdrToneMapping: bool
@@ -1996,6 +2001,8 @@ DOC_MODELS: tuple[type[BaseModel], ...] = (
     AccountSyncRequest,
     AccountSyncResponse,
     OfflineCapabilities,
+    DesktopSyncBindingRequest,
+    DesktopSyncBindingResponse,
     ErrorResponse,
     ValidationErrorItem,
     ValidationErrorResponse,
@@ -2848,6 +2855,10 @@ _SUMMARY_OVERRIDES = {
     ("GET", "/api/admin/metadata/refresh/settings"): "Get metadata refresh settings",
     ("PUT", "/api/admin/metadata/refresh/settings"): "Update metadata refresh settings",
     ("POST", "/api/admin/metadata/refresh"): "Queue metadata refresh",
+    (
+        "POST",
+        "/api/account/consolidation-device-binding",
+    ): "Verify a historical Desktop sync cursor",
     ("PUT", "/api/admin/metadata/providers/{provider}"): "Update provider credentials",
     (
         "POST",
@@ -3041,6 +3052,8 @@ def _tag_for_path(path: str) -> str:
 
 
 def _description_for(tag: str, method: str, path: str, summary: str) -> str:
+    if path == "/api/account/consolidation-device-binding":
+        return "Binds the current authenticated Desktop installation to its existing sync ID after verifying the latest exact acknowledgement proof. This does not replay or rekey the queue or authorize a transfer by itself."
     if path == "/api/account/consolidation-preparations/{operation_id}/observe":
         return "Records an observation by the authenticated participant's session-associated device. This is not consent, a transfer grant, or evidence that all devices observed."
     if path == "/api/account/consolidation-preparations/{operation_id}/receipt":
@@ -3168,6 +3181,7 @@ _REQUEST_MODELS: dict[tuple[str, str], type[BaseModel]] = {
     ("POST", "/api/offline/assets"): OfflineAssetRequest,
     ("POST", "/api/offline/selections"): OfflineSelectionRequest,
     ("POST", "/api/account/sync"): AccountSyncRequest,
+    ("POST", "/api/account/consolidation-device-binding"): DesktopSyncBindingRequest,
     ("POST", "/api/auth/login"): CredentialsRequest,
     ("POST", "/api/auth/browser-login"): CredentialsRequest,
     ("POST", "/api/auth/refresh"): RefreshRequest,
@@ -3361,6 +3375,7 @@ _RESPONSE_MODELS: dict[tuple[str, str], type[BaseModel]] = {
     ("GET", "/api/offline/selections/{selection_id}"): OfflineSelectionResponse,
     ("DELETE", "/api/offline/selections/{selection_id}"): OfflineSelectionResponse,
     ("POST", "/api/account/sync"): AccountSyncResponse,
+    ("POST", "/api/account/consolidation-device-binding"): DesktopSyncBindingResponse,
     ("GET", "/api/offline/capabilities"): OfflineCapabilities,
     ("GET", "/"): HealthResponse,
     ("GET", "/api/setup/status"): SetupStatus,
@@ -4451,6 +4466,8 @@ def _response_for(path: str, method: str) -> dict[str, Any]:
 
 
 def _error_statuses(path: str, method: str) -> tuple[int, ...]:
+    if path == "/api/account/consolidation-device-binding":
+        return (400, 401, 403, 409, 413, 422)
     if path == "/api/account/consolidation-preparations/{operation_id}/review":
         return (401, 403, 404, 409)
     if path == "/api/account/consolidation-preparations/{operation_id}/approve":

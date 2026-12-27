@@ -1093,6 +1093,144 @@ class UnifiedAccountRouteTest(unittest.TestCase):
         self.assertEqual(recovery.json(), receipt)
         self.assertEqual(sync(owner_session, sync_operation(2)).status_code, 401)
 
+    def test_desktop_continuity_binds_only_latest_exact_ack_and_freezes_original_queue(
+        self,
+    ):
+        owner, viewer = self.ids["owner"], self.ids["viewer"]
+        account = Account(self.db)
+        self.db.execute(
+            "INSERT INTO legacy_admin_identities(username,user_id,requires_password_reset) "
+            "VALUES('legacy-owner',?,0)",
+            (owner,),
+        )
+        device = {"deviceId": "installation", "clientName": "ZenStream Desktop"}
+        source_session = account.create_session(owner, device_metadata=device)["token"]
+        destination_session = account.create_session(viewer, device_metadata=device)[
+            "token"
+        ]
+        source_headers = {"Authorization": f"Bearer {source_session}"}
+        destination_headers = {"Authorization": f"Bearer {destination_session}"}
+        capabilities = self.client.get(
+            "/api/offline/capabilities", headers=source_headers
+        )
+        self.assertTrue(capabilities.json()["desktopSyncContinuity"])
+        server = capabilities.json()["serverInstanceId"]
+        old_id = "legacy-profile-sync"
+
+        def send_sync(sequence, operation_id, device_id=old_id):
+            return self.client.post(
+                "/api/account/sync",
+                headers=source_headers,
+                json={
+                    "serverInstanceId": server,
+                    "deviceId": device_id,
+                    "operations": [
+                        {
+                            "id": operation_id,
+                            "sequence": sequence,
+                            "kind": "favorite",
+                            "targetId": "missing",
+                            "activityMs": 0,
+                        }
+                    ],
+                },
+            )
+
+        def proof(response):
+            self.assertEqual(response.status_code, 200, response.text)
+            ack = response.json()["acknowledgements"][0]
+            return {
+                "serverInstanceId": server,
+                "syncDeviceId": old_id,
+                "sequence": ack["sequence"],
+                "operationId": ack["id"],
+                "continuityProof": ack["continuityProof"],
+            }
+
+        def bind(payload, headers=source_headers):
+            return self.client.post(
+                "/api/account/consolidation-device-binding",
+                json=payload,
+                headers=headers,
+            )
+
+        first_id, second_id = str(uuid.uuid4()), str(uuid.uuid4())
+        first = proof(send_sync(1, first_id))
+        second = proof(send_sync(2, second_id))
+        self.assertEqual(proof(send_sync(2, second_id)), second)
+        self.assertEqual(bind(first).status_code, 409)
+        self.assertEqual(bind({**second, "continuityProof": "0" * 64}).status_code, 409)
+        self.assertEqual(
+            bind({**second, "serverInstanceId": "different"}).status_code, 409
+        )
+        self.assertEqual(bind(second, destination_headers).status_code, 409)
+        self.assertEqual(
+            bind({**second, "operationId": str(uuid.uuid4())}).status_code, 409
+        )
+        self.assertEqual(
+            bind(second).json(),
+            {
+                "version": 1,
+                "serverInstanceId": server,
+                "syncDeviceId": old_id,
+                "bound": True,
+            },
+        )
+        self.assertEqual(bind(second).status_code, 200)
+        self.assertEqual(
+            self.db.read_execute(
+                "SELECT device_id,sequence FROM account_sync_devices WHERE user_id=?",
+                (owner,),
+            ),
+            [(old_id, 2)],
+        )
+
+        prepared = account.prepare_legacy_consolidation(
+            owner, PASSWORD, "viewer", PASSWORD, str(uuid.uuid4()), source_session
+        )
+        native = VerifiedNativeStage(
+            prepared["operationId"],
+            server,
+            "installation",
+            old_id,
+            2,
+            second_id,
+            uuid.uuid4(),
+            "0" * 64,
+            (),
+        )
+        record_verified_native_stage(account, owner, source_session, native)
+        record_verified_native_stage(
+            account,
+            viewer,
+            destination_session,
+            replace(native, sync_id="installation", sequence=0, receipt_id=None),
+        )
+        review = AccountConsolidationReview(account).review(
+            prepared["operationId"], owner, source_session
+        )
+        self.assertEqual(
+            review["deviceChanges"]["installation"]["client"], "ZenStream Desktop"
+        )
+        self.assertEqual(proof(send_sync(2, second_id)), second)
+        self.assertEqual(send_sync(3, str(uuid.uuid4())).status_code, 409)
+        self.assertEqual(
+            send_sync(1, str(uuid.uuid4()), "installation").status_code, 409
+        )
+        self.assertEqual(
+            self.db.read_execute(
+                "SELECT device_id,sequence FROM account_sync_devices WHERE user_id=?",
+                (owner,),
+            ),
+            [(old_id, 2)],
+        )
+        another = account.create_session(
+            owner, device_metadata={**device, "deviceId": "different-installation"}
+        )["token"]
+        self.assertEqual(
+            bind(second, {"Authorization": f"Bearer {another}"}).status_code, 409
+        )
+
     def test_consolidation_does_not_rebind_historical_desktop_queue(self):
         owner, viewer = self.ids["owner"], self.ids["viewer"]
         account = Account(self.db)

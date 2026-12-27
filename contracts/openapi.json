@@ -5397,6 +5397,80 @@
         "title": "CredentialsRequest",
         "type": "object"
       },
+      "DesktopSyncBindingRequest": {
+        "properties": {
+          "continuityProof": {
+            "examples": [
+              "0000000000000000000000000000000000000000000000000000000000000000"
+            ],
+            "pattern": "^[a-f0-9]{64}$",
+            "title": "Continuityproof",
+            "type": "string"
+          },
+          "operationId": {
+            "format": "uuid",
+            "title": "Operationid",
+            "type": "string"
+          },
+          "sequence": {
+            "maximum": 9223372036854775807,
+            "minimum": 1,
+            "title": "Sequence",
+            "type": "integer"
+          },
+          "serverInstanceId": {
+            "maxLength": 200,
+            "minLength": 1,
+            "title": "Serverinstanceid",
+            "type": "string"
+          },
+          "syncDeviceId": {
+            "maxLength": 200,
+            "minLength": 1,
+            "title": "Syncdeviceid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "serverInstanceId",
+          "syncDeviceId",
+          "sequence",
+          "operationId",
+          "continuityProof"
+        ],
+        "title": "DesktopSyncBindingRequest",
+        "type": "object"
+      },
+      "DesktopSyncBindingResponse": {
+        "properties": {
+          "bound": {
+            "const": true,
+            "title": "Bound",
+            "type": "boolean"
+          },
+          "serverInstanceId": {
+            "title": "Serverinstanceid",
+            "type": "string"
+          },
+          "syncDeviceId": {
+            "title": "Syncdeviceid",
+            "type": "string"
+          },
+          "version": {
+            "const": 1,
+            "default": 1,
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "serverInstanceId",
+          "syncDeviceId",
+          "bound"
+        ],
+        "title": "DesktopSyncBindingResponse",
+        "type": "object"
+      },
       "DeviceMetadata": {
         "additionalProperties": true,
         "properties": {
@@ -9727,6 +9801,11 @@
             "title": "Contractversion",
             "type": "string"
           },
+          "desktopSyncContinuity": {
+            "default": false,
+            "title": "Desktopsynccontinuity",
+            "type": "boolean"
+          },
           "enabled": {
             "title": "Enabled",
             "type": "boolean"
@@ -13343,6 +13422,18 @@
       },
       "SyncAcknowledgement": {
         "properties": {
+          "continuityProof": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Continuityproof"
+          },
           "id": {
             "title": "Id",
             "type": "string"
@@ -15230,6 +15321,118 @@
           }
         ],
         "summary": "Upload an avatar",
+        "tags": [
+          "Account & Preferences"
+        ]
+      }
+    },
+    "/api/account/consolidation-device-binding": {
+      "post": {
+        "description": "Binds the current authenticated Desktop installation to its existing sync ID after verifying the latest exact acknowledgement proof. This does not replay or rekey the queue or authorize a transfer by itself.",
+        "operationId": "post_api_account_consolidation_device_binding",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DesktopSyncBindingRequest"
+              }
+            }
+          },
+          "required": false
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DesktopSyncBindingResponse"
+                }
+              }
+            },
+            "description": "The operation completed successfully."
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is malformed or contains an unsupported value."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Authentication is required or the supplied credential has expired."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The authenticated principal is not allowed to perform this operation."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The resource is in conflict or the supplied revision is stale."
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request body is too large."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "example": {
+                  "detail": [
+                    {
+                      "loc": [
+                        "query",
+                        "page"
+                      ],
+                      "msg": "Input should be greater than or equal to 1",
+                      "type": "greater_than_equal"
+                    }
+                  ]
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ValidationErrorResponse"
+                }
+              }
+            },
+            "description": "Request validation failed."
+          }
+        },
+        "security": [
+          {
+            "UserBearerAuth": []
+          },
+          {
+            "UserSessionCookie": []
+          }
+        ],
+        "summary": "Verify a historical Desktop sync cursor",
         "tags": [
           "Account & Preferences"
         ]

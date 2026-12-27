@@ -45,6 +45,19 @@ def upgrade():
         sa.Column("summary", sa.Text(), nullable=False),
     )
     op.create_table(
+        "account_consolidation_desktop_bindings",
+        sa.Column(
+            "participant_id",
+            sa.Text(),
+            sa.ForeignKey("users.id", ondelete="CASCADE"),
+            primary_key=True,
+        ),
+        sa.Column("device_id", sa.Text(), primary_key=True),
+        sa.Column("sync_id", sa.Text(), nullable=False),
+        sa.Column("server_id", sa.Text(), nullable=False),
+        sa.UniqueConstraint("participant_id", "sync_id"),
+    )
+    op.create_table(
         "account_consolidation_native_stages",
         sa.Column(
             "preparation_id",
@@ -55,6 +68,7 @@ def upgrade():
         sa.Column("participant_id", sa.Text(), primary_key=True),
         sa.Column("device_id", sa.Text(), primary_key=True),
         sa.Column("device_key", sa.Text(), nullable=False),
+        sa.Column("sync_id", sa.Text(), nullable=False),
         sa.Column("session_id", sa.Text(), nullable=False),
         sa.Column("sequence", sa.Integer(), nullable=False),
         sa.Column("receipt_id", sa.Text()),
@@ -73,6 +87,7 @@ def downgrade():
             "Restore a pre-transfer backup to roll back account consolidation."
         )
     op.drop_table("account_consolidation_native_stages")
+    op.drop_table("account_consolidation_desktop_bindings")
     op.drop_table("account_consolidation_receipts")
     op.drop_table("account_consolidation_approvals")
     op.drop_table("account_consolidation_reviews")

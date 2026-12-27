@@ -26,6 +26,12 @@ class OfflineService:
             "serverTime": self.server_time(),
             "contractVersion": "offline-v1",
             "enabled": True,
+            "desktopSyncContinuity": bool(
+                self.db.read_execute(
+                    "SELECT 1 FROM sqlite_master WHERE type='table' "
+                    "AND name='account_consolidation_desktop_bindings'"
+                )
+            ),
             "features": [
                 "account-sync",
                 "selections",

@@ -205,14 +205,7 @@ export default function DashboardOverview() {
 					{error}
 				</p>
 			)}
-			<div
-				style={{
-					display: "grid",
-					gridTemplateColumns: "repeat(4, 1fr)",
-					gap: 12,
-					marginBottom: 20,
-				}}
-			>
+			<div className="mb-5 grid grid-cols-2 gap-3 sm:grid-cols-4">
 				{stats.map(([label, value, href]) => (
 					<Link
 						key={label}
@@ -319,7 +312,7 @@ export default function DashboardOverview() {
 					setDetailError("");
 				}}
 			/>
-			<div style={{ display: "grid", gridTemplateColumns: "1fr 300px", gap: 12 }}>
+			<div className="grid grid-cols-1 gap-3 lg:grid-cols-[minmax(0,1fr)_300px]">
 				<section
 					style={{ background: "#080808", borderRadius: 12, overflow: "hidden" }}
 				>

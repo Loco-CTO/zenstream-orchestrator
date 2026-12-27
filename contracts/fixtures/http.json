@@ -108,6 +108,35 @@
       }
     },
     {
+      "operationId": "get_api_account_consolidation_preparations_by_operation_id_receipt",
+      "request": {
+        "method": "GET",
+        "parameters": {
+          "path": {
+            "operation_id": "00000000-0000-4000-8000-000000000001"
+          }
+        },
+        "path": "/api/account/consolidation-preparations/00000000-0000-4000-8000-000000000001/receipt",
+        "pathTemplate": "/api/account/consolidation-preparations/{operation_id}/receipt"
+      },
+      "response": {
+        "body": {
+          "committedAt": "2026-09-29T12:00:00Z",
+          "destinationAccountId": "fixture-id",
+          "operationId": "00000000-0000-4000-8000-000000000001",
+          "serverInstanceId": "fixture-id",
+          "state": "committed",
+          "transferred": {
+            "fixtureKey": 1
+          },
+          "version": 1
+        },
+        "contentType": "application/json",
+        "schemaRef": "#/components/schemas/ConsolidationReceipt",
+        "status": 200
+      }
+    },
+    {
       "operationId": "post_api_account_password",
       "request": {
         "body": {

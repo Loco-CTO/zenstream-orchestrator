@@ -14,6 +14,7 @@ from pathlib import Path
 from typing import Annotated
 
 from app import deezer_artwork, licensed_artwork, utaite_artwork
+from app.account_consolidation_transfer import AccountConsolidationTransfer
 from app.artwork_variants import (
     ArtworkVariantSource,
     cache_for,
@@ -813,6 +814,25 @@ async def observe_consolidation_preparation(operation_id: str, request: Request)
     except KeyError as error:
         raise HTTPException(404, "Preparation not found.") from error
     return JSONResponse(result, headers={"Cache-Control": "no-store"})
+
+
+@router.get("/api/account/consolidation-preparations/{operation_id}/receipt")
+async def recover_consolidation_receipt(operation_id: str, request: Request):
+    account, token = await _require_account(request)
+    headers = {"Cache-Control": "no-store"}
+    try:
+        receipt = await run_control(
+            AccountConsolidationTransfer.recover,
+            Account(),
+            operation_id,
+            account["id"],
+            token,
+        )
+    except PermissionError as error:
+        raise HTTPException(401, "Authentication required.", headers=headers) from error
+    except KeyError as error:
+        raise HTTPException(404, "Transfer receipt not found.", headers=headers) from error
+    return JSONResponse(receipt, headers=headers)
 
 
 @router.post("/api/account/avatar")

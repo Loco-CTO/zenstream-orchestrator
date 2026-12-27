@@ -11,6 +11,7 @@ from __future__ import annotations
 import re
 import warnings
 from copy import deepcopy
+from datetime import datetime
 from typing import Annotated, Any, Literal
 from uuid import UUID
 
@@ -980,6 +981,16 @@ class ConsolidationObservation(DocsModel):
     observed: Literal[True] = True
     transferAvailable: Literal[False] = False
     clientAction: Literal["none"] = "none"
+
+
+class ConsolidationReceipt(DocsModel):
+    version: Literal[1] = 1
+    operationId: UUID
+    serverInstanceId: str
+    destinationAccountId: str
+    state: Literal["committed"]
+    committedAt: datetime
+    transferred: dict[str, int]
 
 
 class AdminConsolidationPreview(DocsModel):
@@ -2136,6 +2147,7 @@ DOC_MODELS: tuple[type[BaseModel], ...] = (
     ParticipantConsolidationPreparations,
     ConsolidationObservationRequest,
     ConsolidationObservation,
+    ConsolidationReceipt,
     SyncplayMember,
     SyncplayGroup,
     SyncplayGroupsResponse,
@@ -2599,6 +2611,10 @@ _SUMMARY_OVERRIDES = {
         "POST",
         "/api/account/consolidation-preparations/{operation_id}/observe",
     ): "Record non-authorizing preparation observation",
+    (
+        "GET",
+        "/api/account/consolidation-preparations/{operation_id}/receipt",
+    ): "Recover a committed account consolidation receipt",
     ("POST", "/api/auth/refresh"): "Rotate the current refresh token",
     ("POST", "/api/account/avatar"): "Upload an avatar",
     ("DELETE", "/api/account/avatar"): "Remove the current avatar",
@@ -2986,6 +3002,8 @@ def _tag_for_path(path: str) -> str:
 def _description_for(tag: str, method: str, path: str, summary: str) -> str:
     if path == "/api/account/consolidation-preparations/{operation_id}/observe":
         return "Records an observation by the authenticated participant's session-associated device. This is not consent, a transfer grant, or evidence that all devices observed."
+    if path == "/api/account/consolidation-preparations/{operation_id}/receipt":
+        return "Returns committed server transfer status only to the authenticated surviving account on the same server. The receipt does not grant access to any device-local data."
     if path == "/api/account/consolidation-preparations":
         return "Lists only preparations involving the authenticated account on the current server. This response is informational and grants no transfer or client action."
     if path.startswith("/api/admin/accounts/consolidation-preparations"):
@@ -3308,6 +3326,10 @@ _RESPONSE_MODELS: dict[tuple[str, str], type[BaseModel]] = {
         "POST",
         "/api/account/consolidation-preparations/{operation_id}/observe",
     ): ConsolidationObservation,
+    (
+        "GET",
+        "/api/account/consolidation-preparations/{operation_id}/receipt",
+    ): ConsolidationReceipt,
     ("POST", "/api/auth/refresh"): SessionResponse,
     ("POST", "/api/account/avatar"): AvatarVersionResponse,
     ("DELETE", "/api/account/avatar"): AvatarVersionResponse,

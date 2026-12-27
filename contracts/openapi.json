@@ -5165,6 +5165,57 @@
         "title": "ConsolidationObservationRequest",
         "type": "object"
       },
+      "ConsolidationReceipt": {
+        "additionalProperties": true,
+        "properties": {
+          "committedAt": {
+            "format": "date-time",
+            "title": "Committedat",
+            "type": "string"
+          },
+          "destinationAccountId": {
+            "title": "Destinationaccountid",
+            "type": "string"
+          },
+          "operationId": {
+            "format": "uuid",
+            "title": "Operationid",
+            "type": "string"
+          },
+          "serverInstanceId": {
+            "title": "Serverinstanceid",
+            "type": "string"
+          },
+          "state": {
+            "const": "committed",
+            "title": "State",
+            "type": "string"
+          },
+          "transferred": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "title": "Transferred",
+            "type": "object"
+          },
+          "version": {
+            "const": 1,
+            "default": 1,
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "operationId",
+          "serverInstanceId",
+          "destinationAccountId",
+          "state",
+          "committedAt",
+          "transferred"
+        ],
+        "title": "ConsolidationReceipt",
+        "type": "object"
+      },
       "CredentialsRequest": {
         "additionalProperties": true,
         "properties": {
@@ -15225,6 +15276,78 @@
           }
         ],
         "summary": "Record non-authorizing preparation observation",
+        "tags": [
+          "Account & Preferences"
+        ]
+      }
+    },
+    "/api/account/consolidation-preparations/{operation_id}/receipt": {
+      "get": {
+        "description": "Returns committed server transfer status only to the authenticated surviving account on the same server. The receipt does not grant access to any device-local data.",
+        "operationId": "get_api_account_consolidation_preparations_by_operation_id_receipt",
+        "parameters": [
+          {
+            "description": "operation_id value supplied in the path component.",
+            "in": "path",
+            "name": "operation_id",
+            "required": true,
+            "schema": {
+              "title": "Operation Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConsolidationReceipt"
+                }
+              }
+            },
+            "description": "The operation completed successfully."
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is malformed or contains an unsupported value."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Authentication is required or the supplied credential has expired."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The requested resource is not available to this principal."
+          }
+        },
+        "security": [
+          {
+            "UserBearerAuth": []
+          },
+          {
+            "UserSessionCookie": []
+          }
+        ],
+        "summary": "Recover a committed account consolidation receipt",
         "tags": [
           "Account & Preferences"
         ]

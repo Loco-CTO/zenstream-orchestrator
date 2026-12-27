@@ -278,29 +278,34 @@ class AccountConsolidationTransfer:
                     json.dumps(summary, sort_keys=True),
                 ),
             )
-        return self._receipt(operation_id, now, summary)
+        return self._receipt(
+            operation_id, plan["serverInstanceId"], destination, now, summary
+        )
 
-    def recover(self, operation_id, participant, session_token):
+    @classmethod
+    def recover(cls, account, operation_id, participant, session_token):
         """Return a committed receipt only to the live surviving account."""
-        with self.account.db.transaction() as cursor:
-            self.account._require_consolidation_session(
-                cursor, participant, session_token
-            )
+        with account.db.transaction() as cursor:
+            account._require_consolidation_session(cursor, participant, session_token)
             row = cursor.execute(
-                "SELECT r.committed_at,r.summary FROM account_consolidation_receipts r "
+                "SELECT r.server_id,r.committed_at,r.summary FROM account_consolidation_receipts r "
                 "JOIN offline_server o ON o.id=1 AND o.instance_id=r.server_id "
                 "WHERE r.preparation_id=? AND r.destination_id=?",
                 (operation_id, participant),
             ).fetchone()
             if row is None:
                 raise KeyError("Transfer receipt not found.")
-            return self._receipt(operation_id, row[0], json.loads(row[1]))
+            return cls._receipt(
+                operation_id, row[0], participant, row[1], json.loads(row[2])
+            )
 
     @staticmethod
-    def _receipt(operation_id, committed_at, summary):
+    def _receipt(operation_id, server_id, destination_id, committed_at, summary):
         return {
             "version": 1,
             "operationId": operation_id,
+            "serverInstanceId": server_id,
+            "destinationAccountId": destination_id,
             "state": "committed",
             "committedAt": committed_at,
             "transferred": summary,

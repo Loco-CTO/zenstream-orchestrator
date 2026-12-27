@@ -842,6 +842,12 @@ class UnifiedAccountRouteTest(unittest.TestCase):
             owner, PASSWORD, "viewer", PASSWORD, str(uuid.uuid4()), owner_session
         )["operationId"]
 
+        def get_receipt(session):
+            return self.client.get(
+                f"/api/account/consolidation-preparations/{operation}/receipt",
+                headers={"Authorization": f"Bearer {session}"},
+            )
+
         def resolve_plan(cursor, _operation, source, destination):
             return ReviewedPlan(
                 "0" * 64,
@@ -873,8 +879,7 @@ class UnifiedAccountRouteTest(unittest.TestCase):
         )
         self.assertEqual(account.role_for_user(owner), "root")
         self.assertEqual(account.role_for_user(viewer), "member")
-        with self.assertRaises(KeyError):
-            transfer.recover(operation, viewer, viewer_session)
+        self.assertEqual(get_receipt(viewer_session).status_code, 404)
         self.db.execute("DROP TRIGGER fail_transfer_receipt")
 
         receipt = transfer.commit(operation, review_id, owner, owner_session)
@@ -916,25 +921,23 @@ class UnifiedAccountRouteTest(unittest.TestCase):
         )
         with self.assertRaises(PermissionError):
             transfer.commit(operation, review_id, owner, owner_session)
-        with self.assertRaises(PermissionError):
-            transfer.recover(operation, viewer, viewer_session)
+        self.assertEqual(get_receipt(viewer_session).status_code, 401)
+        self.assertEqual(get_receipt(owner_session).status_code, 401)
 
         restarted = DatabaseHandler("sqlite", {}, self.database_path)
         self.addCleanup(restarted.close)
         restarted_account = Account(restarted)
-        recovery = AccountConsolidationTransfer(
-            AccountConsolidationReview(restarted_account, resolve_plan)
-        )
-        self.assertEqual(
-            recovery.recover(
-                operation, viewer, restarted_account.create_session(viewer)["token"]
-            ),
-            receipt,
-        )
-        stranger = self.ids["manager"]
-        with self.assertRaises(KeyError):
-            recovery.recover(
-                operation, stranger, restarted_account.create_session(stranger)["token"]
+        with patch.object(Config(), "_database", restarted):
+            recovered = get_receipt(restarted_account.create_session(viewer)["token"])
+            self.assertEqual(recovered.status_code, 200, recovered.text)
+            self.assertEqual(recovered.headers["Cache-Control"], "no-store")
+            self.assertEqual(recovered.json(), receipt)
+            stranger = self.ids["manager"]
+            self.assertEqual(
+                get_receipt(
+                    restarted_account.create_session(stranger)["token"]
+                ).status_code,
+                404,
             )
 
     def test_consolidation_review_requires_exact_plan_and_both_live_approvals(self):

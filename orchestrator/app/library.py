@@ -997,29 +997,35 @@ def sidecar_media_path(
     return max(matches, key=lambda path: len(path.stem)) if matches else None
 
 
-def sidecar_descriptor(
+def _sidecar_title_parts(
     sidecar_path: str | Path, media_paths: Iterable[str | Path]
-) -> str | None:
+) -> tuple[str | None, str | None]:
     sidecar = Path(sidecar_path)
     sidecar_stem = sidecar.stem
     matching_media = sidecar_media_path(sidecar, media_paths)
     if matching_media is None:
-        return None
+        return None, None
     matching_stem = matching_media.stem
 
     remainder = sidecar_stem[len(matching_stem) :].lstrip(" ._-\t")
     tokens = _sidecar_suffix_tokens(remainder)
+    variant = None
+    # Stock Bazarr writes the variant immediately after the language tag.
+    # Other release flags still do not become track names.
+    if len(tokens) >= 2 and normalize_track_language(tokens[-2]):
+        variant = {"forced": "Forced", "hi": "SDH", "sdh": "SDH"}.get(
+            tokens[-1].casefold()
+        )
     while tokens and tokens[-1].casefold() in LANGUAGE_MARKERS:
         tokens.pop()
     if tokens:
         candidate = tokens[-1]
-        lowered = candidate.casefold()
         if normalize_track_language(candidate):
             tokens.pop()
     while tokens and tokens[-1].casefold() in LANGUAGE_MARKERS:
         tokens.pop()
     descriptor = re.sub(r"\s+", " ", " ".join(tokens)).strip(" ._-\t")
-    return descriptor or None
+    return descriptor or None, variant
 
 
 def sidecar_display_title(
@@ -1028,8 +1034,10 @@ def sidecar_display_title(
     role: str,
     media_paths: Iterable[str | Path],
 ) -> str:
-    descriptor = sidecar_descriptor(sidecar_path, media_paths)
+    descriptor, variant = _sidecar_title_parts(sidecar_path, media_paths)
     resolved_language = language_name(language, role)
+    if role == "subtitle" and variant:
+        resolved_language = f"{resolved_language} ({variant})"
     return f"{descriptor} - {resolved_language}" if descriptor else resolved_language
 
 

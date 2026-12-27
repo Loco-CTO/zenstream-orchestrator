@@ -963,6 +963,20 @@ class LibraryMetadataTest(unittest.TestCase):
             "AI 生成 - Chinese (Taiwan)",
         )
 
+    def test_sidecar_display_titles_distinguish_stock_bazarr_variants(self):
+        for suffix, title in (
+            ("en.forced", "English (Forced)"),
+            ("en.hi", "English (SDH)"),
+            ("en.sdh", "English (SDH)"),
+        ):
+            with self.subTest(suffix=suffix):
+                self.assertEqual(
+                    sidecar_display_title(
+                        f"Movie.{suffix}.srt", "en", "subtitle", ["Movie.mkv"]
+                    ),
+                    title,
+                )
+
     def test_sidecar_display_title_does_not_use_unmatched_movie_title_as_descriptor(
         self,
     ):

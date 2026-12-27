@@ -1817,8 +1817,10 @@ class ClearMaintenanceResponse(DocsModel):
 class Invite(DocsModel):
     id: str | None = Field(default=None, examples=["invite-0001"])
     code: str | None = Field(default=None, json_schema_extra={"readOnly": True})
-    status: Literal["active", "exhausted", "expired", "revoked"] | None = Field(
-        default=None, examples=["active"]
+    status: str | None = Field(
+        default=None,
+        description="Current invitation state. Clients should tolerate unknown states.",
+        examples=["active", "exhausted", "expired", "revoked"],
     )
     libraryIds: list[str] = Field(default_factory=list)
     maxUses: int | None = Field(default=None, examples=[1])

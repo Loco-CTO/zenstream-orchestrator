@@ -5564,12 +5564,6 @@
           "status": {
             "anyOf": [
               {
-                "enum": [
-                  "active",
-                  "exhausted",
-                  "expired",
-                  "revoked"
-                ],
                 "type": "string"
               },
               {
@@ -5577,8 +5571,12 @@
               }
             ],
             "default": null,
+            "description": "Current invitation state. Clients should tolerate unknown states.",
             "examples": [
-              "active"
+              "active",
+              "exhausted",
+              "expired",
+              "revoked"
             ],
             "title": "Status"
           }

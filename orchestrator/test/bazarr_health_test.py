@@ -14,6 +14,7 @@ class BazarrHealthTest(unittest.TestCase):
             "useSsl": False,
             "baseUrl": "",
             "apiKey": "secret",
+            "settingsRevision": "first",
             "mappings": {},
         }
 
@@ -25,7 +26,10 @@ class BazarrHealthTest(unittest.TestCase):
             generation = bazarr._bazarr_health_state["generation"]
             bazarr._bazarr_health_state["available"] = True
             self.assertFalse(
-                bazarr._bazarr_health_available(self.connection | {"apiKey": "changed"})
+                bazarr._bazarr_health_available(
+                    self.connection
+                    | {"apiKey": "changed", "settingsRevision": "second"}
+                )
             )
             self.assertEqual(thread.call_count, 2)
             self.assertIsNot(generation, bazarr._bazarr_health_state["generation"])

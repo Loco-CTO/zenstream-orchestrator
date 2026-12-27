@@ -249,20 +249,31 @@ def _seed_movie_inventory(
 
 
 class BazarrConnectionIdentityTest(unittest.TestCase):
-    def test_cache_identity_is_order_independent_and_changes_with_credentials(self):
-        connection = {"host": "localhost", "password": "first-secret"}
+    def test_cache_identity_tracks_settings_without_using_credentials(self):
+        connection = {
+            "address": "localhost",
+            "apiKey": "first-secret",
+            "settingsRevision": "first",
+            "mappings": {"tv": "/tv", "movies": "/movies"},
+        }
         identity = _connection_cache_identity(connection)
         self.assertEqual(
             identity,
-            _connection_cache_identity(dict(reversed(list(connection.items())))),
+            _connection_cache_identity(
+                {
+                    **connection,
+                    "apiKey": "ignored-secret",
+                    "mappings": {"movies": "/movies", "tv": "/tv"},
+                }
+            ),
         )
         self.assertNotEqual(
             identity,
-            _connection_cache_identity({**connection, "password": "second-secret"}),
+            _connection_cache_identity(
+                {**connection, "apiKey": "rotated-secret", "settingsRevision": "second"}
+            ),
         )
-        self.assertNotIn(b"first-secret", identity)
-        with patch("app.bazarr._bazarr_cache_identity_key", b"different-process-key"):
-            self.assertNotEqual(identity, _connection_cache_identity(connection))
+        self.assertNotIn("first-secret", repr(identity))
 
 
 class BazarrMatchingTest(unittest.TestCase):

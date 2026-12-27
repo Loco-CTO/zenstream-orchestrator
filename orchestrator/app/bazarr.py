@@ -1,10 +1,8 @@
 from __future__ import annotations
 
 import hashlib
-import hmac
 import json
 import re
-import secrets
 import threading
 import time
 from dataclasses import dataclass
@@ -31,7 +29,6 @@ BAZARR_SYNC_PENDING_MESSAGE = "The subtitle downloader mapping is being refreshe
 _ADDRESS_RE = re.compile(r"^[^\s/:]+$")
 
 _bazarr_cache_lock = threading.Lock()
-_bazarr_cache_identity_key = secrets.token_bytes(32)
 _bazarr_health_lock = threading.Lock()
 _bazarr_health_state: dict = {}
 _bazarr_source_health: dict = {}
@@ -48,10 +45,16 @@ class BazarrError(RuntimeError):
     """A transport or payload error from the configured Bazarr instance."""
 
 
-def _connection_cache_identity(connection: dict) -> bytes:
-    """Identify a connection within this process without retaining its secrets."""
-    data = json.dumps(connection, sort_keys=True, separators=(",", ":")).encode()
-    return hmac.digest(_bazarr_cache_identity_key, data, "sha256")
+def _connection_cache_identity(connection: dict) -> tuple:
+    """Use the settings revision to invalidate caches after a credential change."""
+    return (
+        connection.get("address"),
+        connection.get("port"),
+        connection.get("baseUrl"),
+        connection.get("useSsl"),
+        connection.get("settingsRevision"),
+        tuple(sorted(connection.get("mappings", {}).items())),
+    )
 
 
 def _bazarr_health_available(connection: dict) -> bool:
@@ -298,7 +301,7 @@ class BazarrConnectionStore:
 
     def internal(self) -> dict | None:
         rows = self.db.execute(
-            "SELECT address,port,base_url,use_ssl,api_key_ciphertext FROM bazarr_settings WHERE id=1"
+            "SELECT address,port,base_url,use_ssl,api_key_ciphertext,updated_at FROM bazarr_settings WHERE id=1"
         )
         if not rows:
             return None
@@ -317,6 +320,7 @@ class BazarrConnectionStore:
             "baseUrl": row[2] or "",
             "useSsl": bool(row[3]),
             "apiKey": api_key,
+            "settingsRevision": row[5],
             "mappings": {
                 row[0]: row[1] for row in mappings if row[1] and str(row[1]).strip()
             },
@@ -421,13 +425,8 @@ class BazarrClient:
         )
 
     @property
-    def cache_key(self) -> tuple[str, int, str, bool]:
-        return (
-            str(self.connection["address"]),
-            int(self.connection["port"]),
-            str(self.connection.get("baseUrl") or ""),
-            bool(self.connection.get("useSsl")),
-        )
+    def cache_key(self) -> tuple:
+        return _connection_cache_identity(self.connection)
 
     def close(self) -> None:
         self._http_client.close()

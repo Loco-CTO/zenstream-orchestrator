@@ -745,12 +745,14 @@ class UnifiedAccountRouteTest(unittest.TestCase):
             "INSERT INTO offline_selections(id,user_id,root_id,root_type,language,state,created_at) VALUES('legacy-selection',?,'root','movie','en','ready',CURRENT_TIMESTAMP)",
             (viewer,),
         )
+        migration = AlembicConfig(str(PROJECT_ROOT / "alembic.ini"))
+        migration.set_main_option("script_location", str(PROJECT_ROOT / "migrations"))
+        migration.set_main_option(
+            "sqlalchemy.url", f"sqlite:///{Path(self.db.db_file).as_posix()}"
+        )
+        command.downgrade(migration, "0084_legacy_0083_repair")
         with self.db.transaction() as cursor:
             for table in (
-                "account_consolidation_approvals",
-                "account_consolidation_receipts",
-                "account_consolidation_reviews",
-                "account_sync_receipts",
                 "account_consolidation_sync_snapshots",
                 "account_consolidation_epoch_snapshots",
                 "account_consolidation_observations",
@@ -760,11 +762,6 @@ class UnifiedAccountRouteTest(unittest.TestCase):
             cursor.execute(
                 "UPDATE alembic_version SET version_num='0083_subtitle_pending'"
             )
-        migration = AlembicConfig(str(PROJECT_ROOT / "alembic.ini"))
-        migration.set_main_option("script_location", str(PROJECT_ROOT / "migrations"))
-        migration.set_main_option(
-            "sqlalchemy.url", f"sqlite:///{Path(self.db.db_file).as_posix()}"
-        )
         command.upgrade(migration, "head")
 
         self.login("owner", admin=True)

@@ -6,6 +6,7 @@ from datetime import UTC, datetime
 from typing import Any, Literal
 from uuid import UUID
 
+from app.account_consolidation_devices import native_sync_is_staged
 from app.account_sync import epochs, field_revision
 from app.artist_follow_repair import permits_repaired_artist_follow
 from app.notifications import FollowService
@@ -82,6 +83,12 @@ class AccountSyncService:
         )
         if not identity or batch.serverInstanceId != identity[0][0]:
             raise HTTPException(409, "Server identity changed.")
+        supports_consolidation = bool(
+            self.db.read_execute(
+                "SELECT 1 FROM sqlite_master WHERE type='table' "
+                "AND name='account_consolidation_native_stages'"
+            )
+        )
         acknowledgements = []
         for operation in batch.operations:
             try:
@@ -96,6 +103,13 @@ class AccountSyncService:
                 raise HTTPException(422, "Invalid sync operation content.") from error
             digest = hashlib.sha256(canonical).hexdigest()
             with self.db.transaction() as cursor:
+                if (
+                    supports_consolidation
+                    and not cursor.execute(
+                        "SELECT 1 FROM users WHERE id=? AND disabled=0", (user_id,)
+                    ).fetchone()
+                ):
+                    raise HTTPException(403, "This account can no longer synchronize.")
                 rows = self.db.read_execute(
                     "SELECT sequence FROM account_sync_devices WHERE user_id=? AND device_id=?",
                     (user_id, batch.deviceId),
@@ -129,6 +143,16 @@ class AccountSyncService:
                         409, {"code": "sequence_gap", "expectedSequence": previous + 1}
                     )
                 else:
+                    if supports_consolidation and native_sync_is_staged(
+                        cursor, user_id, batch.deviceId, datetime.now(UTC).isoformat()
+                    ):
+                        raise HTTPException(
+                            409,
+                            {
+                                "code": "consolidation_sync_staged",
+                                "message": "This device has staged an account transfer. Keep the pending changes.",
+                            },
+                        )
                     cursor.execute("SAVEPOINT offline_operation")
                     try:
                         outcome = self._apply(user_id, operation)

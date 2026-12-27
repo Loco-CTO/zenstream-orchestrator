@@ -30,7 +30,11 @@ PlanResolver = Callable[[Cursor, str, str, str], ReviewedPlan | None]
 
 
 class AccountConsolidationReview:
-    def __init__(self, account: Account, resolve_plan: PlanResolver):
+    def __init__(self, account: Account, resolve_plan: PlanResolver | None = None):
+        if resolve_plan is None:
+            from app.account_consolidation_devices import resolve_verified_native_plan
+
+            resolve_plan = resolve_verified_native_plan
         self.account = account
         self.resolve_plan = resolve_plan
 

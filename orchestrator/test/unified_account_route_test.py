@@ -3,6 +3,7 @@ import tempfile
 import unittest
 import uuid
 from concurrent.futures import ThreadPoolExecutor
+from dataclasses import replace
 from pathlib import Path
 from threading import Barrier, Event
 from unittest.mock import patch
@@ -14,6 +15,11 @@ from api.zenstream.application_routes import router as dashboard_router
 from api.zenstream.bazarr_routes import router as bazarr_router
 from api.zenstream.client_routes import router as client_router
 from api.zenstream.library_routes import router as library_router
+from api.zenstream.offline_routes import router as offline_router
+from app.account_consolidation_devices import (
+    VerifiedNativeStage,
+    record_verified_native_stage,
+)
 from app.account_consolidation_review import AccountConsolidationReview, ReviewedPlan
 from app.account_consolidation_transfer import (
     AccountConsolidationTransfer,
@@ -51,6 +57,7 @@ class UnifiedAccountRouteTest(unittest.TestCase):
         app.include_router(client_router)
         app.include_router(bazarr_router)
         app.include_router(library_router)
+        app.include_router(offline_router)
         self.client = TestClient(app, base_url=ORIGIN, headers={"Origin": ORIGIN})
         self.addCleanup(self.client.close)
         account = Account(self.db)
@@ -939,6 +946,157 @@ class UnifiedAccountRouteTest(unittest.TestCase):
                 ).status_code,
                 404,
             )
+
+    def test_consolidation_native_stages_require_bound_live_sessions_and_drain(self):
+        owner, viewer = self.ids["owner"], self.ids["viewer"]
+        account = Account(self.db)
+        self.db.execute(
+            "INSERT INTO legacy_admin_identities(username,user_id,requires_password_reset) "
+            "VALUES('legacy-owner',?,0)",
+            (owner,),
+        )
+        metadata = {"deviceId": "installation", "clientName": "ZenStream Android"}
+        owner_session = account.create_session(owner, device_metadata=metadata)["token"]
+        viewer_session = account.create_session(viewer, device_metadata=metadata)[
+            "token"
+        ]
+        server_id = self.db.read_execute(
+            "SELECT instance_id FROM offline_server WHERE id=1"
+        )[0][0]
+
+        def sync_operation(sequence, device="installation"):
+            return {
+                "serverInstanceId": server_id,
+                "deviceId": device,
+                "operations": [
+                    {
+                        "id": str(uuid.uuid4()),
+                        "sequence": sequence,
+                        "kind": "favorite",
+                        "targetId": "missing",
+                        "activityMs": 0,
+                    }
+                ],
+            }
+
+        def sync(token, operation):
+            return self.client.post(
+                "/api/account/sync",
+                json=operation,
+                headers={"Authorization": f"Bearer {token}"},
+            )
+
+        first = sync_operation(1)
+        response = sync(owner_session, first)
+        self.assertEqual(response.status_code, 200, response.text)
+        preparation = account.prepare_legacy_consolidation(
+            owner, PASSWORD, "viewer", PASSWORD, str(uuid.uuid4()), owner_session
+        )
+        operation = preparation["operationId"]
+        gate = AccountConsolidationReview(account)
+        with self.assertRaisesRegex(ValueError, "reconciliation is incomplete"):
+            gate.review(operation, owner, owner_session)
+        native_stage = VerifiedNativeStage(
+            operation,
+            server_id,
+            "installation",
+            "installation",
+            1,
+            first["operations"][0]["id"],
+            uuid.uuid4(),
+            "0" * 64,
+            (("overlap", "keep-source"),),
+        )
+        with self.assertRaisesRegex(ValueError, "verified device binding"):
+            record_verified_native_stage(
+                account, owner, owner_session, replace(native_stage, sync_id="unknown")
+            )
+        with self.assertRaisesRegex(ValueError, "acknowledged cursor"):
+            record_verified_native_stage(
+                account, owner, owner_session, replace(native_stage, receipt_id=None)
+            )
+        record_verified_native_stage(account, owner, owner_session, native_stage)
+        self.assertEqual(sync(owner_session, first).status_code, 200)
+        blocked = sync(owner_session, sync_operation(2))
+        self.assertEqual(blocked.status_code, 409)
+        self.assertEqual(blocked.json()["detail"]["code"], "consolidation_sync_staged")
+        with self.assertRaisesRegex(ValueError, "reconciliation is incomplete"):
+            gate.review(operation, owner, owner_session)
+        destination_stage = replace(native_stage, sequence=0, receipt_id=None)
+        record_verified_native_stage(
+            account,
+            viewer,
+            viewer_session,
+            replace(destination_stage, collisions=(("overlap", "keep-destination"),)),
+        )
+        with self.assertRaisesRegex(ValueError, "reconciliation is incomplete"):
+            gate.review(operation, owner, owner_session)
+        record_verified_native_stage(account, viewer, viewer_session, destination_stage)
+        account.revoke(viewer_session)
+        with self.assertRaisesRegex(ValueError, "reconciliation is incomplete"):
+            gate.review(operation, owner, owner_session)
+        viewer_session = account.create_session(viewer, device_metadata=metadata)[
+            "token"
+        ]
+        record_verified_native_stage(account, viewer, viewer_session, destination_stage)
+        review = gate.review(operation, owner, owner_session)
+        self.assertEqual(
+            review["collisionChoices"]["native"],
+            {"installation": {"overlap": "keep-source"}},
+        )
+        review_id = review["reviewId"]
+        gate.approve(operation, review_id, owner, owner_session, PASSWORD)
+        gate.approve(operation, review_id, viewer, viewer_session, PASSWORD)
+        receipt = AccountConsolidationTransfer(gate).commit(
+            operation, review_id, owner, owner_session
+        )
+        self.assertEqual(receipt["state"], "committed")
+        self.assertEqual(receipt["destinationAccountId"], viewer)
+        self.assertEqual(sync(owner_session, sync_operation(2)).status_code, 401)
+
+    def test_consolidation_does_not_rebind_historical_desktop_queue(self):
+        owner, viewer = self.ids["owner"], self.ids["viewer"]
+        account = Account(self.db)
+        self.db.execute(
+            "INSERT INTO legacy_admin_identities(username,user_id,requires_password_reset) "
+            "VALUES('legacy-owner',?,0)",
+            (owner,),
+        )
+        metadata = {"deviceId": "installation", "clientName": "ZenStream Desktop"}
+        owner_session = account.create_session(owner, device_metadata=metadata)["token"]
+        viewer_session = account.create_session(viewer, device_metadata=metadata)[
+            "token"
+        ]
+        self.db.execute(
+            "INSERT INTO account_sync_devices(user_id,device_id,sequence) VALUES(?,?,?)",
+            (owner, "independent-download-profile-queue", 42),
+        )
+        preparation = account.prepare_legacy_consolidation(
+            owner, PASSWORD, "viewer", PASSWORD, str(uuid.uuid4()), owner_session
+        )
+        operation = preparation["operationId"]
+        verified_stage = VerifiedNativeStage(
+            operation,
+            preparation["serverInstanceId"],
+            "installation",
+            "installation",
+            0,
+            None,
+            uuid.uuid4(),
+            "0" * 64,
+            (),
+        )
+        record_verified_native_stage(account, owner, owner_session, verified_stage)
+        record_verified_native_stage(account, viewer, viewer_session, verified_stage)
+        with self.assertRaisesRegex(ValueError, "reconciliation is incomplete"):
+            AccountConsolidationReview(account).review(operation, owner, owner_session)
+        self.assertEqual(
+            self.db.read_execute(
+                "SELECT device_id,sequence FROM account_sync_devices WHERE user_id=?",
+                (owner,),
+            ),
+            [("independent-download-profile-queue", 42)],
+        )
 
     def test_consolidation_review_requires_exact_plan_and_both_live_approvals(self):
         owner, viewer = self.ids["owner"], self.ids["viewer"]

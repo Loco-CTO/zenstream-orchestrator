@@ -9,6 +9,7 @@ import {
 	Session,
 } from "../components/admin-client";
 import { ReauthenticationDialog } from "../components/reauthentication-dialog";
+import { AccountConsolidation } from "./account-consolidation";
 import {
 	PageHeader,
 	StatusMessage,
@@ -227,6 +228,9 @@ export default function AdministratorsPage() {
 				)}
 			</div>
 			{session?.isRoot && session.legacyImported && (
+				<AccountConsolidation session={session} />
+			)}
+			{session?.isRoot && session.legacyImported && (
 				<SurfaceCard className="mt-6">
 					<form
 						className="max-w-xl space-y-3"
@@ -235,9 +239,7 @@ export default function AdministratorsPage() {
 							setTransferOpen(true);
 						}}
 					>
-						<h2 className="font-semibold">
-							Use your existing media account as the owner
-						</h2>
+						<h2 className="font-semibold">Transfer root access only</h2>
 						<p className="text-sm text-[var(--text-2)]">
 							Transfer root access to the account you already use for media. Each
 							account keeps its library access, watch history, and downloads.
@@ -263,7 +265,7 @@ export default function AdministratorsPage() {
 							/>
 						</label>
 						<button className="console-button min-h-10 rounded-lg px-3 text-sm font-semibold">
-							Review transfer
+							Review root access transfer
 						</button>
 					</form>
 				</SurfaceCard>

@@ -18,10 +18,14 @@ const installScript = String.raw`
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
 $exe = $env:ZEN_LAUNCHER_INSTALL_CURRENT
-$setup = $env:ZEN_LAUNCHER_INSTALL_SETUP
+$setup = $env:ZEN_LAUNCHER_INSTALL_ARTIFACT
+$portable = $env:ZEN_LAUNCHER_INSTALL_DISTRIBUTION -ceq 'portable'
 $version = $env:ZEN_LAUNCHER_INSTALL_VERSION
 $journal = $env:ZEN_LAUNCHER_INSTALL_JOURNAL
 $approved = $false
+$replaced = $false
+$incoming = $null
+$backup = $null
 function Record-Result([string]$status) {
   $record = @{ version = $version; status = $status; helperPid = $PID } | ConvertTo-Json -Compress
   $temp = $journal + '.' + $PID + '.tmp'
@@ -34,7 +38,7 @@ function Record-Result([string]$status) {
     $stream.Dispose()
   }
   if ([IO.File]::Exists($journal)) {
-    [IO.File]::Replace($temp, $journal, $null)
+    [IO.File]::Replace($temp, $journal, [NullString]::Value)
   } else {
     [IO.File]::Move($temp, $journal)
   }
@@ -52,15 +56,42 @@ function Get-VerifiedSigner([string]$file) {
   return $signature.SignerCertificate.Thumbprint
 }
 
+function Swap-Portable([string]$incoming, [string]$target, [string]$backup) {
+  $timeout = [Diagnostics.Stopwatch]::StartNew()
+  while ($true) {
+    try {
+      if ($backup) {
+        [IO.File]::Replace($incoming, $target, $backup)
+      } else {
+        [IO.File]::Replace($incoming, $target, [NullString]::Value)
+      }
+      return
+    } catch [IO.IOException] {
+      # The outer NSIS process can still hold its executable after Electron exits.
+      $code = $_.Exception.HResult -band 0xffff
+      if ($code -notin 32, 33, 1224 -or $timeout.ElapsedMilliseconds -ge 30000) { throw }
+      Start-Sleep -Milliseconds 200
+    }
+  }
+}
+
 try {
   $parent = [Diagnostics.Process]::GetProcessById([int]$env:ZEN_LAUNCHER_INSTALL_PARENT)
   $null = $parent.Handle
-  $key = 'Software\13633657-bed4-54b9-a783-899b3a9d31ca'
-  $install = [Microsoft.Win32.Registry]::CurrentUser.OpenSubKey($key)
-  if (!$install) { throw 'No current-user installation' }
-  try { $location = [string]$install.GetValue('InstallLocation') } finally { $install.Dispose() }
-  if (!$location -or [IO.Path]::GetFullPath($location).TrimEnd('\') -ne [IO.Path]::GetDirectoryName($exe)) {
-    throw 'Current-user registration does not match the running application'
+  if ($portable) {
+    $target = Get-Item -LiteralPath $exe
+    if ($target.PSIsContainer -or ($target.Attributes -band [IO.FileAttributes]::ReparsePoint) -or
+        $target.Extension -ne '.exe' -or $exe -notmatch '^[A-Za-z]:\\') {
+      throw 'Portable replacement requires a local executable'
+    }
+  } else {
+    $key = 'Software\13633657-bed4-54b9-a783-899b3a9d31ca'
+    $install = [Microsoft.Win32.Registry]::CurrentUser.OpenSubKey($key)
+    if (!$install) { throw 'No current-user installation' }
+    try { $location = [string]$install.GetValue('InstallLocation') } finally { $install.Dispose() }
+    if (!$location -or [IO.Path]::GetFullPath($location).TrimEnd('\') -ne [IO.Path]::GetDirectoryName($exe)) {
+      throw 'Current-user registration does not match the running application'
+    }
   }
   Assert-Product $exe $env:ZEN_LAUNCHER_INSTALL_CURRENT_VERSION
   $signer = Get-VerifiedSigner $exe
@@ -71,24 +102,63 @@ try {
         (Get-FileHash -LiteralPath $setup -Algorithm SHA256).Hash -ne $env:ZEN_LAUNCHER_INSTALL_SHA256) {
       throw 'Installer verification failed'
     }
+    if ($portable) {
+      # Copy through the verified open handle, staging on the existing executable's volume.
+      $prefix = [IO.Path]::Combine([IO.Path]::GetDirectoryName($exe), '.zenstream-update-' + [Guid]::NewGuid().ToString('N'))
+      $incoming = $prefix + '.incoming.exe'
+      $backup = $prefix + '.previous.exe'
+      $copy = [IO.File]::Open($incoming, 'CreateNew', 'Write', 'None')
+      try {
+        $lockedSetup.CopyTo($copy)
+        $copy.Flush($true)
+      } finally {
+        $copy.Dispose()
+      }
+      if ((Get-FileHash -LiteralPath $incoming -Algorithm SHA256).Hash -ne $env:ZEN_LAUNCHER_INSTALL_SHA256) {
+        throw 'Portable staging verification failed'
+      }
+      $originalHash = (Get-FileHash -LiteralPath $exe -Algorithm SHA256).Hash
+    }
     [Console]::WriteLine('ready')
     if ([Console]::ReadLine() -cne 'install') { exit 1 }
     $approved = $true
     Record-Result 'pending'
     [Console]::WriteLine('approved')
     if (!$parent.WaitForExit(30000)) { throw 'Launcher did not exit' }
-    $installer = Start-Process -FilePath $setup -ArgumentList '/S', '/currentuser', '--updated' -PassThru -Wait
-    if ($installer.ExitCode -ne 0) { throw 'Installer exited with an error' }
+    if ($portable) {
+      if ((Get-FileHash -LiteralPath $exe -Algorithm SHA256).Hash -ne $originalHash -or
+          (Get-FileHash -LiteralPath $incoming -Algorithm SHA256).Hash -ne $env:ZEN_LAUNCHER_INSTALL_SHA256) {
+        throw 'Portable files changed during handoff'
+      }
+      Swap-Portable $incoming $exe $backup
+      $replaced = $true
+    } else {
+      $installer = Start-Process -FilePath $setup -ArgumentList '/S', '/currentuser', '--updated' -PassThru -Wait
+      if ($installer.ExitCode -ne 0) { throw 'Installer exited with an error' }
+    }
   } finally {
     $lockedSetup.Dispose()
   }
   Assert-Product $exe $version
   if ((Get-VerifiedSigner $exe) -cne $signer) { throw 'Installed signer mismatch' }
+  if ($portable -and (Get-FileHash -LiteralPath $exe -Algorithm SHA256).Hash -ne $env:ZEN_LAUNCHER_INSTALL_SHA256) {
+    throw 'Installed Portable checksum mismatch'
+  }
   Record-Result 'installed'
   Start-Process -FilePath $exe -ArgumentList '--updated' -WorkingDirectory ([IO.Path]::GetDirectoryName($exe))
 } catch {
   if ($approved) {
-    Record-Result 'failed'
+    if ($replaced) {
+      try {
+        if ((Get-FileHash -LiteralPath $backup -Algorithm SHA256).Hash -ne $originalHash) {
+          throw 'Portable backup checksum mismatch'
+        }
+        Swap-Portable $backup $exe $null
+      } catch {
+        # Keep the backup available for manual restoration.
+      }
+    }
+    try { Record-Result 'failed' } catch {}
     if ($parent.HasExited) {
       try {
         Assert-Product $exe $env:ZEN_LAUNCHER_INSTALL_CURRENT_VERSION
@@ -101,6 +171,10 @@ try {
     }
   }
   exit 1
+} finally {
+  if ($incoming -and [IO.File]::Exists($incoming)) {
+    try { [IO.File]::Delete($incoming) } catch {}
+  }
 }
 `;
 
@@ -144,11 +218,7 @@ export async function prepareInstalledUpdate(options: {
 }): Promise<{ commit(): Promise<void>; cancel(): void }> {
   const { artifact, currentExecutable, currentVersion, userData } = options;
   const systemRoot = process.env.SystemRoot;
-  if (
-    process.platform !== "win32" ||
-    !systemRoot ||
-    artifact.distribution !== "setup"
-  ) {
+  if (process.platform !== "win32" || !systemRoot) {
     throw new Error("This update requires manual installation.");
   }
   const child = spawn(
@@ -172,7 +242,8 @@ export async function prepareInstalledUpdate(options: {
         ),
         ZEN_LAUNCHER_INSTALL_CURRENT: currentExecutable,
         ZEN_LAUNCHER_INSTALL_CURRENT_VERSION: currentVersion,
-        ZEN_LAUNCHER_INSTALL_SETUP: artifact.file,
+        ZEN_LAUNCHER_INSTALL_ARTIFACT: artifact.file,
+        ZEN_LAUNCHER_INSTALL_DISTRIBUTION: artifact.distribution,
         ZEN_LAUNCHER_INSTALL_VERSION: artifact.version,
         ZEN_LAUNCHER_INSTALL_SHA256: artifact.sha256,
         ZEN_LAUNCHER_INSTALL_PARENT: String(process.pid),

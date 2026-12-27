@@ -643,8 +643,8 @@ export default function App() {
                       await window.zenstreamLauncher.downloadUpdate();
                     setDownloadedUpdate(true);
                     setNotice(
-                      distribution === "setup" && installedUpdateAvailable
-                        ? "The installer is ready."
+                      installedUpdateAvailable
+                        ? "The update is ready to install."
                         : `The ${distribution === "portable" ? "portable" : "installer"} download is ready. Open its folder to install manually.`,
                     );
                   } finally {

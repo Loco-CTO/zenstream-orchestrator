@@ -236,7 +236,7 @@ async function runLauncherRequest<T>(operation: () => T): Promise<Awaited<T>> {
 function configureLoginStartup(enabled: boolean): void {
   app.setLoginItemSettings({
     openAtLogin: enabled,
-    path: process.execPath,
+    path: process.env.PORTABLE_EXECUTABLE_FILE || process.execPath,
     args: ["--hidden"],
   });
 }
@@ -259,10 +259,7 @@ function registerIpc(): void {
     state: supervisor.snapshot(),
     credentials: pendingCredentials,
     firstRunPending: configStore.firstRunPending(),
-    installedUpdateAvailable:
-      app.isPackaged &&
-      process.platform === "win32" &&
-      !process.env.PORTABLE_EXECUTABLE_FILE,
+    installedUpdateAvailable: app.isPackaged && process.platform === "win32",
     updateInstallFailed:
       installResult?.status === "failed" || installResult?.status === "pending",
   }));
@@ -421,10 +418,10 @@ function registerIpc(): void {
   });
   registerHandler("launcher:install-downloaded-update", async () => {
     const candidate = updateCandidate;
+    const portableExecutable = process.env.PORTABLE_EXECUTABLE_FILE;
     if (
       !app.isPackaged ||
       process.platform !== "win32" ||
-      process.env.PORTABLE_EXECUTABLE_FILE ||
       !candidate ||
       !isEligibleUpdate(app.getVersion(), candidate.version)
     ) {
@@ -451,7 +448,7 @@ function registerIpc(): void {
       );
       if (
         !artifact ||
-        artifact.distribution !== "setup" ||
+        artifact.distribution !== (portableExecutable ? "portable" : "setup") ||
         artifact.file !== downloadedUpdate ||
         artifact.version !== candidate.version
       ) {
@@ -461,7 +458,7 @@ function registerIpc(): void {
       }
       installer = await prepareInstalledUpdate({
         artifact,
-        currentExecutable: process.execPath,
+        currentExecutable: portableExecutable || process.execPath,
         currentVersion: app.getVersion(),
         userData: app.getPath("userData"),
       });
@@ -820,6 +817,12 @@ if (!app.requestSingleInstanceLock()) {
         );
         finishQuit();
         return;
+      }
+      if (
+        installResult?.status === "pending" &&
+        installResult.version === app.getVersion()
+      ) {
+        installResult = { ...installResult, status: "installed" };
       }
       if (!safeStorage.isEncryptionAvailable()) {
         throw new Error(

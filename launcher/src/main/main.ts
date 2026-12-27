@@ -42,9 +42,16 @@ import {
 } from "./update-discovery";
 import { downloadUpdate } from "./update-download";
 import {
+  installInProgress,
+  prepareInstalledUpdate,
+  readInstallResult,
+  type InstallResult,
+} from "./update-install";
+import {
   ensureStagingRoot,
   recordStagedUpdate,
   recoverStagedUpdate,
+  recoverVerifiedStagedUpdate,
   verifyStagedUpdate,
 } from "./update-journal";
 
@@ -55,6 +62,9 @@ let updateCandidate: UpdateCandidate | null = null;
 let updateController: AbortController | null = null;
 let pendingUpdateDownload: Promise<string> | null = null;
 let downloadedUpdate: string | null = null;
+let installingUpdate = false;
+let activeRequests = 0;
+let installResult: InstallResult | null = null;
 let mainWindow: BrowserWindow | null = null;
 let tray: Tray | null = null;
 let pendingCredentials: BootstrapCredentials | null = null;
@@ -209,8 +219,18 @@ function registerHandler(
 ): void {
   ipcMain.handle(channel, async (event, ...args) => {
     assertTrustedSender(event);
-    return handler(event, ...(args as never[]));
+    return runLauncherRequest(() => handler(event, ...(args as never[])));
   });
+}
+
+async function runLauncherRequest<T>(operation: () => T): Promise<Awaited<T>> {
+  if (installingUpdate) throw new Error("An update is being installed.");
+  activeRequests++;
+  try {
+    return await operation();
+  } finally {
+    activeRequests--;
+  }
 }
 
 function configureLoginStartup(enabled: boolean): void {
@@ -239,6 +259,12 @@ function registerIpc(): void {
     state: supervisor.snapshot(),
     credentials: pendingCredentials,
     firstRunPending: configStore.firstRunPending(),
+    installedUpdateAvailable:
+      app.isPackaged &&
+      process.platform === "win32" &&
+      !process.env.PORTABLE_EXECUTABLE_FILE,
+    updateInstallFailed:
+      installResult?.status === "failed" || installResult?.status === "pending",
   }));
   registerHandler("launcher:reset-defaults", () => configStore.defaults());
   registerHandler(
@@ -392,6 +418,71 @@ function registerIpc(): void {
       );
     }
     shell.showItemInFolder(file);
+  });
+  registerHandler("launcher:install-downloaded-update", async () => {
+    const candidate = updateCandidate;
+    if (
+      !app.isPackaged ||
+      process.platform !== "win32" ||
+      process.env.PORTABLE_EXECUTABLE_FILE ||
+      !candidate ||
+      !isEligibleUpdate(app.getVersion(), candidate.version)
+    ) {
+      throw new Error("This update requires manual installation.");
+    }
+    if (quitRequested || activeRequests !== 1 || pendingUpdateDownload) {
+      throw new Error("Wait for the current Launcher operation, then retry.");
+    }
+    installingUpdate = true;
+    rebuildTray();
+    const previous = supervisor.snapshot();
+    const shouldRestart = ["starting", "running", "restarting"].includes(
+      previous.status,
+    );
+    let installer:
+      Awaited<ReturnType<typeof prepareInstalledUpdate>> | undefined;
+    let stopped = false;
+    try {
+      const artifact = await recoverVerifiedStagedUpdate(
+        path.join(
+          app.getPath("temp"),
+          "net.rystal.zenstream.orchestrator.update-staging",
+        ),
+      );
+      if (
+        !artifact ||
+        artifact.distribution !== "setup" ||
+        artifact.file !== downloadedUpdate ||
+        artifact.version !== candidate.version
+      ) {
+        throw new Error(
+          "The downloaded update is unavailable or changed. Download it again.",
+        );
+      }
+      installer = await prepareInstalledUpdate({
+        artifact,
+        currentExecutable: process.execPath,
+        currentVersion: app.getVersion(),
+        userData: app.getPath("userData"),
+      });
+      await configStore.flush();
+      const state = await supervisor.stop(false);
+      if (state.status !== "stopped" || state.pid !== null) {
+        throw new Error(
+          "Orchestrator did not stop cleanly. Check its status and retry.",
+        );
+      }
+      stopped = true;
+      await logStore?.close();
+      await installer.commit();
+    } catch (error) {
+      installer?.cancel();
+      if (stopped && shouldRestart) await supervisor.start();
+      installingUpdate = false;
+      rebuildTray();
+      throw error;
+    }
+    finishQuit();
   });
   registerHandler("launcher:open-update-release", async () => {
     if (!updateCandidate) throw new Error("Check for updates first.");
@@ -629,45 +720,59 @@ function rebuildTray(state = supervisor.snapshot()): void {
       { type: "separator" },
       {
         label: "Start",
-        enabled: !active && !setupPending,
-        click: () => void supervisor.start(),
+        enabled: !active && !setupPending && !installingUpdate,
+        click: () =>
+          void runLauncherRequest(() => supervisor.start()).catch(
+            console.error,
+          ),
       },
       {
         label: "Restart",
-        enabled: active && !setupPending,
-        click: () => void supervisor.restart(),
+        enabled: active && !setupPending && !installingUpdate,
+        click: () =>
+          void runLauncherRequest(() => supervisor.restart()).catch(
+            console.error,
+          ),
       },
-      { label: "Stop", enabled: active, click: () => void supervisor.stop() },
+      {
+        label: "Stop",
+        enabled: active && !installingUpdate,
+        click: () =>
+          void runLauncherRequest(() => supervisor.stop()).catch(console.error),
+      },
       { type: "separator" },
       {
         label: "Start with Windows",
         type: "checkbox",
         checked: startup,
-        enabled: !setupPending,
+        enabled: !setupPending && !installingUpdate,
         click: (item) => {
           const current = configStore.view();
-          void configStore
-            .save({
+          void runLauncherRequest(async () => {
+            await configStore.save({
               environment: current.environment,
               secret: { mode: "keep" },
               startWithWindows: item.checked,
               restart: false,
-            })
-            .then(() => {
-              configureLoginStartup(item.checked);
-              rebuildTray();
-              send("launcher:state", supervisor.snapshot());
             });
+            configureLoginStartup(item.checked);
+            rebuildTray();
+            send("launcher:state", supervisor.snapshot());
+          }).catch(console.error);
         },
       },
       { type: "separator" },
-      { label: "Quit", click: () => void requestQuit() },
+      {
+        label: "Quit",
+        enabled: !installingUpdate,
+        click: () => void requestQuit(),
+      },
     ]),
   );
 }
 
 async function requestQuit(): Promise<void> {
-  if (quitRequested) return;
+  if (quitRequested || installingUpdate) return;
   quitRequested = true;
   updateController?.abort();
   mainWindow?.hide();
@@ -676,6 +781,10 @@ async function requestQuit(): Promise<void> {
   await supervisor.stop();
   await logStore?.close();
   await configStore.flush();
+  finishQuit();
+}
+
+function finishQuit(): void {
   exitReady = true;
   tray?.destroy();
   tray = null;
@@ -703,6 +812,15 @@ if (!app.requestSingleInstanceLock()) {
   app
     .whenReady()
     .then(async () => {
+      installResult = await readInstallResult(app.getPath("userData"));
+      if (installResult && installInProgress(installResult)) {
+        dialog.showErrorBox(
+          "Launcher update in progress",
+          "Orchestrator is being updated. Wait for the Launcher to reopen.",
+        );
+        finishQuit();
+        return;
+      }
       if (!safeStorage.isEncryptionAvailable()) {
         throw new Error(
           "ZenStream Orchestrator cannot protect SECRET_KEY with Windows secure storage.",

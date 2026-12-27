@@ -41,6 +41,8 @@ const bridge: LauncherBridge = {
     ipcRenderer.invoke("launcher:cancel-update-download"),
   showDownloadedUpdate: () =>
     ipcRenderer.invoke("launcher:show-downloaded-update"),
+  installDownloadedUpdate: () =>
+    ipcRenderer.invoke("launcher:install-downloaded-update"),
   onUpdateDownloadProgress: (callback) =>
     subscribe("launcher:update-download-progress", callback),
   chooseDirectory: (key: EnvironmentKey) =>

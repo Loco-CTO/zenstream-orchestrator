@@ -122,6 +122,8 @@ export interface LauncherBridge {
     state: LauncherState;
     credentials: BootstrapCredentials | null;
     firstRunPending: boolean;
+    installedUpdateAvailable: boolean;
+    updateInstallFailed: boolean;
   }>;
   saveConfig(request: SaveConfigRequest): Promise<SaveConfigResult>;
   resetDefaults(): Promise<EditableConfig>;
@@ -141,6 +143,7 @@ export interface LauncherBridge {
   downloadUpdate(): Promise<"setup" | "portable">;
   cancelUpdateDownload(): Promise<void>;
   showDownloadedUpdate(): Promise<void>;
+  installDownloadedUpdate(): Promise<void>;
   onUpdateDownloadProgress(
     callback: (progress: UpdateDownloadProgress) => void,
   ): () => void;

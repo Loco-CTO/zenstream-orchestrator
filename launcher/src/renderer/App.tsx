@@ -276,6 +276,8 @@ export default function App() {
     useState<UpdateDownloadProgress | null>(null);
   const [downloadingUpdate, setDownloadingUpdate] = useState(false);
   const [downloadedUpdate, setDownloadedUpdate] = useState(false);
+  const [installedUpdateAvailable, setInstalledUpdateAvailable] =
+    useState(false);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
@@ -309,6 +311,11 @@ export default function App() {
       .then((initial) => {
         setConfig(initial.config);
         setFirstRunPending(initial.firstRunPending);
+        setInstalledUpdateAvailable(initial.installedUpdateAvailable);
+        if (initial.updateInstallFailed)
+          setError(
+            "The previous Launcher update did not finish. Check the current version before trying again.",
+          );
         setDraft(initial.config.environment);
         setStartWithWindows(initial.config.startWithWindows);
         setState(initial.state);
@@ -587,21 +594,42 @@ export default function App() {
               Cancel download
             </button>
           ) : downloadedUpdate ? (
-            <button
-              className="button secondary"
-              onClick={() =>
-                void run(async () => {
-                  try {
-                    await window.zenstreamLauncher.showDownloadedUpdate();
-                  } catch (error) {
-                    setDownloadedUpdate(false);
-                    throw error;
-                  }
-                })
-              }
-            >
-              Show download
-            </button>
+            <div>
+              {installedUpdateAvailable && (
+                <>
+                  <p>
+                    Installing stops Orchestrator temporarily and reopens the
+                    Launcher.
+                  </p>
+                  <button
+                    className="button"
+                    disabled={busy}
+                    onClick={() =>
+                      void run(() =>
+                        window.zenstreamLauncher.installDownloadedUpdate(),
+                      )
+                    }
+                  >
+                    Install update
+                  </button>
+                </>
+              )}
+              <button
+                className="button secondary"
+                onClick={() =>
+                  void run(async () => {
+                    try {
+                      await window.zenstreamLauncher.showDownloadedUpdate();
+                    } catch (error) {
+                      setDownloadedUpdate(false);
+                      throw error;
+                    }
+                  })
+                }
+              >
+                Show download
+              </button>
+            </div>
           ) : (
             <button
               className="button secondary"
@@ -615,7 +643,9 @@ export default function App() {
                       await window.zenstreamLauncher.downloadUpdate();
                     setDownloadedUpdate(true);
                     setNotice(
-                      `The ${distribution === "portable" ? "portable" : "installer"} download is ready. Open its folder to install manually.`,
+                      distribution === "setup" && installedUpdateAvailable
+                        ? "The installer is ready."
+                        : `The ${distribution === "portable" ? "portable" : "installer"} download is ready. Open its folder to install manually.`,
                     );
                   } finally {
                     setDownloadingUpdate(false);

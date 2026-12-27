@@ -155,7 +155,7 @@ export class BackendSupervisor extends EventEmitter {
     return this.snapshot();
   }
 
-  async stop(): Promise<LauncherState> {
+  async stop(terminateOnTimeout = true): Promise<LauncherState> {
     this.intentionalStop = true;
     this.clearRetryTimer();
     this.clearStableTimer();
@@ -181,7 +181,12 @@ export class BackendSupervisor extends EventEmitter {
       // A concurrent backend exit will be handled by the exit listener.
     }
     await Promise.race([exited, delay(20_000)]);
-    if (this.child === child && child.exitCode === null && child.pid) {
+    if (
+      terminateOnTimeout &&
+      this.child === child &&
+      child.exitCode === null &&
+      child.pid
+    ) {
       this.log(
         "launcher",
         "Graceful shutdown timed out; terminating backend process tree",

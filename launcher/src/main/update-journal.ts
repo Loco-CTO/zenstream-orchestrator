@@ -21,6 +21,9 @@ interface Journal {
   size: number;
   sha256: string;
 }
+export interface VerifiedStagedUpdate extends StagedUpdate {
+  sha256: string;
+}
 
 /** Only this launcher-owned root is used; a redirected root is never followed. */
 export async function ensureStagingRoot(root: string): Promise<void> {
@@ -51,7 +54,7 @@ async function inspect(
   root: string,
   record: Journal,
   signal?: AbortSignal,
-): Promise<StagedUpdate | null> {
+): Promise<VerifiedStagedUpdate | null> {
   if (!valid(record)) return null;
   const folder = path.join(root, record.directory);
   const folderInfo = await lstat(folder);
@@ -74,7 +77,12 @@ async function inspect(
   }
   if (count !== record.size || hash.digest("hex") !== record.sha256)
     return null;
-  return { version: record.version, distribution: record.distribution, file };
+  return {
+    version: record.version,
+    distribution: record.distribution,
+    file,
+    sha256: record.sha256,
+  };
 }
 
 /** A single atomically replaced pointer records a completed, checksum-checked staging operation. */
@@ -149,6 +157,15 @@ export async function recordStagedUpdate(
 export async function recoverStagedUpdate(
   root: string,
 ): Promise<StagedUpdate | null> {
+  const update = await recoverVerifiedStagedUpdate(root);
+  if (!update) return null;
+  const { version, distribution, file } = update;
+  return { version, distribution, file };
+}
+
+export async function recoverVerifiedStagedUpdate(
+  root: string,
+): Promise<VerifiedStagedUpdate | null> {
   try {
     const rootInfo = await lstat(root);
     if (!rootInfo.isDirectory() || rootInfo.isSymbolicLink()) return null;

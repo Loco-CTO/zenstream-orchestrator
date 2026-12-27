@@ -14,6 +14,7 @@ from pathlib import Path
 from typing import Annotated
 
 from app import deezer_artwork, licensed_artwork, utaite_artwork
+from app.account_consolidation_review import AccountConsolidationReview
 from app.account_consolidation_transfer import AccountConsolidationTransfer
 from app.artwork_variants import (
     ArtworkVariantSource,
@@ -831,8 +832,88 @@ async def recover_consolidation_receipt(operation_id: str, request: Request):
     except PermissionError as error:
         raise HTTPException(401, "Authentication required.", headers=headers) from error
     except KeyError as error:
-        raise HTTPException(404, "Transfer receipt not found.", headers=headers) from error
+        raise HTTPException(
+            404, "Transfer receipt not found.", headers=headers
+        ) from error
     return JSONResponse(receipt, headers=headers)
+
+
+async def _require_consolidation_writer(request: Request):
+    if not bearer_token(
+        request.headers.get("authorization")
+    ) and not administrator_origin_allowed(request):
+        raise HTTPException(403, "Cross-site request rejected.")
+    return await _require_account(request)
+
+
+async def _run_consolidation_write(executor, action, *args):
+    headers = {"Cache-Control": "no-store"}
+    try:
+        result = await executor(action, *args)
+    except KeyError as error:
+        raise HTTPException(
+            404, "Account transfer not found.", headers=headers
+        ) from error
+    except PermissionError as error:
+        raise HTTPException(403, str(error), headers=headers) from error
+    except ValueError as error:
+        raise HTTPException(409, str(error), headers=headers) from error
+    return JSONResponse(
+        result if result is not None else {"approved": True}, headers=headers
+    )
+
+
+@router.post("/api/account/consolidation-preparations/{operation_id}/review")
+async def review_consolidation(operation_id: str, request: Request):
+    account, token = await _require_consolidation_writer(request)
+    return await _run_consolidation_write(
+        run_control,
+        AccountConsolidationReview(Account()).review,
+        operation_id,
+        account["id"],
+        token,
+    )
+
+
+@router.post("/api/account/consolidation-preparations/{operation_id}/approve")
+async def approve_consolidation(operation_id: str, request: Request):
+    account, token = await _require_consolidation_writer(request)
+    _enforce_rate_limit(request, "consolidation-reauthentication", 15)
+    data = await _bounded_json_object(request)
+    review_id, password = data.get("reviewId"), data.get("currentPassword")
+    if (
+        not isinstance(review_id, str)
+        or not review_id
+        or not isinstance(password, str)
+        or not password
+    ):
+        raise HTTPException(400, "Enter a review ID and the current password.")
+    return await _run_consolidation_write(
+        run_auth,
+        AccountConsolidationReview(Account()).approve,
+        operation_id,
+        review_id,
+        account["id"],
+        token,
+        password,
+    )
+
+
+@router.post("/api/account/consolidation-preparations/{operation_id}/commit")
+async def commit_consolidation(operation_id: str, request: Request):
+    account, token = await _require_consolidation_writer(request)
+    data = await _bounded_json_object(request)
+    review_id = data.get("reviewId")
+    if not isinstance(review_id, str) or not review_id:
+        raise HTTPException(400, "Enter the approved review ID.")
+    return await _run_consolidation_write(
+        run_control,
+        AccountConsolidationTransfer(AccountConsolidationReview(Account())).commit,
+        operation_id,
+        review_id,
+        account["id"],
+        token,
+    )
 
 
 @router.post("/api/account/avatar")

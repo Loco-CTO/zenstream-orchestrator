@@ -955,6 +955,11 @@ class UnifiedAccountRouteTest(unittest.TestCase):
             "VALUES('legacy-owner',?,0)",
             (owner,),
         )
+        self.db.execute(
+            "INSERT INTO user_playlists(id,user_id,name,created_at,updated_at) "
+            "VALUES('verified-playlist',?,'Native recovery','2026-01-01','2026-01-01')",
+            (owner,),
+        )
         metadata = {"deviceId": "installation", "clientName": "ZenStream Android"}
         owner_session = account.create_session(owner, device_metadata=metadata)["token"]
         viewer_session = account.create_session(viewer, device_metadata=metadata)[
@@ -994,6 +999,16 @@ class UnifiedAccountRouteTest(unittest.TestCase):
         )
         operation = preparation["operationId"]
         gate = AccountConsolidationReview(account)
+        path = f"/api/account/consolidation-preparations/{operation}"
+
+        def post(action, session, data=None):
+            return self.client.post(
+                f"{path}/{action}",
+                headers={"Authorization": f"Bearer {session}"},
+                json=data,
+            )
+
+        self.assertEqual(post("review", owner_session).status_code, 409)
         with self.assertRaisesRegex(ValueError, "reconciliation is incomplete"):
             gate.review(operation, owner, owner_session)
         native_stage = VerifiedNativeStage(
@@ -1039,19 +1054,43 @@ class UnifiedAccountRouteTest(unittest.TestCase):
             "token"
         ]
         record_verified_native_stage(account, viewer, viewer_session, destination_stage)
-        review = gate.review(operation, owner, owner_session)
+        response = post("review", owner_session)
+        self.assertEqual(response.status_code, 200, response.text)
+        review = response.json()
+        self.assertEqual(post("review", viewer_session).json(), review)
         self.assertEqual(
             review["collisionChoices"]["native"],
             {"installation": {"overlap": "keep-source"}},
         )
         review_id = review["reviewId"]
-        gate.approve(operation, review_id, owner, owner_session, PASSWORD)
-        gate.approve(operation, review_id, viewer, viewer_session, PASSWORD)
-        receipt = AccountConsolidationTransfer(gate).commit(
-            operation, review_id, owner, owner_session
+        proof = {"reviewId": review_id, "currentPassword": PASSWORD}
+        confirm = {"reviewId": review_id}
+        self.assertEqual(
+            post("approve", owner_session, proof).json(), {"approved": True}
         )
+        self.assertEqual(post("commit", owner_session, confirm).status_code, 403)
+        self.assertEqual(
+            post("approve", viewer_session, proof).json(), {"approved": True}
+        )
+        self.assertEqual(post("commit", viewer_session, confirm).status_code, 403)
+        response = post("commit", owner_session, confirm)
+        self.assertEqual(response.status_code, 200, response.text)
+        receipt = response.json()
         self.assertEqual(receipt["state"], "committed")
         self.assertEqual(receipt["destinationAccountId"], viewer)
+        self.assertEqual(
+            self.db.read_execute(
+                "SELECT user_id FROM user_playlists WHERE id='verified-playlist'"
+            ),
+            [(viewer,)],
+        )
+        fresh_session = account.create_session(viewer, device_metadata=metadata)[
+            "token"
+        ]
+        recovery = self.client.get(
+            f"{path}/receipt", headers={"Authorization": f"Bearer {fresh_session}"}
+        )
+        self.assertEqual(recovery.json(), receipt)
         self.assertEqual(sync(owner_session, sync_operation(2)).status_code, 401)
 
     def test_consolidation_does_not_rebind_historical_desktop_queue(self):

@@ -993,6 +993,31 @@ class ConsolidationReceipt(DocsModel):
     transferred: dict[str, int]
 
 
+class ConsolidationReviewResponse(DocsModel):
+    version: Literal[1] = 1
+    operationId: UUID
+    reviewId: UUID
+    sourceAccountId: str
+    destinationAccountId: str
+    serverInstanceId: str
+    nativeRevision: str
+    serverChanges: dict[str, Any]
+    deviceChanges: dict[str, Any]
+    collisionChoices: dict[str, Any]
+
+
+class ConsolidationCommitRequest(DocsModel):
+    reviewId: UUID
+
+
+class ConsolidationApprovalRequest(ConsolidationCommitRequest):
+    currentPassword: str = Field(min_length=1)
+
+
+class ConsolidationApprovalResponse(DocsModel):
+    approved: Literal[True]
+
+
 class AdminConsolidationPreview(DocsModel):
     version: int = Field(
         default=1,
@@ -2148,6 +2173,10 @@ DOC_MODELS: tuple[type[BaseModel], ...] = (
     ConsolidationObservationRequest,
     ConsolidationObservation,
     ConsolidationReceipt,
+    ConsolidationReviewResponse,
+    ConsolidationCommitRequest,
+    ConsolidationApprovalRequest,
+    ConsolidationApprovalResponse,
     SyncplayMember,
     SyncplayGroup,
     SyncplayGroupsResponse,
@@ -2615,6 +2644,18 @@ _SUMMARY_OVERRIDES = {
         "GET",
         "/api/account/consolidation-preparations/{operation_id}/receipt",
     ): "Recover a committed account consolidation receipt",
+    (
+        "POST",
+        "/api/account/consolidation-preparations/{operation_id}/review",
+    ): "Review a verified account consolidation plan",
+    (
+        "POST",
+        "/api/account/consolidation-preparations/{operation_id}/approve",
+    ): "Reauthenticate and approve the current account consolidation review",
+    (
+        "POST",
+        "/api/account/consolidation-preparations/{operation_id}/commit",
+    ): "Commit the approved account consolidation",
     ("POST", "/api/auth/refresh"): "Rotate the current refresh token",
     ("POST", "/api/account/avatar"): "Upload an avatar",
     ("DELETE", "/api/account/avatar"): "Remove the current avatar",
@@ -3004,6 +3045,12 @@ def _description_for(tag: str, method: str, path: str, summary: str) -> str:
         return "Records an observation by the authenticated participant's session-associated device. This is not consent, a transfer grant, or evidence that all devices observed."
     if path == "/api/account/consolidation-preparations/{operation_id}/receipt":
         return "Returns committed server transfer status only to the authenticated surviving account on the same server. The receipt does not grant access to any device-local data."
+    if path == "/api/account/consolidation-preparations/{operation_id}/review":
+        return "Returns the immutable plan only to the authenticated participants once the server verifies staged device and queue coverage."
+    if path == "/api/account/consolidation-preparations/{operation_id}/approve":
+        return "Records the current participant's fresh, password-confirmed approval of the exact review."
+    if path == "/api/account/consolidation-preparations/{operation_id}/commit":
+        return "The authenticated source starts the transfer only after the server revalidates both approvals and the complete native plan in the transfer transaction."
     if path == "/api/account/consolidation-preparations":
         return "Lists only preparations involving the authenticated account on the current server. This response is informational and grants no transfer or client action."
     if path.startswith("/api/admin/accounts/consolidation-preparations"):
@@ -3130,6 +3177,14 @@ _REQUEST_MODELS: dict[tuple[str, str], type[BaseModel]] = {
         "POST",
         "/api/account/consolidation-preparations/{operation_id}/observe",
     ): ConsolidationObservationRequest,
+    (
+        "POST",
+        "/api/account/consolidation-preparations/{operation_id}/approve",
+    ): ConsolidationApprovalRequest,
+    (
+        "POST",
+        "/api/account/consolidation-preparations/{operation_id}/commit",
+    ): ConsolidationCommitRequest,
     ("POST", "/api/account/password"): PasswordChangeRequest,
     ("POST", "/api/user/register"): RegisterRequest,
     ("PATCH", "/api/preferences/locale"): LocalePatchRequest,
@@ -3329,6 +3384,18 @@ _RESPONSE_MODELS: dict[tuple[str, str], type[BaseModel]] = {
     (
         "GET",
         "/api/account/consolidation-preparations/{operation_id}/receipt",
+    ): ConsolidationReceipt,
+    (
+        "POST",
+        "/api/account/consolidation-preparations/{operation_id}/review",
+    ): ConsolidationReviewResponse,
+    (
+        "POST",
+        "/api/account/consolidation-preparations/{operation_id}/approve",
+    ): ConsolidationApprovalResponse,
+    (
+        "POST",
+        "/api/account/consolidation-preparations/{operation_id}/commit",
     ): ConsolidationReceipt,
     ("POST", "/api/auth/refresh"): SessionResponse,
     ("POST", "/api/account/avatar"): AvatarVersionResponse,
@@ -4384,6 +4451,12 @@ def _response_for(path: str, method: str) -> dict[str, Any]:
 
 
 def _error_statuses(path: str, method: str) -> tuple[int, ...]:
+    if path == "/api/account/consolidation-preparations/{operation_id}/review":
+        return (401, 403, 404, 409)
+    if path == "/api/account/consolidation-preparations/{operation_id}/approve":
+        return (400, 401, 403, 404, 409, 413, 429)
+    if path == "/api/account/consolidation-preparations/{operation_id}/commit":
+        return (400, 401, 403, 404, 409, 413)
     if path == "/api/catalog/items/{entity_id}/bazarr/upload":
         return (400, 401, 403, 404, 409, 413, 429, 503)
     if path == "/api/catalog/items/{entity_id}/bazarr/upload/status":
@@ -4472,7 +4545,11 @@ def _apply_operation_contract(
             "/api/admin/accounts/consolidation-preparations"
         ):
             body["required"] = True
-        if path == "/api/account/consolidation-preparations/{operation_id}/observe":
+        if path in {
+            "/api/account/consolidation-preparations/{operation_id}/observe",
+            "/api/account/consolidation-preparations/{operation_id}/approve",
+            "/api/account/consolidation-preparations/{operation_id}/commit",
+        }:
             body["required"] = True
         if (method, path) == ("POST", "/api/catalog/items/{entity_id}/bazarr/upload"):
             body = {

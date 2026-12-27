@@ -5111,6 +5111,57 @@
         "title": "ClearMaintenanceResponse",
         "type": "object"
       },
+      "ConsolidationApprovalRequest": {
+        "additionalProperties": true,
+        "properties": {
+          "currentPassword": {
+            "minLength": 1,
+            "title": "Currentpassword",
+            "type": "string"
+          },
+          "reviewId": {
+            "format": "uuid",
+            "title": "Reviewid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "reviewId",
+          "currentPassword"
+        ],
+        "title": "ConsolidationApprovalRequest",
+        "type": "object"
+      },
+      "ConsolidationApprovalResponse": {
+        "additionalProperties": true,
+        "properties": {
+          "approved": {
+            "const": true,
+            "title": "Approved",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "approved"
+        ],
+        "title": "ConsolidationApprovalResponse",
+        "type": "object"
+      },
+      "ConsolidationCommitRequest": {
+        "additionalProperties": true,
+        "properties": {
+          "reviewId": {
+            "format": "uuid",
+            "title": "Reviewid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "reviewId"
+        ],
+        "title": "ConsolidationCommitRequest",
+        "type": "object"
+      },
       "ConsolidationObservation": {
         "additionalProperties": true,
         "properties": {
@@ -5214,6 +5265,71 @@
           "transferred"
         ],
         "title": "ConsolidationReceipt",
+        "type": "object"
+      },
+      "ConsolidationReviewResponse": {
+        "additionalProperties": true,
+        "properties": {
+          "collisionChoices": {
+            "additionalProperties": true,
+            "title": "Collisionchoices",
+            "type": "object"
+          },
+          "destinationAccountId": {
+            "title": "Destinationaccountid",
+            "type": "string"
+          },
+          "deviceChanges": {
+            "additionalProperties": true,
+            "title": "Devicechanges",
+            "type": "object"
+          },
+          "nativeRevision": {
+            "title": "Nativerevision",
+            "type": "string"
+          },
+          "operationId": {
+            "format": "uuid",
+            "title": "Operationid",
+            "type": "string"
+          },
+          "reviewId": {
+            "format": "uuid",
+            "title": "Reviewid",
+            "type": "string"
+          },
+          "serverChanges": {
+            "additionalProperties": true,
+            "title": "Serverchanges",
+            "type": "object"
+          },
+          "serverInstanceId": {
+            "title": "Serverinstanceid",
+            "type": "string"
+          },
+          "sourceAccountId": {
+            "title": "Sourceaccountid",
+            "type": "string"
+          },
+          "version": {
+            "const": 1,
+            "default": 1,
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "operationId",
+          "reviewId",
+          "sourceAccountId",
+          "destinationAccountId",
+          "serverInstanceId",
+          "nativeRevision",
+          "serverChanges",
+          "deviceChanges",
+          "collisionChoices"
+        ],
+        "title": "ConsolidationReviewResponse",
         "type": "object"
       },
       "CredentialsRequest": {
@@ -15179,6 +15295,240 @@
         ]
       }
     },
+    "/api/account/consolidation-preparations/{operation_id}/approve": {
+      "post": {
+        "description": "Records the current participant's fresh, password-confirmed approval of the exact review.",
+        "operationId": "post_api_account_consolidation_preparations_by_operation_id_approve",
+        "parameters": [
+          {
+            "description": "operation_id value supplied in the path component.",
+            "in": "path",
+            "name": "operation_id",
+            "required": true,
+            "schema": {
+              "title": "Operation Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ConsolidationApprovalRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConsolidationApprovalResponse"
+                }
+              }
+            },
+            "description": "The operation completed successfully."
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is malformed or contains an unsupported value."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Authentication is required or the supplied credential has expired."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The authenticated principal is not allowed to perform this operation."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The requested resource is not available to this principal."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The resource is in conflict or the supplied revision is stale."
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request body is too large."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request rate limit has been exceeded."
+          }
+        },
+        "security": [
+          {
+            "UserBearerAuth": []
+          },
+          {
+            "UserSessionCookie": []
+          }
+        ],
+        "summary": "Reauthenticate and approve the current account consolidation review",
+        "tags": [
+          "Account & Preferences"
+        ]
+      }
+    },
+    "/api/account/consolidation-preparations/{operation_id}/commit": {
+      "post": {
+        "description": "The authenticated source starts the transfer only after the server revalidates both approvals and the complete native plan in the transfer transaction.",
+        "operationId": "post_api_account_consolidation_preparations_by_operation_id_commit",
+        "parameters": [
+          {
+            "description": "operation_id value supplied in the path component.",
+            "in": "path",
+            "name": "operation_id",
+            "required": true,
+            "schema": {
+              "title": "Operation Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ConsolidationCommitRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConsolidationReceipt"
+                }
+              }
+            },
+            "description": "The operation completed successfully."
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is malformed or contains an unsupported value."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Authentication is required or the supplied credential has expired."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The authenticated principal is not allowed to perform this operation."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The requested resource is not available to this principal."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The resource is in conflict or the supplied revision is stale."
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request body is too large."
+          }
+        },
+        "security": [
+          {
+            "UserBearerAuth": []
+          },
+          {
+            "UserSessionCookie": []
+          }
+        ],
+        "summary": "Commit the approved account consolidation",
+        "tags": [
+          "Account & Preferences"
+        ]
+      }
+    },
     "/api/account/consolidation-preparations/{operation_id}/observe": {
       "post": {
         "description": "Records an observation by the authenticated participant's session-associated device. This is not consent, a transfer grant, or evidence that all devices observed.",
@@ -15348,6 +15698,98 @@
           }
         ],
         "summary": "Recover a committed account consolidation receipt",
+        "tags": [
+          "Account & Preferences"
+        ]
+      }
+    },
+    "/api/account/consolidation-preparations/{operation_id}/review": {
+      "post": {
+        "description": "Returns the immutable plan only to the authenticated participants once the server verifies staged device and queue coverage.",
+        "operationId": "post_api_account_consolidation_preparations_by_operation_id_review",
+        "parameters": [
+          {
+            "description": "operation_id value supplied in the path component.",
+            "in": "path",
+            "name": "operation_id",
+            "required": true,
+            "schema": {
+              "title": "Operation Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FlexibleObject"
+              }
+            }
+          },
+          "required": false
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConsolidationReviewResponse"
+                }
+              }
+            },
+            "description": "The operation completed successfully."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Authentication is required or the supplied credential has expired."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The authenticated principal is not allowed to perform this operation."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The requested resource is not available to this principal."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The resource is in conflict or the supplied revision is stale."
+          }
+        },
+        "security": [
+          {
+            "UserBearerAuth": []
+          },
+          {
+            "UserSessionCookie": []
+          }
+        ],
+        "summary": "Review a verified account consolidation plan",
         "tags": [
           "Account & Preferences"
         ]

@@ -959,7 +959,19 @@ class PlaybackViewerStore:
                 "UPDATE playback_viewer_commands SET state='expired' WHERE viewer_session_id IN (SELECT id FROM playback_viewer_sessions WHERE device_id=?) AND state IN ('pending','delivered')",
                 (device_id,),
             )
-            cursor.execute("DELETE FROM user_sessions WHERE device_id=?", (device_id,))
+            # Keep revoked credentials recognizable until ordinary expiry cleanup.
+            if any(
+                row[1] == "revoked_at"
+                for row in cursor.execute("PRAGMA table_info(user_sessions)")
+            ):
+                cursor.execute(
+                    "UPDATE user_sessions SET revoked_at=COALESCE(revoked_at,?),device_id=NULL WHERE device_id=?",
+                    (_iso(), device_id),
+                )
+            else:
+                cursor.execute(
+                    "DELETE FROM user_sessions WHERE device_id=?", (device_id,)
+                )
             deleted = cursor.execute(
                 "DELETE FROM user_devices WHERE id=?", (device_id,)
             ).rowcount

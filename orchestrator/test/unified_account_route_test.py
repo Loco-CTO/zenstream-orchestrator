@@ -407,6 +407,28 @@ class UnifiedAccountRouteTest(unittest.TestCase):
         self.assertEqual(response.status_code, 401)
         self.assertEqual(response.json(), {"detail": "Authentication required."})
 
+    def test_removing_a_device_keeps_confirmed_revocation_available(self):
+        viewer = self.ids["viewer"]
+        session = Account(self.db).create_session(
+            viewer, {"deviceId": "revoked-test-device"}
+        )
+        device = self.db.read_execute(
+            "SELECT device_id FROM user_sessions WHERE id=?", (session["sessionId"],)
+        )[0][0]
+        self.login("owner", admin=True)
+        removed = self.client.delete(f"/api/admin/devices/{device}")
+        self.assertEqual(removed.status_code, 200, removed.text)
+        response = self.client.get(
+            "/api/auth/me", headers={"Authorization": f"Bearer {session['token']}"}
+        )
+        self.assertEqual(response.status_code, 401, response.text)
+        self.assertEqual(response.json()["detail"]["code"], "SESSION_REVOKED")
+        self.assertEqual(response.json()["detail"]["accountId"], viewer)
+        self.assertEqual(
+            self.db.read_execute("SELECT id FROM user_devices WHERE id=?", (device,)),
+            [],
+        )
+
     def test_auth_me_distinguishes_account_disablement_from_service_failure(self):
         self.login("viewer")
         viewer = self.ids["viewer"]

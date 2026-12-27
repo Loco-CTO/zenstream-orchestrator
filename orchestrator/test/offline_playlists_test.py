@@ -14,6 +14,7 @@ class OfflinePlaylistSyncTest(PlaylistServiceTest):
             "INSERT INTO offline_server VALUES(1,'instance')",
             "CREATE TABLE account_sync_epochs(user_id TEXT PRIMARY KEY,history_epoch INTEGER DEFAULT 0,privacy_epoch INTEGER DEFAULT 0)",
             "CREATE TABLE account_sync_devices(user_id TEXT,device_id TEXT,sequence INTEGER,PRIMARY KEY(user_id,device_id))",
+            "CREATE TABLE account_sync_receipts(user_id TEXT,device_id TEXT,sequence INTEGER,operation_id TEXT,content_digest TEXT,digest_version INTEGER,PRIMARY KEY(user_id,device_id,sequence))",
             "CREATE TABLE account_sync_fields(user_id TEXT,target_id TEXT,field TEXT,revision INTEGER,activity_ms INTEGER,event_id TEXT,value_json TEXT,PRIMARY KEY(user_id,target_id,field))",
         ):
             self.db.execute(sql)

@@ -17,7 +17,7 @@ from api.zenstream.library_routes import router as library_router
 from app.config import Config
 from app.database import DatabaseHandler
 from app.models.account import Account
-from fastapi import FastAPI
+from fastapi import FastAPI, HTTPException
 from fastapi.testclient import TestClient
 
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
@@ -323,6 +323,108 @@ class UnifiedAccountRouteTest(unittest.TestCase):
         self.assertEqual(self.client.get("/api/admin/profile").status_code, 200)
         self.assertEqual(self.client.post("/api/admin/logout").status_code, 204)
         self.assertEqual(self.client.get("/api/auth/me").status_code, 401)
+
+    def test_auth_me_distinguishes_refresh_rejection_and_session_revocation(self):
+        login = self.client.post(
+            "/api/auth/browser-login",
+            json={"username": "viewer", "password": PASSWORD, "authFlow": "refresh-v1"},
+        )
+        self.assertEqual(login.status_code, 200, login.text)
+        path = "/api/auth/me"
+        viewer = self.ids["viewer"]
+        access_cookie = "zenstream-session-19094"
+        refresh_cookie = "zenstream-refresh-19094"
+        access_token = self.client.cookies.get(access_cookie)
+        refresh_token = self.client.cookies.get(refresh_cookie)
+        self.assertIsNotNone(refresh_token)
+        self.assertEqual(self.client.get(path).json()["user"]["id"], viewer)
+
+        self.db.execute(
+            "UPDATE user_sessions SET access_expires_at='2000-01-01' WHERE user_id=?",
+            (viewer,),
+        )
+        for expiry, revoked_at in (("2000-01-01", None), ("2099-01-01", "2026-01-01")):
+            with self.subTest(expiry=expiry, revoked_at=revoked_at):
+                self.db.execute(
+                    "UPDATE user_refresh_tokens SET expires_at=?,revoked_at=? WHERE user_id=?",
+                    (expiry, revoked_at, viewer),
+                )
+                refresh = self.client.post("/api/auth/refresh")
+                self.assertEqual(refresh.status_code, 401)
+                self.assertEqual(
+                    refresh.json(), {"detail": "Refresh token is invalid."}
+                )
+                response = self.client.get(path)
+                self.assertEqual(response.status_code, 401)
+                self.assertEqual(
+                    response.json(), {"detail": "Authentication required."}
+                )
+
+        self.client.cookies.clear()
+        self.client.cookies.set(refresh_cookie, "unknown-refresh-token")
+        refresh = self.client.post("/api/auth/refresh")
+        self.assertEqual(refresh.status_code, 401)
+        self.assertEqual(refresh.json(), {"detail": "Refresh token is invalid."})
+        response = self.client.get(path)
+        self.assertEqual(response.status_code, 401)
+        self.assertEqual(response.json(), {"detail": "Authentication required."})
+
+        self.client.cookies.clear()
+        self.client.cookies.set(refresh_cookie, refresh_token)
+        Account(self.db).revoke(access_token)
+        instance_id = self.db.read_execute(
+            "SELECT instance_id FROM offline_server WHERE id=1"
+        )[0][0]
+        for token in (None, "unknown-access-token", access_token):
+            with self.subTest(credential=token is not None):
+                self.client.cookies.clear()
+                self.client.cookies.set(refresh_cookie, refresh_token)
+                if token:
+                    self.client.cookies.set(access_cookie, token)
+                response = self.client.get(path)
+                self.assertEqual(response.status_code, 401)
+                self.assertEqual(response.headers.get("cache-control"), "no-store")
+                self.assertEqual(
+                    response.json(),
+                    {
+                        "detail": {
+                            "code": "SESSION_REVOKED",
+                            "accountId": viewer,
+                            "serverInstanceId": instance_id,
+                        }
+                    },
+                )
+
+        other_account = self.ids["manager"]
+        other = Account(self.db).create_session(other_account)
+        self.db.execute(
+            "UPDATE user_sessions SET access_expires_at='2000-01-01' WHERE user_id=?",
+            (other_account,),
+        )
+        response = self.client.get(
+            path, headers={"Authorization": f"Bearer {other['token']}"}
+        )
+        self.assertEqual(response.status_code, 401)
+        self.assertEqual(response.json(), {"detail": "Authentication required."})
+
+    def test_auth_me_distinguishes_account_disablement_from_service_failure(self):
+        self.login("viewer")
+        viewer = self.ids["viewer"]
+        path = "/api/auth/me"
+        self.db.execute("UPDATE users SET disabled=1 WHERE id=?", (viewer,))
+        response = self.client.get(path)
+        self.assertEqual(response.status_code, 401)
+        self.assertEqual(response.json()["detail"]["code"], "SESSION_REVOKED")
+        self.assertEqual(response.json()["detail"]["accountId"], viewer)
+
+        with patch.object(
+            Account,
+            "authenticate_token",
+            side_effect=HTTPException(503, "Fixture outage."),
+        ):
+            response = self.client.get(path)
+        self.assertEqual(response.status_code, 503)
+        self.assertEqual(response.json(), {"detail": "Fixture outage."})
 
     def test_browser_admin_session_works_in_library_router_but_member_does_not(self):
         self.login("owner")

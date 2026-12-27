@@ -180,10 +180,20 @@ def bearer_token(value: str | None) -> str | None:
     return token.strip() if scheme.lower() == "bearer" and token.strip() else None
 
 
-def require_account(request: Request) -> tuple[dict, str]:
-    token = bearer_token(request.headers.get("authorization")) or _session_cookie_token(
+def _account_session_token(request: Request) -> str | None:
+    return bearer_token(request.headers.get("authorization")) or _session_cookie_token(
         request
     )
+
+
+def confirmed_session_revocation(request: Request) -> dict[str, str] | None:
+    return Account().confirmed_session_revocation(
+        _account_session_token(request), refresh_cookie_token(request)
+    )
+
+
+def require_account(request: Request) -> tuple[dict, str]:
+    token = _account_session_token(request)
     account = getattr(request.state, "authenticated", None)
     if account is None:
         account = Account().authenticate_token(token)

@@ -28799,12 +28799,27 @@
           "401": {
             "content": {
               "application/json": {
+                "example": {
+                  "detail": {
+                    "accountId": "user-0001",
+                    "code": "SESSION_REVOKED",
+                    "serverInstanceId": "server-0001"
+                  }
+                },
                 "schema": {
                   "$ref": "#/components/schemas/ErrorResponse"
                 }
               }
             },
-            "description": "Authentication is required or the supplied credential has expired."
+            "description": "Authentication is required. A recognized access token or refresh cookie for a revoked session or disabled account can return SESSION_REVOKED with the account and server identity.",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "example": "no-store",
+                  "type": "string"
+                }
+              }
+            }
           },
           "404": {
             "content": {

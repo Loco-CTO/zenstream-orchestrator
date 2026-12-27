@@ -79,7 +79,9 @@ have affected users and administrators sign in or reset their passwords.
 
 Client authentication is implemented in `orchestrator/api/zenstream/client_routes.py` and `orchestrator/app/models/account.py`. Clients that opt into `refresh-v1` use short-lived access tokens with rotating refresh tokens, an idle lifetime, and an absolute session cap. Legacy sessions remain valid and upgrade on authenticated bootstrap; do not introduce a forced logout during migration. Device metadata is optional; a credentials-only login uses the account's legacy device record with an unknown device type.
 
-Keep session behavior consistent across Web, Android and Desktop. Allow one refresh attempt after an access-token 401. Retry the protected request once. Clear local state only for definitive refresh 401/403 responses, and retain it for network or server failures. Cookie and encrypted mobile refresh-token storage remain client-specific.
+Keep online session behavior consistent across Web, Android and Desktop. Allow one refresh attempt after an access-token 401. Retry the protected request once. Clear the online session after a definitive refresh 401/403 and retain it for network or server failures. Cookie and encrypted mobile refresh-token storage remain client-specific.
+
+Desktop offline authorization has a separate lifetime. An expired or rejected refresh token requires online reauthentication. It does not prove revocation. `GET /api/auth/me` can return HTTP 401 with `SESSION_REVOKED`, `accountId` and `serverInstanceId` when the server still recognizes the presented access token or refresh cookie and records show that the session was revoked or the account disabled. Desktop can use this signal to lock the matching offline profile. The server keeps a generic authentication error when it cannot establish revocation.
 
 ## Playback capabilities
 

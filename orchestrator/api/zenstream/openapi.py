@@ -4501,6 +4501,19 @@ def _apply_operation_contract(
 
     responses = _response_for(path, method)
     responses.update(_error_responses(_error_statuses(path, method)))
+    if (method, path) == ("GET", "/api/auth/me"):
+        responses["401"] = _json_response(
+            ErrorResponse,
+            "Authentication is required. A recognized access token or refresh cookie for a revoked session or disabled account can return SESSION_REVOKED with the account and server identity.",
+            {
+                "detail": {
+                    "code": "SESSION_REVOKED",
+                    "accountId": "user-0001",
+                    "serverInstanceId": "server-0001",
+                }
+            },
+            {"Cache-Control": {"schema": {"type": "string", "example": "no-store"}}},
+        )
     if (method, path) == ("POST", "/api/catalog/items/{entity_id}/bazarr/upload"):
         responses["202"] = _json_response(
             BazarrUploadResponse,

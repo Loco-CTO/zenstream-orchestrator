@@ -41,6 +41,7 @@ from app.client_auth import (
     account_from_access,
     administrator_origin_allowed,
     bearer_token,
+    confirmed_session_revocation,
     cookie_secure,
     issue_ticket,
     refresh_cookie_name,
@@ -761,7 +762,16 @@ async def login(request: Request):
 
 @router.get("/api/auth/me")
 async def me(request: Request):
-    account, _ = await _require_account(request)
+    try:
+        account, _ = await _require_account(request)
+    except HTTPException as error:
+        if error.status_code == 401:
+            revocation = await run_auth(confirmed_session_revocation, request)
+            if revocation is not None:
+                raise HTTPException(
+                    401, revocation, headers={"Cache-Control": "no-store"}
+                ) from error
+        raise
     permissions = await run_auth(Account().subtitle_permissions, account["id"])
     return {"user": {**account, "subtitlePermissions": permissions}}
 

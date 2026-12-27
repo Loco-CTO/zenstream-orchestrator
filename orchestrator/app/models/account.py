@@ -445,6 +445,44 @@ class Account:
         self._queue_session_touch(rows[0][5], now)
         return self.public(rows[0])
 
+    def confirmed_session_revocation(
+        self, access_token: str | None, refresh_token: str | None
+    ) -> dict[str, str] | None:
+        """Identify an explicitly revoked session without authenticating it."""
+        if not (access_token or refresh_token) or not self._supports_refresh_schema():
+            return None
+        rows = (
+            self.db.read_execute(
+                "SELECT s.user_id,s.revoked_at,u.disabled "
+                "FROM user_sessions s JOIN users u ON u.id=s.user_id WHERE s.token_hash=?",
+                (_token_hash(access_token),),
+            )
+            if access_token
+            else []
+        )
+        if not rows and refresh_token:
+            rows = self.db.read_execute(
+                "SELECT s.user_id,s.revoked_at,u.disabled FROM user_refresh_tokens r "
+                "JOIN user_sessions s ON s.id=r.session_id AND s.user_id=r.user_id "
+                "JOIN users u ON u.id=s.user_id WHERE r.token_hash=?",
+                (_token_hash(refresh_token),),
+            )
+        if not rows:
+            return None
+        account_id, revoked_at, disabled = rows[0]
+        if revoked_at is None and not disabled:
+            return None
+        identity = self.db.read_execute(
+            "SELECT instance_id FROM offline_server WHERE id=1"
+        )
+        if not identity or not identity[0][0]:
+            return None
+        return {
+            "code": "SESSION_REVOKED",
+            "accountId": account_id,
+            "serverInstanceId": identity[0][0],
+        }
+
     def session_id_for_token(
         self, token: str | None, *, require_access: bool = True
     ) -> str | None:

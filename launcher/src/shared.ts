@@ -111,12 +111,19 @@ export interface SetupLibrary {
   directory: string;
 }
 
+export interface UpdateDownloadProgress {
+  received: number;
+  total: number | null;
+}
+
 export interface LauncherBridge {
   initialize(): Promise<{
     config: EditableConfig;
     state: LauncherState;
     credentials: BootstrapCredentials | null;
     firstRunPending: boolean;
+    installedUpdateAvailable: boolean;
+    updateInstallFailed: boolean;
   }>;
   saveConfig(request: SaveConfigRequest): Promise<SaveConfigResult>;
   resetDefaults(): Promise<EditableConfig>;
@@ -127,6 +134,19 @@ export interface LauncherBridge {
   hideWindow(): Promise<void>;
   openPlayer(): Promise<void>;
   openDashboard(): Promise<void>;
+  checkForUpdates(): Promise<string | null>;
+  openUpdateRelease(): Promise<void>;
+  recoverStagedUpdate(): Promise<{
+    version: string;
+    distribution: "setup" | "portable";
+  } | null>;
+  downloadUpdate(): Promise<"setup" | "portable">;
+  cancelUpdateDownload(): Promise<void>;
+  showDownloadedUpdate(): Promise<void>;
+  installDownloadedUpdate(): Promise<void>;
+  onUpdateDownloadProgress(
+    callback: (progress: UpdateDownloadProgress) => void,
+  ): () => void;
   chooseDirectory(key: EnvironmentKey): Promise<string | null>;
   chooseExecutable(key: EnvironmentKey): Promise<string | null>;
   openDataFolder(): Promise<void>;

@@ -32,6 +32,19 @@ const bridge: LauncherBridge = {
   hideWindow: () => ipcRenderer.invoke("launcher:hide-window"),
   openPlayer: () => ipcRenderer.invoke("launcher:open-player"),
   openDashboard: () => ipcRenderer.invoke("launcher:open-dashboard"),
+  checkForUpdates: () => ipcRenderer.invoke("launcher:check-for-updates"),
+  openUpdateRelease: () => ipcRenderer.invoke("launcher:open-update-release"),
+  recoverStagedUpdate: () =>
+    ipcRenderer.invoke("launcher:recover-staged-update"),
+  downloadUpdate: () => ipcRenderer.invoke("launcher:download-update"),
+  cancelUpdateDownload: () =>
+    ipcRenderer.invoke("launcher:cancel-update-download"),
+  showDownloadedUpdate: () =>
+    ipcRenderer.invoke("launcher:show-downloaded-update"),
+  installDownloadedUpdate: () =>
+    ipcRenderer.invoke("launcher:install-downloaded-update"),
+  onUpdateDownloadProgress: (callback) =>
+    subscribe("launcher:update-download-progress", callback),
   chooseDirectory: (key: EnvironmentKey) =>
     ipcRenderer.invoke("launcher:choose-directory", key),
   chooseExecutable: (key: EnvironmentKey) =>

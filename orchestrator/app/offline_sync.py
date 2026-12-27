@@ -1,9 +1,12 @@
+import hashlib
+import json
 import math
 import time
 from datetime import UTC, datetime
 from typing import Any, Literal
 from uuid import UUID
 
+from app.account_consolidation_devices import native_sync_is_staged
 from app.account_sync import epochs, field_revision
 from app.artist_follow_repair import permits_repaired_artist_follow
 from app.notifications import FollowService
@@ -58,6 +61,7 @@ class SyncAcknowledgement(BaseModel):
         "applied", "superseded", "duplicate", "privacy_blocked", "rejected"
     ]
     targetId: str
+    continuityProof: str | None = None
     state: dict[str, Any] | None = None
     revision: dict[str, Any] | None = None
 
@@ -80,21 +84,76 @@ class AccountSyncService:
         )
         if not identity or batch.serverInstanceId != identity[0][0]:
             raise HTTPException(409, "Server identity changed.")
+        supports_consolidation = bool(
+            self.db.read_execute(
+                "SELECT 1 FROM sqlite_master WHERE type='table' "
+                "AND name='account_consolidation_native_stages'"
+            )
+        )
         acknowledgements = []
         for operation in batch.operations:
+            try:
+                canonical = json.dumps(
+                    operation.model_dump(mode="json"),
+                    sort_keys=True,
+                    separators=(",", ":"),
+                    ensure_ascii=True,
+                    allow_nan=False,
+                ).encode("ascii")
+            except (TypeError, ValueError) as error:
+                raise HTTPException(422, "Invalid sync operation content.") from error
+            digest = hashlib.sha256(canonical).hexdigest()
             with self.db.transaction() as cursor:
+                if (
+                    supports_consolidation
+                    and not cursor.execute(
+                        "SELECT 1 FROM users WHERE id=? AND disabled=0", (user_id,)
+                    ).fetchone()
+                ):
+                    raise HTTPException(403, "This account can no longer synchronize.")
                 rows = self.db.read_execute(
                     "SELECT sequence FROM account_sync_devices WHERE user_id=? AND device_id=?",
                     (user_id, batch.deviceId),
                 )
                 previous = rows[0][0] if rows else 0
                 if operation.sequence <= previous:
+                    receipt = cursor.execute(
+                        "SELECT operation_id,content_digest,digest_version FROM account_sync_receipts "
+                        "WHERE user_id=? AND device_id=? AND sequence=?",
+                        (user_id, batch.deviceId, operation.sequence),
+                    ).fetchone()
+                    if receipt is None:
+                        raise HTTPException(
+                            409,
+                            {
+                                "code": "sync_receipt_unavailable",
+                                "message": "This operation cannot be safely acknowledged. Keep the pending changes and resync this device.",
+                            },
+                        )
+                    if receipt != (str(operation.id), digest, 1):
+                        raise HTTPException(
+                            409,
+                            {
+                                "code": "sync_sequence_conflict",
+                                "message": "This device sequence belongs to a different operation. Keep the pending changes and resync this device.",
+                            },
+                        )
                     outcome = "duplicate"
                 elif operation.sequence != previous + 1:
                     raise HTTPException(
                         409, {"code": "sequence_gap", "expectedSequence": previous + 1}
                     )
                 else:
+                    if supports_consolidation and native_sync_is_staged(
+                        cursor, user_id, batch.deviceId, datetime.now(UTC).isoformat()
+                    ):
+                        raise HTTPException(
+                            409,
+                            {
+                                "code": "consolidation_sync_staged",
+                                "message": "This device has staged an account transfer. Keep the pending changes.",
+                            },
+                        )
                     cursor.execute("SAVEPOINT offline_operation")
                     try:
                         outcome = self._apply(user_id, operation)
@@ -109,6 +168,17 @@ class AccountSyncService:
                         "INSERT INTO account_sync_devices(user_id,device_id,sequence) VALUES(?,?,?) ON CONFLICT(user_id,device_id) DO UPDATE SET sequence=excluded.sequence",
                         (user_id, batch.deviceId, operation.sequence),
                     )
+                    cursor.execute(
+                        "INSERT INTO account_sync_receipts(user_id,device_id,sequence,operation_id,content_digest,digest_version) "
+                        "VALUES(?,?,?,?,?,1)",
+                        (
+                            user_id,
+                            batch.deviceId,
+                            operation.sequence,
+                            str(operation.id),
+                            digest,
+                        ),
+                    )
                 state = self._canonical(user_id, operation)
                 acknowledgements.append(
                     {
@@ -116,6 +186,7 @@ class AccountSyncService:
                         "sequence": operation.sequence,
                         "targetId": operation.targetId,
                         "outcome": outcome,
+                        "continuityProof": digest,
                         "state": state,
                         "revision": field_revision(
                             self.db, user_id, operation.targetId, self._field(operation)

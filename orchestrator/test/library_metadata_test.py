@@ -963,6 +963,20 @@ class LibraryMetadataTest(unittest.TestCase):
             "AI 生成 - Chinese (Taiwan)",
         )
 
+    def test_sidecar_display_titles_distinguish_stock_bazarr_variants(self):
+        for suffix, title in (
+            ("en.forced", "English (Forced)"),
+            ("en.hi", "English (SDH)"),
+            ("en.sdh", "English (SDH)"),
+        ):
+            with self.subTest(suffix=suffix):
+                self.assertEqual(
+                    sidecar_display_title(
+                        f"Movie.{suffix}.srt", "en", "subtitle", ["Movie.mkv"]
+                    ),
+                    title,
+                )
+
     def test_sidecar_display_title_does_not_use_unmatched_movie_title_as_descriptor(
         self,
     ):
@@ -4459,6 +4473,44 @@ class LibraryMetadataTest(unittest.TestCase):
                         set(LibraryScanner._flat_movie_nfos(entries)),
                         {movie} if event == "edit" else set(),
                     )
+
+    def test_flat_movie_subtitles_follow_unique_longest_source_stem(self):
+        db, scanner = self._scanner_db()
+        try:
+            with tempfile.TemporaryDirectory() as directory:
+                root = Path(directory)
+                for name in ("Film.mp4", "Film.Extended.mp4", "Twin.mp4", "Twin.mkv"):
+                    (root / name).write_bytes(b"video")
+                for name in (
+                    "Film.en.forced.srt",
+                    "Film.Extended.en.hi.srt",
+                    "Filmish.en.srt",
+                    "Twin.en.srt",
+                ):
+                    (root / name).write_text("subtitle", encoding="utf-8")
+                self._prepare_incremental_scan(scanner)
+                with patch.object(scanner, "_resolve_movie_row"):
+                    scanner._scan_movies("library-1", root, "job-1", lambda: False)
+                rows = db.execute(
+                    "SELECT e.relative_path,f.relative_path FROM media_files f "
+                    "JOIN library_entities e ON e.id=f.entity_id WHERE f.role='subtitle' ORDER BY f.relative_path"
+                )
+                self.assertEqual(
+                    rows,
+                    [
+                        ("Film.Extended.mp4", "Film.Extended.en.hi.srt"),
+                        ("Film.mp4", "Film.en.forced.srt"),
+                    ],
+                )
+                sidecar = root / "Film.en.forced.srt"
+                sidecar.unlink()
+                targets, _ = LibraryScanner._movie_reconcile_targets(
+                    root, {sidecar.name}
+                )
+                self.assertIn("Film.mp4", targets)
+                self.assertNotIn("Film.Extended.mp4", targets)
+        finally:
+            db.close()
 
     def test_embedded_album_title_survives_local_only_scan(self):
         db, scanner = self._scanner_db()

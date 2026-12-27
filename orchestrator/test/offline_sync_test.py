@@ -25,6 +25,7 @@ class OfflinePlaybackSyncTest(unittest.TestCase):
             "INSERT INTO offline_server VALUES(1,'instance')",
             "CREATE TABLE account_sync_epochs(user_id TEXT PRIMARY KEY,history_epoch INTEGER DEFAULT 0,privacy_epoch INTEGER DEFAULT 0)",
             "CREATE TABLE account_sync_devices(user_id TEXT,device_id TEXT,sequence INTEGER,PRIMARY KEY(user_id,device_id))",
+            "CREATE TABLE account_sync_receipts(user_id TEXT,device_id TEXT,sequence INTEGER,operation_id TEXT,content_digest TEXT,digest_version INTEGER,PRIMARY KEY(user_id,device_id,sequence))",
             "CREATE TABLE account_sync_fields(user_id TEXT,target_id TEXT,field TEXT,revision INTEGER,activity_ms INTEGER,event_id TEXT,PRIMARY KEY(user_id,target_id,field))",
             "CREATE TABLE user_item_state(user_id TEXT,entity_id TEXT,favorite INTEGER,played INTEGER,play_count INTEGER,position_seconds REAL,duration_seconds REAL,last_played_at TEXT,updated_at TEXT,PRIMARY KEY(user_id,entity_id))",
             "CREATE TABLE user_play_events(user_id TEXT,entity_id TEXT,playback_instance_id TEXT,started_at TEXT,PRIMARY KEY(user_id,playback_instance_id))",
@@ -83,6 +84,30 @@ class OfflinePlaybackSyncTest(unittest.TestCase):
         self.assertEqual(self.send(operation)[0]["outcome"], "applied")
         self.assertEqual(self.send(operation)[0]["outcome"], "duplicate")
         self.assertEqual(self.catalog._state("viewer", "movie")["positionSeconds"], 20)
+
+    def test_same_sequence_different_operation_is_not_acknowledged(self):
+        first = self.operation()
+        other = self.operation(payload={"positionSeconds": 80, "durationSeconds": 100})
+        self.assertEqual(self.send(first)[0]["outcome"], "applied")
+        with self.assertRaises(HTTPException) as error:
+            self.send(other)
+        self.assertEqual(error.exception.status_code, 409)
+        self.assertEqual(error.exception.detail["code"], "sync_sequence_conflict")
+        self.assertEqual(self.catalog._state("viewer", "movie")["positionSeconds"], 20)
+
+    def test_same_uuid_changed_content_is_not_acknowledged(self):
+        first = self.operation()
+        self.send(first)
+        changed = first | {"payload": {"positionSeconds": 80, "durationSeconds": 100}}
+        with self.assertRaises(HTTPException) as error:
+            self.send(changed)
+        self.assertEqual(error.exception.detail["code"], "sync_sequence_conflict")
+
+    def test_legacy_watermark_without_receipt_is_not_acknowledged(self):
+        self.db.execute("INSERT INTO account_sync_devices VALUES('viewer','phone',1)")
+        with self.assertRaises(HTTPException) as error:
+            self.send(self.operation())
+        self.assertEqual(error.exception.detail["code"], "sync_receipt_unavailable")
 
     def test_older_device_cannot_overwrite_newer_position(self):
         newer = self.operation(

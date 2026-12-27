@@ -10,6 +10,7 @@ from alembic.config import Config as AlembicConfig
 from api.zenstream import client_routes
 from app.database import DatabaseHandler
 from app.models.account import Account
+from app.models.playback_viewer import PlaybackViewerStore
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
@@ -37,6 +38,11 @@ class LoginOptionalDeviceTest(unittest.TestCase):
                     return_value=SimpleNamespace(database=database),
                 ),
                 patch.object(client_routes, "publish_discord"),
+                patch.object(
+                    client_routes,
+                    "PlaybackViewerStore",
+                    return_value=PlaybackViewerStore(database),
+                ),
                 TestClient(app, raise_server_exceptions=False) as client,
             ):
                 user = Account().create(**credentials)
@@ -122,6 +128,54 @@ class LoginOptionalDeviceTest(unittest.TestCase):
                     if named_device_id is not None:
                         self.assertEqual(identity, named_device_id)
                     named_device_id = identity
+
+                desktop_key = "fixture-desktop"
+                response = client.post(
+                    "/api/auth/login",
+                    json={
+                        **credentials,
+                        "device": {
+                            "deviceId": desktop_key,
+                            "deviceType": "browser",
+                            "browser": "Chrome",
+                            "deviceName": "Chrome on Windows",
+                            "clientName": "ZenStream Web",
+                        },
+                    },
+                )
+                self.assertEqual(response.status_code, 200, response.text)
+                login = response.json()
+                desktop_id = self._linked_device(
+                    database, login["sessionId"], user["id"]
+                )[0][0]
+                report = {
+                    "deviceId": desktop_key,
+                    "clientName": "ZenStream Desktop",
+                    "clientVersion": "1.13.0-rc.4",
+                    "operatingSystem": "Windows",
+                }
+                self.assertEqual(
+                    client.put("/api/auth/device", json=report).status_code, 401
+                )
+                response = client.put(
+                    "/api/auth/device",
+                    json=report,
+                    headers={"Authorization": f"Bearer {login['token']}"},
+                )
+                self.assertEqual(response.status_code, 204, response.text)
+                self.assertEqual(
+                    self._linked_device(database, login["sessionId"], user["id"]),
+                    [
+                        (
+                            desktop_id,
+                            desktop_key,
+                            "desktop",
+                            "ZenStream Desktop",
+                            "ZenStream Desktop",
+                            "1.13.0-rc.4",
+                        )
+                    ],
+                )
 
     @staticmethod
     def _linked_device(database, session_id, user_id):

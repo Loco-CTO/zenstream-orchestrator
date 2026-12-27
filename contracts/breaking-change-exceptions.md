@@ -40,6 +40,104 @@ comparison base includes the 1.13 provider registry.
 PUT /api/admin/metadata/providers/{provider} removed the enum value `lastfm` from the `path` request parameter `provider`
 POST /api/admin/metadata/providers/{provider}/test removed the enum value `lastfm` from the `path` request parameter `provider`
 
+ZenStream 1.13 unifies browser authentication. These 87 exact
+`api-security-removed` findings record the retirement of the paired `TOKEN`
+and `Username` administrator headers. The same browser cookie authentication
+requirement remains on every listed operation and now uses the media session
+cookie. The server checks the current administrator role and same-origin
+policy before accepting administrative writes. Existing administrator
+sessions require one sign-in after upgrading. Clients of the retired header
+scheme must sign in with `POST /api/admin/login` and send the session cookie.
+Remove these entries once the unified-account snapshot is the comparison base.
+
+GET /api/admin/accounts the endpoint scheme security `AdminTokenHeader AND AdminUsernameHeader` was removed from the API
+POST /api/admin/accounts the endpoint scheme security `AdminTokenHeader AND AdminUsernameHeader` was removed from the API
+PATCH /api/admin/accounts/{target_username} the endpoint scheme security `AdminTokenHeader AND AdminUsernameHeader` was removed from the API
+GET /api/admin/artwork-variants/status the endpoint scheme security `AdminTokenHeader AND AdminUsernameHeader` was removed from the API
+GET /api/admin/bazarr/settings the endpoint scheme security `AdminTokenHeader AND AdminUsernameHeader` was removed from the API
+PUT /api/admin/bazarr/settings the endpoint scheme security `AdminTokenHeader AND AdminUsernameHeader` was removed from the API
+GET /api/admin/calendar/settings the endpoint scheme security `AdminTokenHeader AND AdminUsernameHeader` was removed from the API
+PUT /api/admin/calendar/settings the endpoint scheme security `AdminTokenHeader AND AdminUsernameHeader` was removed from the API
+GET /api/admin/devices the endpoint scheme security `AdminTokenHeader AND AdminUsernameHeader` was removed from the API
+DELETE /api/admin/devices/{device_id} the endpoint scheme security `AdminTokenHeader AND AdminUsernameHeader` was removed from the API
+GET /api/admin/downloads the endpoint scheme security `AdminTokenHeader AND AdminUsernameHeader` was removed from the API
+POST /api/admin/downloads/{asset_id}/retry the endpoint scheme security `AdminTokenHeader AND AdminUsernameHeader` was removed from the API
+POST /api/admin/intro-outro/clear the endpoint scheme security `AdminTokenHeader AND AdminUsernameHeader` was removed from the API
+GET /api/admin/intro-outro/settings the endpoint scheme security `AdminTokenHeader AND AdminUsernameHeader` was removed from the API
+PUT /api/admin/intro-outro/settings the endpoint scheme security `AdminTokenHeader AND AdminUsernameHeader` was removed from the API
+GET /api/admin/invites the endpoint scheme security `AdminTokenHeader AND AdminUsernameHeader` was removed from the API
+POST /api/admin/invites the endpoint scheme security `AdminTokenHeader AND AdminUsernameHeader` was removed from the API
+DELETE /api/admin/invites/{invite_id} the endpoint scheme security `AdminTokenHeader AND AdminUsernameHeader` was removed from the API
+GET /api/admin/jobs the endpoint scheme security `AdminTokenHeader AND AdminUsernameHeader` was removed from the API
+GET /api/admin/jobs/{job_id} the endpoint scheme security `AdminTokenHeader AND AdminUsernameHeader` was removed from the API
+PATCH /api/admin/jobs/{job_id} the endpoint scheme security `AdminTokenHeader AND AdminUsernameHeader` was removed from the API
+POST /api/admin/jobs/{job_id}/run the endpoint scheme security `AdminTokenHeader AND AdminUsernameHeader` was removed from the API
+POST /api/admin/jobs/{job_id}/runs/{run_id}/terminate the endpoint scheme security `AdminTokenHeader AND AdminUsernameHeader` was removed from the API
+POST /api/admin/jobs/{job_id}/triggers the endpoint scheme security `AdminTokenHeader AND AdminUsernameHeader` was removed from the API
+DELETE /api/admin/jobs/{job_id}/triggers/{trigger_id} the endpoint scheme security `AdminTokenHeader AND AdminUsernameHeader` was removed from the API
+GET /api/admin/libraries the endpoint scheme security `AdminTokenHeader AND AdminUsernameHeader` was removed from the API
+POST /api/admin/libraries the endpoint scheme security `AdminTokenHeader AND AdminUsernameHeader` was removed from the API
+DELETE /api/admin/libraries/{library_id} the endpoint scheme security `AdminTokenHeader AND AdminUsernameHeader` was removed from the API
+GET /api/admin/libraries/{library_id} the endpoint scheme security `AdminTokenHeader AND AdminUsernameHeader` was removed from the API
+PATCH /api/admin/libraries/{library_id} the endpoint scheme security `AdminTokenHeader AND AdminUsernameHeader` was removed from the API
+GET /api/admin/libraries/{library_id}/catalog-status the endpoint scheme security `AdminTokenHeader AND AdminUsernameHeader` was removed from the API
+GET /api/admin/libraries/{library_id}/items the endpoint scheme security `AdminTokenHeader AND AdminUsernameHeader` was removed from the API
+POST /api/admin/libraries/{library_id}/move the endpoint scheme security `AdminTokenHeader AND AdminUsernameHeader` was removed from the API
+POST /api/admin/libraries/{library_id}/scan the endpoint scheme security `AdminTokenHeader AND AdminUsernameHeader` was removed from the API
+GET /api/admin/library-items/{entity_id} the endpoint scheme security `AdminTokenHeader AND AdminUsernameHeader` was removed from the API
+GET /api/admin/library-items/{entity_id}/image the endpoint scheme security `AdminTokenHeader AND AdminUsernameHeader` was removed from the API
+GET /api/admin/library-items/{entity_id}/intro-outro the endpoint scheme security `AdminTokenHeader AND AdminUsernameHeader` was removed from the API
+GET /api/admin/library-items/{entity_id}/intro-outro/{kind}.mp3 the endpoint scheme security `AdminTokenHeader AND AdminUsernameHeader` was removed from the API
+POST /api/admin/library-items/{entity_id}/match the endpoint scheme security `AdminTokenHeader AND AdminUsernameHeader` was removed from the API
+GET /api/admin/library-items/{entity_id}/matches the endpoint scheme security `AdminTokenHeader AND AdminUsernameHeader` was removed from the API
+POST /api/admin/library-items/{entity_id}/metadata/refresh the endpoint scheme security `AdminTokenHeader AND AdminUsernameHeader` was removed from the API
+GET /api/admin/library-items/{entity_id}/trickplay/{generation}/{sheet_index}.webp the endpoint scheme security `AdminTokenHeader AND AdminUsernameHeader` was removed from the API
+GET /api/admin/library-jobs/{job_id} the endpoint scheme security `AdminTokenHeader AND AdminUsernameHeader` was removed from the API
+POST /api/admin/logout the endpoint scheme security `AdminTokenHeader AND AdminUsernameHeader` was removed from the API
+DELETE /api/admin/lumi/installation the endpoint scheme security `AdminTokenHeader AND AdminUsernameHeader` was removed from the API
+GET /api/admin/lumi/models the endpoint scheme security `AdminTokenHeader AND AdminUsernameHeader` was removed from the API
+PATCH /api/admin/lumi/models/settings the endpoint scheme security `AdminTokenHeader AND AdminUsernameHeader` was removed from the API
+DELETE /api/admin/lumi/models/{model_id} the endpoint scheme security `AdminTokenHeader AND AdminUsernameHeader` was removed from the API
+PATCH /api/admin/lumi/models/{model_id} the endpoint scheme security `AdminTokenHeader AND AdminUsernameHeader` was removed from the API
+POST /api/admin/lumi/models/{model_id}/cancel the endpoint scheme security `AdminTokenHeader AND AdminUsernameHeader` was removed from the API
+POST /api/admin/lumi/models/{model_id}/download the endpoint scheme security `AdminTokenHeader AND AdminUsernameHeader` was removed from the API
+GET /api/admin/lumi/releases the endpoint scheme security `AdminTokenHeader AND AdminUsernameHeader` was removed from the API
+PUT /api/admin/lumi/settings the endpoint scheme security `AdminTokenHeader AND AdminUsernameHeader` was removed from the API
+GET /api/admin/lumi/status the endpoint scheme security `AdminTokenHeader AND AdminUsernameHeader` was removed from the API
+GET /api/admin/metadata/languages the endpoint scheme security `AdminTokenHeader AND AdminUsernameHeader` was removed from the API
+PUT /api/admin/metadata/languages the endpoint scheme security `AdminTokenHeader AND AdminUsernameHeader` was removed from the API
+GET /api/admin/metadata/plugins the endpoint scheme security `AdminTokenHeader AND AdminUsernameHeader` was removed from the API
+GET /api/admin/metadata/providers the endpoint scheme security `AdminTokenHeader AND AdminUsernameHeader` was removed from the API
+PUT /api/admin/metadata/providers/{provider} the endpoint scheme security `AdminTokenHeader AND AdminUsernameHeader` was removed from the API
+POST /api/admin/metadata/providers/{provider}/test the endpoint scheme security `AdminTokenHeader AND AdminUsernameHeader` was removed from the API
+POST /api/admin/metadata/refresh the endpoint scheme security `AdminTokenHeader AND AdminUsernameHeader` was removed from the API
+GET /api/admin/metadata/refresh/settings the endpoint scheme security `AdminTokenHeader AND AdminUsernameHeader` was removed from the API
+PUT /api/admin/metadata/refresh/settings the endpoint scheme security `AdminTokenHeader AND AdminUsernameHeader` was removed from the API
+GET /api/admin/overview the endpoint scheme security `AdminTokenHeader AND AdminUsernameHeader` was removed from the API
+GET /api/admin/playback/settings the endpoint scheme security `AdminTokenHeader AND AdminUsernameHeader` was removed from the API
+PUT /api/admin/playback/settings the endpoint scheme security `AdminTokenHeader AND AdminUsernameHeader` was removed from the API
+GET /api/admin/profile the endpoint scheme security `AdminTokenHeader AND AdminUsernameHeader` was removed from the API
+PATCH /api/admin/profile the endpoint scheme security `AdminTokenHeader AND AdminUsernameHeader` was removed from the API
+GET /api/admin/sessions the endpoint scheme security `AdminTokenHeader AND AdminUsernameHeader` was removed from the API
+GET /api/admin/sessions/{viewer_id} the endpoint scheme security `AdminTokenHeader AND AdminUsernameHeader` was removed from the API
+POST /api/admin/sessions/{viewer_id}/command the endpoint scheme security `AdminTokenHeader AND AdminUsernameHeader` was removed from the API
+GET /api/admin/settings the endpoint scheme security `AdminTokenHeader AND AdminUsernameHeader` was removed from the API
+PATCH /api/admin/settings the endpoint scheme security `AdminTokenHeader AND AdminUsernameHeader` was removed from the API
+GET /api/admin/settings/restart-required the endpoint scheme security `AdminTokenHeader AND AdminUsernameHeader` was removed from the API
+POST /api/admin/settings/validate the endpoint scheme security `AdminTokenHeader AND AdminUsernameHeader` was removed from the API
+GET /api/admin/setup the endpoint scheme security `AdminTokenHeader AND AdminUsernameHeader` was removed from the API
+PATCH /api/admin/setup the endpoint scheme security `AdminTokenHeader AND AdminUsernameHeader` was removed from the API
+POST /api/admin/setup/complete the endpoint scheme security `AdminTokenHeader AND AdminUsernameHeader` was removed from the API
+GET /api/admin/storage the endpoint scheme security `AdminTokenHeader AND AdminUsernameHeader` was removed from the API
+POST /api/admin/trickplay/clear the endpoint scheme security `AdminTokenHeader AND AdminUsernameHeader` was removed from the API
+GET /api/admin/users the endpoint scheme security `AdminTokenHeader AND AdminUsernameHeader` was removed from the API
+POST /api/admin/users the endpoint scheme security `AdminTokenHeader AND AdminUsernameHeader` was removed from the API
+DELETE /api/admin/users/{user_id} the endpoint scheme security `AdminTokenHeader AND AdminUsernameHeader` was removed from the API
+PATCH /api/admin/users/{user_id} the endpoint scheme security `AdminTokenHeader AND AdminUsernameHeader` was removed from the API
+GET /api/admin/users/{user_id}/avatar the endpoint scheme security `AdminTokenHeader AND AdminUsernameHeader` was removed from the API
+PUT /api/admin/users/{user_id}/libraries the endpoint scheme security `AdminTokenHeader AND AdminUsernameHeader` was removed from the API
+POST /api/admin/users/{user_id}/reset-password the endpoint scheme security `AdminTokenHeader AND AdminUsernameHeader` was removed from the API
+
 The CI gate currently fails on all `ERR` and `WARN` findings. If an exception
 is approved with an API change, document the exact HTTP method and path, the
 oasdiff finding, the reason it is safe, and the removal condition here. Keep

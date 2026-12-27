@@ -1,5 +1,6 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import {
+  BackendSupervisor,
   buildBackendEnvironment,
   crashRetryDelay,
   dashboardUrlFor,
@@ -7,6 +8,114 @@ import {
 } from "./supervisor";
 
 describe("backend supervisor helpers", () => {
+  it("reports running only after readiness and version both succeed", async () => {
+    const fetchMock = vi.fn(async (input: string | URL) => {
+      return new URL(input.toString()).pathname === "/health/ready"
+        ? Response.json({ status: "ok" })
+        : Response.json({ version: "1.2.3", main: 4 });
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    const supervisor = new BackendSupervisor({
+      resolveCommand: () => ({
+        command: process.execPath,
+        args: [
+          "-e",
+          "process.stdin.resume();process.stdin.on('data',()=>process.exit(0))",
+        ],
+        cwd: process.cwd(),
+      }),
+      getEnvironment: () => ({}),
+    });
+    try {
+      await supervisor.start();
+      await vi.waitFor(() =>
+        expect(supervisor.snapshot().status).toBe("running"),
+      );
+      expect(supervisor.snapshot().backendVersion).toBe("1.2.3+main.4");
+      expect(
+        fetchMock.mock.calls.map(
+          ([input]) => new URL(input.toString()).pathname,
+        ),
+      ).toEqual(["/health/ready", "/api/version"]);
+    } finally {
+      await supervisor.stop();
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("ignores a delayed readiness response after the child stops", async () => {
+    let releaseVersion!: (response: Response) => void;
+    const pendingVersion = new Promise<Response>((resolve) => {
+      releaseVersion = resolve;
+    });
+    const fetchMock = vi.fn(async (input: string | URL) => {
+      if (new URL(input.toString()).pathname === "/health/ready")
+        return Response.json({ status: "ok" });
+      return pendingVersion;
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    const supervisor = new BackendSupervisor({
+      resolveCommand: () => ({
+        command: process.execPath,
+        args: [
+          "-e",
+          "process.stdin.resume();process.stdin.on('data',()=>process.exit(0))",
+        ],
+        cwd: process.cwd(),
+      }),
+      getEnvironment: () => ({}),
+    });
+    try {
+      await supervisor.start();
+      await vi.waitFor(() =>
+        expect(
+          fetchMock.mock.calls.some(
+            ([input]) => new URL(input.toString()).pathname === "/api/version",
+          ),
+        ).toBe(true),
+      );
+      await supervisor.stop();
+      releaseVersion(Response.json({ version: "1.2.3" }));
+      await new Promise((resolve) => setTimeout(resolve, 50));
+      expect(supervisor.snapshot().status).toBe("stopped");
+    } finally {
+      releaseVersion(Response.json({ version: "1.2.3" }));
+      await supervisor.stop();
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("does not report running while the backend readiness endpoint fails", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: string | URL) => {
+        const target = new URL(input.toString());
+        return target.pathname === "/health/ready"
+          ? new Response("unavailable", { status: 503 })
+          : Response.json({ version: "1.2.3" });
+      }),
+    );
+    const supervisor = new BackendSupervisor({
+      resolveCommand: () => ({
+        command: process.execPath,
+        args: [
+          "-e",
+          "process.stdin.resume();process.stdin.on('data',()=>process.exit(0))",
+        ],
+        cwd: process.cwd(),
+      }),
+      getEnvironment: () => ({}),
+    });
+    try {
+      await supervisor.start();
+      await new Promise((resolve) => setTimeout(resolve, 150));
+      expect(supervisor.snapshot().status).toBe("starting");
+    } finally {
+      await supervisor.stop();
+      vi.unstubAllGlobals();
+    }
+  });
+
   it("opens wildcard hosts through loopback", () => {
     expect(
       dashboardUrlFor({

@@ -11,9 +11,21 @@ from __future__ import annotations
 import re
 import warnings
 from copy import deepcopy
+from datetime import datetime
 from typing import Annotated, Any, Literal
 from uuid import UUID
 
+from app.account_consolidation_devices import (
+    DesktopSyncBindingRequest,
+    DesktopSyncBindingResponse,
+    NativeRecoveryCommitted,
+    NativeRecoveryCursor,
+    NativeRecoveryRequest,
+    NativeRecoveryResponse,
+    NativeRecoveryStatus,
+    NativeStageRequest,
+    NativeStageResponse,
+)
 from app.models.syncplay import SYNCPLAY_PLAYBACK_RATES
 from app.offline_assets import OfflineAssetRequest, OfflineAssetResponse
 from app.offline_bundle import OfflineBundleResponse, OfflineItemBundleResponse
@@ -48,6 +60,7 @@ class OfflineCapabilities(DocsModel):
     serverTime: str = Field(examples=["2026-01-01T00:00:00Z"])
     contractVersion: Literal["offline-v1"]
     enabled: bool
+    desktopSyncContinuity: bool = False
     features: list[str]
     profiles: list[str]
     hdrToneMapping: bool
@@ -362,6 +375,16 @@ class DeviceMetadata(DocsModel):
     platform: str | None = Field(default=None, examples=["Windows"])
 
 
+class SessionDeviceMetadata(DocsModel):
+    deviceId: str = Field(examples=["desktop-fixture"])
+    deviceType: str | None = Field(default=None, examples=["desktop"])
+    browser: str | None = None
+    operatingSystem: str | None = Field(default=None, examples=["Windows"])
+    deviceName: str | None = Field(default=None, examples=["ZenStream Desktop"])
+    clientName: str | None = Field(default=None, examples=["ZenStream Desktop"])
+    clientVersion: str | None = Field(default=None, examples=["1.13.0-rc.4"])
+
+
 class CredentialsRequest(DocsModel):
     username: str = Field(
         default="", description="Account name.", examples=["example-user"]
@@ -464,6 +487,7 @@ class User(DocsModel):
     disabled: bool | None = Field(default=None, examples=[False])
     avatarVersion: str | None = Field(default=None, examples=["avatar-1"])
     libraries: list[str] = Field(default_factory=list)
+    subtitlePermissions: AdminSubtitlePermissions | None = None
 
 
 class UserResponse(DocsModel):
@@ -472,6 +496,9 @@ class UserResponse(DocsModel):
 
 class BootstrapResponse(DocsModel):
     user: User | None = None
+    canAdminister: bool | None = Field(
+        default=None, description="Current administrator access for a browser session."
+    )
     token: str | None = Field(default=None, json_schema_extra={"readOnly": True})
     expiresAt: str | None = Field(default=None, json_schema_extra={"readOnly": True})
     expiresIn: int | None = Field(default=None)
@@ -852,8 +879,179 @@ class NotificationPatchRequest(DocsModel):
     read: bool = Field(default=True, examples=[True])
 
 
-class AdminUserUpdateRequest(DocsModel):
+class AdminReauthentication(DocsModel):
+    currentPassword: str | None = Field(
+        default=None,
+        description="The acting administrator's password for a sensitive operation.",
+        json_schema_extra={"writeOnly": True},
+    )
+
+
+class AdminLoginRequest(CredentialsRequest):
+    legacyUsername: bool = Field(
+        default=False,
+        description="Use an administrator name from before the account upgrade.",
+    )
+
+
+class AdminProfileUpdateRequest(AdminReauthentication):
+    username: str | None = None
+    password: str | None = Field(default=None, json_schema_extra={"writeOnly": True})
+
+
+class AdminManagePasswordRequest(PasswordResetRequest, AdminReauthentication):
+    pass
+
+
+class AdminLibraryGrantsRequest(AdminReauthentication):
+    libraryIds: list[str] = Field(default_factory=list)
+
+
+class AdminSubtitlePermissions(DocsModel):
+    allowSubtitleUploads: bool
+    allowSubtitleReplacement: bool
+
+
+class AdminCreateUserRequest(CredentialsRequest):
+    subtitlePermissions: AdminSubtitlePermissions | None = None
+
+
+class AdminSubtitlePermissionsRequest(AdminReauthentication):
+    subtitlePermissions: AdminSubtitlePermissions
+
+
+class AdminUserUpdateRequest(AdminReauthentication):
     disabled: bool = Field(default=False, examples=[False])
+
+
+class AdminAccountRole(DocsModel):
+    role: str = Field(examples=["member"], description="member, admin or root.")
+
+
+class AdminAccountRoleRequest(AdminAccountRole, AdminReauthentication):
+    pass
+
+
+class AdminLegacyRoleTransferRequest(AdminReauthentication):
+    targetUsername: str = Field(examples=["existing-member"])
+    targetPassword: str = Field(json_schema_extra={"writeOnly": True})
+
+
+class AdminConsolidationProofRequest(AdminLegacyRoleTransferRequest):
+    currentPassword: str = Field(json_schema_extra={"writeOnly": True})
+
+
+class AdminConsolidationCancelRequest(DocsModel):
+    currentPassword: str = Field(json_schema_extra={"writeOnly": True})
+
+
+class AdminConsolidationPreparationRequest(AdminConsolidationProofRequest):
+    requestId: UUID
+
+
+class AdminConsolidationPreparation(DocsModel):
+    version: Literal[1] = 1
+    operationId: UUID
+    requestId: UUID
+    serverInstanceId: str
+    sourceAccountId: str
+    destinationAccountId: str
+    createdAt: str
+    expiresAt: str
+    state: Literal["preparing", "cancelled", "expired"]
+    transferAvailable: Literal[False] = False
+    clientAction: Literal["none"] = "none"
+
+
+class ParticipantConsolidationPreparation(DocsModel):
+    version: Literal[1] = 1
+    operationId: UUID
+    serverInstanceId: str
+    sourceAccountId: str
+    destinationAccountId: str
+    createdAt: str
+    expiresAt: str
+    state: Literal["preparing", "cancelled", "expired"]
+    transferAvailable: Literal[False] = False
+    clientAction: Literal["none"] = "none"
+
+
+class ParticipantConsolidationPreparations(DocsModel):
+    version: Literal[1] = 1
+    preparations: list[ParticipantConsolidationPreparation] = Field(
+        default_factory=list
+    )
+
+
+class ConsolidationObservationRequest(DocsModel):
+    version: Literal[1]
+
+
+class ConsolidationObservation(DocsModel):
+    version: Literal[1] = 1
+    operationId: UUID
+    observed: Literal[True] = True
+    transferAvailable: Literal[False] = False
+    clientAction: Literal["none"] = "none"
+
+
+class ConsolidationReceipt(DocsModel):
+    version: Literal[1] = 1
+    operationId: UUID
+    serverInstanceId: str
+    destinationAccountId: str
+    state: Literal["committed"]
+    committedAt: datetime
+    transferred: dict[str, int]
+
+
+class ConsolidationReviewResponse(DocsModel):
+    version: Literal[1] = 1
+    operationId: UUID
+    reviewId: UUID
+    sourceAccountId: str
+    destinationAccountId: str
+    serverInstanceId: str
+    nativeRevision: str
+    serverChanges: dict[str, Any]
+    deviceChanges: dict[str, Any]
+    collisionChoices: dict[str, Any]
+
+
+class ConsolidationCommitRequest(DocsModel):
+    reviewId: UUID
+
+
+class ConsolidationApprovalRequest(ConsolidationCommitRequest):
+    currentPassword: str = Field(min_length=1)
+
+
+class ConsolidationApprovalResponse(DocsModel):
+    approved: Literal[True]
+
+
+class AdminConsolidationPreview(DocsModel):
+    version: int = Field(
+        default=1,
+        description="Preview contract version; this is not a transfer authorization.",
+    )
+    transferAvailable: Literal[False] = Field(
+        default=False,
+        description="False until the coordinated transfer protocol is implemented.",
+    )
+    source: dict[str, str] = Field(default_factory=dict)
+    destination: dict[str, str] = Field(default_factory=dict)
+    serverRecords: dict[str, dict[str, int]] = Field(default_factory=dict)
+    serverRecordsComplete: Literal[False] = Field(
+        default=False,
+        description="Counts are partial and are not an authorization or complete migration preview.",
+    )
+    overlaps: dict[str, int] = Field(default_factory=dict)
+    sourceOnlyLibraryIds: list[str] = Field(default_factory=list)
+    currentRoles: dict[str, str] = Field(default_factory=dict)
+    deviceLocalData: Literal["unknown"] = Field(
+        default="unknown", description="Device-local data is not known to the server."
+    )
 
 
 class MatchesResponse(DocsModel):
@@ -1376,6 +1574,22 @@ class BazarrDownloadResponse(DocsModel):
     matchId: str | None = Field(default=None, examples=["match-0001"])
 
 
+class BazarrUploadResponse(DocsModel):
+    state: Literal["processing", "uncertain", "unconfirmed", "failed", "busy", "idle"]
+    sourceId: str
+    operationId: str | None = None
+
+
+class BazarrUploadOption(DocsModel):
+    language: str = Field(pattern=r"^[a-z]{2}$", examples=["en"])
+    forced: bool = Field(examples=[False])
+    hi: bool = Field(examples=[False])
+
+
+class BazarrUploadOptionsResponse(DocsModel):
+    options: list[BazarrUploadOption]
+
+
 class MetadataProviderSettings(DocsModel):
     configured: dict[str, bool] = Field(default_factory=dict)
     providers: dict[str, Any] = Field(default_factory=dict)
@@ -1546,7 +1760,9 @@ class AdminUser(DocsModel):
     id: str | None = Field(default=None, examples=["user-0001"])
     username: str | None = Field(default=None, examples=["example-user"])
     disabled: bool | None = Field(default=None, examples=[False])
+    role: str | None = Field(default=None, examples=["member"])
     libraries: list[str] = Field(default_factory=list)
+    subtitlePermissions: AdminSubtitlePermissions | None = None
 
 
 class AdminUsersResponse(DocsModel):
@@ -1554,11 +1770,15 @@ class AdminUsersResponse(DocsModel):
 
 
 class AdminProfile(DocsModel):
+    id: str | None = Field(default=None, examples=["user-0001"])
     username: str | None = Field(default=None, examples=["administrator"])
+    is_root: bool | None = Field(default=None, examples=[False])
+    legacy_imported: bool | None = Field(default=None, examples=[False])
     disabled: bool | None = Field(default=None, examples=[False])
 
 
 class AdminAccount(DocsModel):
+    id: str | None = Field(default=None, examples=["user-0001"])
     username: str | None = Field(default=None, examples=["operator"])
     is_root: bool | None = Field(default=None, examples=[False])
     disabled: bool | None = Field(default=None, examples=[False])
@@ -1665,10 +1885,17 @@ class ClearMaintenanceResponse(DocsModel):
 class Invite(DocsModel):
     id: str | None = Field(default=None, examples=["invite-0001"])
     code: str | None = Field(default=None, json_schema_extra={"readOnly": True})
-    status: str | None = Field(default=None, examples=["active"])
+    status: str | None = Field(
+        default=None,
+        description="Current invitation state. Clients should tolerate unknown states.",
+        examples=["active", "exhausted", "expired", "revoked"],
+    )
     libraryIds: list[str] = Field(default_factory=list)
     maxUses: int | None = Field(default=None, examples=[1])
     expiresAt: str | None = Field(default=None, examples=["2025-01-22T12:00:00Z"])
+    revokedAt: str | None = Field(
+        default=None, description="Time an invite was revoked, if any."
+    )
 
 
 class InvitesResponse(DocsModel):
@@ -1681,13 +1908,8 @@ class InviteRequest(DocsModel):
     expiresInSeconds: int | None = Field(default=604800, examples=[604800])
 
 
-class AdminAccountRequest(DocsModel):
-    targetUsername: str = Field(default="operator", examples=["operator"])
-    newPassword: str = Field(
-        default="",
-        json_schema_extra={"writeOnly": True},
-        description="New administrator password.",
-    )
+class AdminAccountRequest(CredentialsRequest, AdminReauthentication):
+    pass
 
 
 class SyncplayMember(DocsModel):
@@ -1786,6 +2008,15 @@ DOC_MODELS: tuple[type[BaseModel], ...] = (
     AccountSyncRequest,
     AccountSyncResponse,
     OfflineCapabilities,
+    DesktopSyncBindingRequest,
+    DesktopSyncBindingResponse,
+    NativeRecoveryCommitted,
+    NativeRecoveryCursor,
+    NativeRecoveryRequest,
+    NativeRecoveryResponse,
+    NativeRecoveryStatus,
+    NativeStageRequest,
+    NativeStageResponse,
     ErrorResponse,
     ValidationErrorItem,
     ValidationErrorResponse,
@@ -1797,6 +2028,7 @@ DOC_MODELS: tuple[type[BaseModel], ...] = (
     LanguagesResponse,
     MetadataLanguagesResponse,
     DeviceMetadata,
+    SessionDeviceMetadata,
     CredentialsRequest,
     RefreshRequest,
     RegisterRequest,
@@ -1836,6 +2068,9 @@ DOC_MODELS: tuple[type[BaseModel], ...] = (
     CatalogLibraryStatus,
     InviteValidationResponse,
     NotificationPatchRequest,
+    AdminSubtitlePermissions,
+    AdminCreateUserRequest,
+    AdminSubtitlePermissionsRequest,
     AdminUserUpdateRequest,
     MatchesResponse,
     IntroOutroInspection,
@@ -1892,6 +2127,9 @@ DOC_MODELS: tuple[type[BaseModel], ...] = (
     BazarrDownloadRequest,
     BazarrSearchResponse,
     BazarrDownloadResponse,
+    BazarrUploadResponse,
+    BazarrUploadOption,
+    BazarrUploadOptionsResponse,
     MetadataProviderSettings,
     MetadataLanguageSettingsResponse,
     ArtistArtworkSettings,
@@ -1938,6 +2176,28 @@ DOC_MODELS: tuple[type[BaseModel], ...] = (
     InvitesResponse,
     InviteRequest,
     AdminAccountRequest,
+    AdminReauthentication,
+    AdminLoginRequest,
+    AdminProfileUpdateRequest,
+    AdminManagePasswordRequest,
+    AdminLibraryGrantsRequest,
+    AdminAccountRole,
+    AdminAccountRoleRequest,
+    AdminLegacyRoleTransferRequest,
+    AdminConsolidationPreview,
+    AdminConsolidationProofRequest,
+    AdminConsolidationCancelRequest,
+    AdminConsolidationPreparationRequest,
+    AdminConsolidationPreparation,
+    ParticipantConsolidationPreparation,
+    ParticipantConsolidationPreparations,
+    ConsolidationObservationRequest,
+    ConsolidationObservation,
+    ConsolidationReceipt,
+    ConsolidationReviewResponse,
+    ConsolidationCommitRequest,
+    ConsolidationApprovalRequest,
+    ConsolidationApprovalResponse,
     SyncplayMember,
     SyncplayGroup,
     SyncplayGroupsResponse,
@@ -2071,10 +2331,10 @@ capability tickets. Pass resource/artwork tickets as the `access` query
 parameter when a media URL cannot carry headers, and pass socket tickets as
 the `ticket` query parameter when opening a WebSocket.
 
-Administrator routes accept the HttpOnly administrator session cookie or the
-legacy `Username` plus `TOKEN` headers. `/api/admin/login` accepts `Username`
-and `Password` headers and sets the administrator cookie. The legacy headers
-remain documented for existing dashboard clients.
+Administrator routes use the same HttpOnly browser session and verify the
+account's current role. Same-origin protection applies to browser mutations.
+`/api/admin/login` accepts credentials in JSON or the legacy `Username` and
+`Password` headers for the Launcher.
 
 ## Requests, pagination, and locale
 
@@ -2393,12 +2653,45 @@ _SUMMARY_OVERRIDES = {
     ("GET", "/health/ready"): "Check database readiness",
     ("POST", "/api/auth/login"): "Create a bearer session",
     ("GET", "/api/auth/me"): "Get the current user",
+    (
+        "GET",
+        "/api/account/consolidation-preparations",
+    ): "List non-authorizing account consolidation preparations",
+    (
+        "POST",
+        "/api/account/consolidation-preparations/{operation_id}/observe",
+    ): "Record non-authorizing preparation observation",
+    (
+        "POST",
+        "/api/account/consolidation-preparations/{operation_id}/stage",
+    ): "Freeze the acknowledged sync cursor for a native device",
+    (
+        "POST",
+        "/api/account/consolidation-preparations/{operation_id}/recover-device",
+    ): "Recover a committed plan for the authenticated destination device",
+    (
+        "GET",
+        "/api/account/consolidation-preparations/{operation_id}/receipt",
+    ): "Recover a committed account consolidation receipt",
+    (
+        "POST",
+        "/api/account/consolidation-preparations/{operation_id}/review",
+    ): "Review a verified account consolidation plan",
+    (
+        "POST",
+        "/api/account/consolidation-preparations/{operation_id}/approve",
+    ): "Reauthenticate and approve the current account consolidation review",
+    (
+        "POST",
+        "/api/account/consolidation-preparations/{operation_id}/commit",
+    ): "Commit the approved account consolidation",
     ("POST", "/api/auth/refresh"): "Rotate the current refresh token",
     ("POST", "/api/account/avatar"): "Upload an avatar",
     ("DELETE", "/api/account/avatar"): "Remove the current avatar",
     ("POST", "/api/account/password"): "Change the account password",
     ("GET", "/api/users/{user_id}/avatar"): "Get a user avatar",
     ("GET", "/api/auth/bootstrap"): "Load client bootstrap data",
+    ("PUT", "/api/auth/device"): "Update the current session's device label",
     ("POST", "/api/auth/browser-login"): "Create a browser session",
     ("POST", "/api/auth/logout"): "Revoke the current session",
     ("GET", "/api/auth/resource-ticket"): "Issue a resource ticket",
@@ -2544,6 +2837,14 @@ _SUMMARY_OVERRIDES = {
     ("POST", "/api/admin/users"): "Create a user",
     ("GET", "/api/admin/users/{user_id}/avatar"): "Get a user avatar as administrator",
     ("PUT", "/api/admin/users/{user_id}/libraries"): "Set user library grants",
+    (
+        "PUT",
+        "/api/admin/users/{user_id}/subtitle-permissions",
+    ): "Set subtitle permissions",
+    (
+        "PUT",
+        "/api/admin/users/{user_id}/role",
+    ): "Change an account role as root administrator",
     ("POST", "/api/admin/users/{user_id}/reset-password"): "Reset a user password",
     ("PATCH", "/api/admin/users/{user_id}"): "Update a user",
     ("DELETE", "/api/admin/users/{user_id}"): "Delete a user",
@@ -2576,6 +2877,10 @@ _SUMMARY_OVERRIDES = {
     ("GET", "/api/admin/metadata/refresh/settings"): "Get metadata refresh settings",
     ("PUT", "/api/admin/metadata/refresh/settings"): "Update metadata refresh settings",
     ("POST", "/api/admin/metadata/refresh"): "Queue metadata refresh",
+    (
+        "POST",
+        "/api/account/consolidation-device-binding",
+    ): "Verify a historical Desktop sync cursor",
     ("PUT", "/api/admin/metadata/providers/{provider}"): "Update provider credentials",
     (
         "POST",
@@ -2654,12 +2959,28 @@ _SUMMARY_OVERRIDES = {
     ("GET", "/api/admin/accounts"): "List administrator accounts",
     ("POST", "/api/admin/accounts"): "Create an administrator account",
     (
+        "POST",
+        "/api/admin/accounts/consolidation-preview",
+    ): "Preview account consolidation without transferring data",
+    (
+        "POST",
+        "/api/admin/accounts/consolidation-preparations",
+    ): "Prepare account consolidation without transferring data",
+    (
+        "POST",
+        "/api/admin/accounts/consolidation-preparations/{operation_id}/cancel",
+    ): "Cancel account consolidation preparation",
+    (
+        "POST",
+        "/api/admin/accounts/transfer-legacy-role",
+    ): "Transfer imported root authority",
+    (
         "PATCH",
         "/api/admin/accounts/{target_username}",
     ): "Enable or disable an administrator",
     ("POST", "/api/admin/invites"): "Create an invitation",
     ("GET", "/api/admin/invites"): "List invitations",
-    ("DELETE", "/api/admin/invites/{invite_id}"): "Delete an invitation",
+    ("DELETE", "/api/admin/invites/{invite_id}"): "Revoke an invitation",
     ("GET", "/api/user/check_invite"): "Validate an invitation",
     ("GET", "/api/version"): "Get API versions",
     ("GET", "/api/config/public-web-url"): "Get the public web URL",
@@ -2753,6 +3074,28 @@ def _tag_for_path(path: str) -> str:
 
 
 def _description_for(tag: str, method: str, path: str, summary: str) -> str:
+    if path == "/api/account/consolidation-device-binding":
+        return "Binds the current authenticated Desktop installation to its existing sync ID after verifying the latest exact acknowledgement proof. This does not replay or rekey the queue or authorize a transfer by itself."
+    if path == "/api/account/consolidation-preparations/{operation_id}/observe":
+        return "Records an observation by the authenticated participant's session-associated device. This is not consent, a transfer grant, or evidence that all devices observed."
+    if path == "/api/account/consolidation-preparations/{operation_id}/stage":
+        return "Requires a registered native session with the exact acknowledged cursor. The client must persist its local journal before requesting the server write barrier."
+    if path == "/api/account/consolidation-preparations/{operation_id}/recover-device":
+        return "Checks the authenticated destination account, its registered installation and the exact stage secret. Returns committed instructions or the scoped preparation status."
+    if path == "/api/account/consolidation-preparations/{operation_id}/receipt":
+        return "Returns committed server transfer status only to the authenticated surviving account on the same server. The receipt does not grant access to any device-local data."
+    if path == "/api/account/consolidation-preparations/{operation_id}/review":
+        return "Returns the immutable plan only to the authenticated participants once the server verifies staged device and queue coverage."
+    if path == "/api/account/consolidation-preparations/{operation_id}/approve":
+        return "Records the current participant's fresh, password-confirmed approval of the exact review."
+    if path == "/api/account/consolidation-preparations/{operation_id}/commit":
+        return "The authenticated source starts the transfer only after the server revalidates both approvals and the complete native plan in the transfer transaction."
+    if path == "/api/account/consolidation-preparations":
+        return "Lists only preparations involving the authenticated account on the current server. This response is informational and grants no transfer or client action."
+    if path.startswith("/api/admin/accounts/consolidation-preparations"):
+        return "Requires a root administrator browser session and reauthentication. This records or cancels preparation only; it grants no transfer authorization and requires no client action."
+    if path == "/api/admin/accounts/consolidation-preview" and method == "POST":
+        return "Requires a root administrator browser session and both account passwords. Returns partial server-side counts only; it does not authorize or perform a transfer, and device-local data is unknown."
     if path.startswith("/api/admin/settings"):
         return (
             f"{summary}. Root administrator access is required. Supply the current revision "
@@ -2851,6 +3194,7 @@ def _error_responses(statuses: tuple[int, ...]) -> dict[str, Any]:
                 416: "The requested byte range is invalid.",
                 422: "The request cannot be processed or a media conversion failed.",
                 429: "The request rate limit has been exceeded.",
+                502: "The upstream subtitle downloader request failed.",
                 503: "The required service or media tool is unavailable.",
             }[status],
         )
@@ -2863,10 +3207,32 @@ _REQUEST_MODELS: dict[tuple[str, str], type[BaseModel]] = {
     ("POST", "/api/offline/assets"): OfflineAssetRequest,
     ("POST", "/api/offline/selections"): OfflineSelectionRequest,
     ("POST", "/api/account/sync"): AccountSyncRequest,
+    ("POST", "/api/account/consolidation-device-binding"): DesktopSyncBindingRequest,
+    (
+        "POST",
+        "/api/account/consolidation-preparations/{operation_id}/stage",
+    ): NativeStageRequest,
+    (
+        "POST",
+        "/api/account/consolidation-preparations/{operation_id}/recover-device",
+    ): NativeRecoveryRequest,
     ("POST", "/api/auth/login"): CredentialsRequest,
     ("POST", "/api/auth/browser-login"): CredentialsRequest,
     ("POST", "/api/auth/refresh"): RefreshRequest,
+    ("PUT", "/api/auth/device"): SessionDeviceMetadata,
     ("POST", "/api/account/avatar"): FlexibleObject,
+    (
+        "POST",
+        "/api/account/consolidation-preparations/{operation_id}/observe",
+    ): ConsolidationObservationRequest,
+    (
+        "POST",
+        "/api/account/consolidation-preparations/{operation_id}/approve",
+    ): ConsolidationApprovalRequest,
+    (
+        "POST",
+        "/api/account/consolidation-preparations/{operation_id}/commit",
+    ): ConsolidationCommitRequest,
     ("POST", "/api/account/password"): PasswordChangeRequest,
     ("POST", "/api/user/register"): RegisterRequest,
     ("PATCH", "/api/preferences/locale"): LocalePatchRequest,
@@ -2936,10 +3302,36 @@ _REQUEST_MODELS: dict[tuple[str, str], type[BaseModel]] = {
     ("POST", "/api/admin/intro-outro/clear"): FlexibleObject,
     ("POST", "/api/admin/trickplay/clear"): FlexibleObject,
     ("POST", "/api/admin/invites"): InviteRequest,
-    ("POST", "/api/admin/users"): CredentialsRequest,
-    ("PUT", "/api/admin/users/{user_id}/libraries"): LibraryIdsResponse,
-    ("POST", "/api/admin/users/{user_id}/reset-password"): PasswordResetRequest,
+    ("POST", "/api/admin/users"): AdminCreateUserRequest,
+    ("PUT", "/api/admin/users/{user_id}/libraries"): AdminLibraryGrantsRequest,
+    (
+        "PUT",
+        "/api/admin/users/{user_id}/subtitle-permissions",
+    ): AdminSubtitlePermissionsRequest,
+    ("PUT", "/api/admin/users/{user_id}/role"): AdminAccountRoleRequest,
+    ("POST", "/api/admin/users/{user_id}/reset-password"): AdminManagePasswordRequest,
     ("PATCH", "/api/admin/users/{user_id}"): AdminUserUpdateRequest,
+    ("DELETE", "/api/admin/users/{user_id}"): AdminReauthentication,
+    ("POST", "/api/admin/login"): AdminLoginRequest,
+    ("PATCH", "/api/admin/profile"): AdminProfileUpdateRequest,
+    ("POST", "/api/admin/accounts"): AdminAccountRequest,
+    (
+        "POST",
+        "/api/admin/accounts/consolidation-preview",
+    ): AdminConsolidationProofRequest,
+    (
+        "POST",
+        "/api/admin/accounts/consolidation-preparations",
+    ): AdminConsolidationPreparationRequest,
+    (
+        "POST",
+        "/api/admin/accounts/consolidation-preparations/{operation_id}/cancel",
+    ): AdminConsolidationCancelRequest,
+    (
+        "POST",
+        "/api/admin/accounts/transfer-legacy-role",
+    ): AdminLegacyRoleTransferRequest,
+    ("PATCH", "/api/admin/accounts/{target_username}"): AdminReauthentication,
     ("POST", "/api/syncplay/groups/{group_id}/join"): SyncplayMutationRequest,
     ("DELETE", "/api/syncplay/groups/{group_id}"): SyncplayMutationRequest,
     ("PATCH", "/api/syncplay/groups/{group_id}"): SyncplaySettingsRequest,
@@ -2960,6 +3352,7 @@ _NO_REQUEST_BODY = frozenset(
     {
         ("DELETE", "/api/offline/selections/{selection_id}"),
         ("POST", "/api/auth/logout"),
+        ("PUT", "/api/auth/device"),
         ("POST", "/api/auth/socket-ticket"),
         ("DELETE", "/api/account/avatar"),
         ("DELETE", "/api/account/watch-history"),
@@ -2971,12 +3364,10 @@ _NO_REQUEST_BODY = frozenset(
         ("DELETE", "/api/notifications/{notification_id}"),
         ("POST", "/api/admin/downloads/{asset_id}/retry"),
         ("POST", "/api/admin/setup/complete"),
-        ("POST", "/api/admin/login"),
         ("POST", "/api/admin/logout"),
         ("POST", "/api/admin/lumi/models/{model_id}/download"),
         ("POST", "/api/admin/lumi/models/{model_id}/cancel"),
         ("DELETE", "/api/admin/lumi/models/{model_id}"),
-        ("DELETE", "/api/admin/users/{user_id}"),
         ("DELETE", "/api/admin/libraries/{library_id}"),
         ("DELETE", "/api/admin/devices/{device_id}"),
         ("DELETE", "/api/admin/invites/{invite_id}"),
@@ -2984,9 +3375,6 @@ _NO_REQUEST_BODY = frozenset(
         ("POST", "/api/admin/libraries/{library_id}/scan"),
         ("POST", "/api/admin/library-items/{entity_id}/metadata/refresh"),
         ("POST", "/api/admin/jobs/{job_id}/runs/{run_id}/terminate"),
-        ("PATCH", "/api/admin/profile"),
-        ("POST", "/api/admin/accounts"),
-        ("PATCH", "/api/admin/accounts/{target_username}"),
         ("POST", "/api/syncplay/groups"),
     }
 )
@@ -3021,6 +3409,15 @@ _RESPONSE_MODELS: dict[tuple[str, str], type[BaseModel]] = {
     ("GET", "/api/offline/selections/{selection_id}"): OfflineSelectionResponse,
     ("DELETE", "/api/offline/selections/{selection_id}"): OfflineSelectionResponse,
     ("POST", "/api/account/sync"): AccountSyncResponse,
+    ("POST", "/api/account/consolidation-device-binding"): DesktopSyncBindingResponse,
+    (
+        "POST",
+        "/api/account/consolidation-preparations/{operation_id}/stage",
+    ): NativeStageResponse,
+    (
+        "POST",
+        "/api/account/consolidation-preparations/{operation_id}/recover-device",
+    ): NativeRecoveryResponse,
     ("GET", "/api/offline/capabilities"): OfflineCapabilities,
     ("GET", "/"): HealthResponse,
     ("GET", "/api/setup/status"): SetupStatus,
@@ -3033,6 +3430,30 @@ _RESPONSE_MODELS: dict[tuple[str, str], type[BaseModel]] = {
     ("GET", "/health/ready"): HealthResponse,
     ("POST", "/api/auth/login"): SessionResponse,
     ("GET", "/api/auth/me"): UserResponse,
+    (
+        "GET",
+        "/api/account/consolidation-preparations",
+    ): ParticipantConsolidationPreparations,
+    (
+        "POST",
+        "/api/account/consolidation-preparations/{operation_id}/observe",
+    ): ConsolidationObservation,
+    (
+        "GET",
+        "/api/account/consolidation-preparations/{operation_id}/receipt",
+    ): ConsolidationReceipt,
+    (
+        "POST",
+        "/api/account/consolidation-preparations/{operation_id}/review",
+    ): ConsolidationReviewResponse,
+    (
+        "POST",
+        "/api/account/consolidation-preparations/{operation_id}/approve",
+    ): ConsolidationApprovalResponse,
+    (
+        "POST",
+        "/api/account/consolidation-preparations/{operation_id}/commit",
+    ): ConsolidationReceipt,
     ("POST", "/api/auth/refresh"): SessionResponse,
     ("POST", "/api/account/avatar"): AvatarVersionResponse,
     ("DELETE", "/api/account/avatar"): AvatarVersionResponse,
@@ -3134,11 +3555,25 @@ _RESPONSE_MODELS: dict[tuple[str, str], type[BaseModel]] = {
     ("GET", "/api/admin/users"): AdminUsersResponse,
     ("POST", "/api/admin/users"): AdminUser,
     ("PUT", "/api/admin/users/{user_id}/libraries"): LibraryIdsResponse,
+    (
+        "PUT",
+        "/api/admin/users/{user_id}/subtitle-permissions",
+    ): AdminSubtitlePermissions,
+    ("PUT", "/api/admin/users/{user_id}/role"): AdminAccountRole,
     ("POST", "/api/admin/users/{user_id}/reset-password"): AdminUser,
     ("PATCH", "/api/admin/users/{user_id}"): AdminUser,
     ("GET", "/api/catalog/items/{entity_id}/bazarr/status"): BazarrStatus,
     ("POST", "/api/catalog/items/{entity_id}/bazarr/search"): BazarrSearchResponse,
     ("POST", "/api/catalog/items/{entity_id}/bazarr/download"): BazarrDownloadResponse,
+    ("POST", "/api/catalog/items/{entity_id}/bazarr/upload"): BazarrUploadResponse,
+    (
+        "GET",
+        "/api/catalog/items/{entity_id}/bazarr/upload/options",
+    ): BazarrUploadOptionsResponse,
+    (
+        "GET",
+        "/api/catalog/items/{entity_id}/bazarr/upload/status",
+    ): BazarrUploadResponse,
     ("GET", "/api/admin/bazarr/settings"): BazarrSettings,
     ("PUT", "/api/admin/bazarr/settings"): BazarrSettings,
     ("GET", "/api/calendar"): CalendarPage,
@@ -3204,6 +3639,16 @@ _RESPONSE_MODELS: dict[tuple[str, str], type[BaseModel]] = {
     ("POST", "/api/admin/trickplay/clear"): ClearMaintenanceResponse,
     ("GET", "/api/admin/accounts"): AdminAccount,
     ("POST", "/api/admin/accounts"): FlexibleObject,
+    ("POST", "/api/admin/accounts/consolidation-preview"): AdminConsolidationPreview,
+    (
+        "POST",
+        "/api/admin/accounts/consolidation-preparations",
+    ): AdminConsolidationPreparation,
+    (
+        "POST",
+        "/api/admin/accounts/consolidation-preparations/{operation_id}/cancel",
+    ): AdminConsolidationPreparation,
+    ("POST", "/api/admin/accounts/transfer-legacy-role"): AdminProfile,
     ("PATCH", "/api/admin/accounts/{target_username}"): AdminProfile,
     ("POST", "/api/admin/invites"): Invite,
     ("GET", "/api/admin/invites"): InvitesResponse,
@@ -3766,13 +4211,8 @@ def _security_for(path: str, method: str) -> list[dict[str, list[Any]]] | list[A
         "/api/admin/login",
     }:
         return []
-    if path == "/api/admin/metadata/artist-artwork":
-        return [{"AdminSessionCookie": []}]
     if path.startswith("/api/admin/"):
-        return [
-            {"AdminSessionCookie": []},
-            {"AdminTokenHeader": [], "AdminUsernameHeader": []},
-        ]
+        return [{"AdminSessionCookie": []}]
     if path.startswith("/api/playback/"):
         return [
             {"UserBearerAuth": []},
@@ -3949,9 +4389,11 @@ def _response_for(path: str, method: str) -> dict[str, Any]:
         result = {
             "200": _binary_response(
                 media_types,
-                "Private image content. Optional artist artwork may return unmodified original bytes."
-                if item_artwork
-                else "Private image content.",
+                (
+                    "Private image content. Optional artist artwork may return unmodified original bytes."
+                    if item_artwork
+                    else "Private image content."
+                ),
                 {
                     "Cache-Control": {
                         "description": "Private cache policy for the selected image.",
@@ -3989,7 +4431,11 @@ def _response_for(path: str, method: str) -> dict[str, Any]:
     elif (
         method == "POST"
         and path
-        in {"/api/admin/libraries/{library_id}/scan", "/api/admin/jobs/{job_id}/run"}
+        in {
+            "/api/admin/libraries/{library_id}/scan",
+            "/api/admin/jobs/{job_id}/run",
+            "/api/catalog/items/{entity_id}/bazarr/upload",
+        }
         or method == "POST"
         and path == "/api/admin/login"
     ):
@@ -4062,6 +4508,25 @@ def _response_for(path: str, method: str) -> dict[str, Any]:
 
 
 def _error_statuses(path: str, method: str) -> tuple[int, ...]:
+    if path == "/api/account/consolidation-device-binding":
+        return (400, 401, 403, 409, 413, 422)
+    if path in {
+        "/api/account/consolidation-preparations/{operation_id}/stage",
+        "/api/account/consolidation-preparations/{operation_id}/recover-device",
+    }:
+        return (400, 401, 403, 404, 409, 413, 422)
+    if path == "/api/account/consolidation-preparations/{operation_id}/review":
+        return (401, 403, 404, 409)
+    if path == "/api/account/consolidation-preparations/{operation_id}/approve":
+        return (400, 401, 403, 404, 409, 413, 429)
+    if path == "/api/account/consolidation-preparations/{operation_id}/commit":
+        return (400, 401, 403, 404, 409, 413)
+    if path == "/api/catalog/items/{entity_id}/bazarr/upload":
+        return (400, 401, 403, 404, 409, 413, 429, 503)
+    if path == "/api/catalog/items/{entity_id}/bazarr/upload/status":
+        return (400, 401, 403, 404, 503)
+    if path == "/api/catalog/items/{entity_id}/bazarr/upload/options":
+        return (400, 401, 403, 404, 409, 502, 503)
     if path.startswith("/api/admin/settings"):
         return (401, 403) if method == "GET" else (401, 403, 409, 422)
     if path == "/api/setup/status":
@@ -4140,6 +4605,49 @@ def _apply_operation_contract(
         }
         if (method, path) == ("PATCH", "/api/admin/metadata/artist-artwork"):
             body["required"] = True
+        if path == "/api/admin/accounts/consolidation-preview" or path.startswith(
+            "/api/admin/accounts/consolidation-preparations"
+        ):
+            body["required"] = True
+        if path in {
+            "/api/account/consolidation-preparations/{operation_id}/observe",
+            "/api/account/consolidation-preparations/{operation_id}/stage",
+            "/api/account/consolidation-preparations/{operation_id}/recover-device",
+            "/api/account/consolidation-preparations/{operation_id}/approve",
+            "/api/account/consolidation-preparations/{operation_id}/commit",
+        }:
+            body["required"] = True
+        if (method, path) == ("POST", "/api/catalog/items/{entity_id}/bazarr/upload"):
+            body = {
+                "required": True,
+                "description": "Submit one subtitle file for the selected source. A 202 response means queued, not confirmed available.",
+                "content": {
+                    "multipart/form-data": {
+                        "schema": {
+                            "type": "object",
+                            "required": [
+                                "sourceId",
+                                "language",
+                                "forced",
+                                "hi",
+                                "file",
+                            ],
+                            "properties": {
+                                "sourceId": {"type": "string"},
+                                "language": {"type": "string"},
+                                "forced": {"type": "string", "enum": ["true", "false"]},
+                                "hi": {"type": "string", "enum": ["true", "false"]},
+                                "replace": {
+                                    "type": "string",
+                                    "enum": ["true", "false"],
+                                },
+                                "file": {"type": "string", "format": "binary"},
+                            },
+                            "additionalProperties": False,
+                        }
+                    }
+                },
+            }
         if path == "/api/account/avatar":
             body = {
                 "required": True,
@@ -4158,6 +4666,39 @@ def _apply_operation_contract(
 
     responses = _response_for(path, method)
     responses.update(_error_responses(_error_statuses(path, method)))
+    if (method, path) == ("GET", "/api/auth/me"):
+        responses["401"] = _json_response(
+            ErrorResponse,
+            "Authentication is required. A recognized access token or refresh cookie for a revoked session or disabled account can return SESSION_REVOKED with the account and server identity.",
+            {
+                "detail": {
+                    "code": "SESSION_REVOKED",
+                    "accountId": "user-0001",
+                    "serverInstanceId": "server-0001",
+                }
+            },
+            {"Cache-Control": {"schema": {"type": "string", "example": "no-store"}}},
+        )
+    if (method, path) == ("POST", "/api/catalog/items/{entity_id}/bazarr/upload"):
+        responses["202"] = _json_response(
+            BazarrUploadResponse,
+            "The write was submitted or its outcome is uncertain; availability is not yet confirmed.",
+            {
+                "state": "processing",
+                "sourceId": "source-0001",
+                "operationId": "operation-0001",
+            },
+        )
+        responses["409"] = _json_response(
+            ErrorResponse,
+            "A collision may require an authorized, explicitly confirmed replacement; other conflicts may use a text detail.",
+            {
+                "detail": {
+                    "code": "SUBTITLE_EXISTS",
+                    "message": "A subtitle already exists; replacement confirmation is required.",
+                }
+            },
+        )
     if "422" in responses and path not in {"/api/account/avatar", "/api/admin/storage"}:
         responses["422"] = _json_response(
             ValidationErrorResponse,
@@ -4260,20 +4801,8 @@ def _install_security_schemes(components: dict[str, Any]) -> None:
         "AdminSessionCookie": {
             "type": "apiKey",
             "in": "cookie",
-            "name": "__Host-zenstream-admin",
-            "description": "HttpOnly administrator session cookie. Loopback HTTP uses zenstream-admin-session.",
-        },
-        "AdminTokenHeader": {
-            "type": "apiKey",
-            "in": "header",
-            "name": "TOKEN",
-            "description": "Legacy administrator session token header; use with Username.",
-        },
-        "AdminUsernameHeader": {
-            "type": "apiKey",
-            "in": "header",
-            "name": "Username",
-            "description": "Legacy administrator identity header; use with TOKEN.",
+            "name": "__Host-zenstream-session",
+            "description": "HttpOnly browser session cookie for accounts with administrative authority. Loopback HTTP uses the port-scoped zenstream-session-<api-port> name.",
         },
     }
 

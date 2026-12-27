@@ -3,15 +3,20 @@ from __future__ import annotations
 import hashlib
 import json
 import secrets
+import sqlite3
 import threading
 import time
 import uuid
 from datetime import datetime, timedelta, timezone
 from typing import ClassVar
 
+from app.account_consolidation_scope import (
+    require_current_preparation,
+    server_scope_digest,
+)
 from app.config import Config
 from app.models.metadata import _fernet
-from app.passwords import password_hasher, verify_password
+from app.passwords import password_hash_is_supported, password_hasher, verify_password
 from cryptography.fernet import InvalidToken
 
 
@@ -57,8 +62,49 @@ class Account:
     _session_touch_deadlines: ClassVar[dict[str, float]] = {}
     _session_touch_lock = threading.Lock()
 
-    def __init__(self):
-        self.db = Config().database
+    def __init__(self, db=None):
+        self.db = db if db is not None else Config().database
+
+    def role_for_user(self, user_id: str) -> str | None:
+        rows = self.db.read_execute(
+            "SELECT role FROM users WHERE id=? AND disabled=0", (user_id,)
+        )
+        return rows[0][0] if rows else None
+
+    def _management_proof(
+        self, actor_id: str | None, password: str | None
+    ) -> tuple[str, str] | None:
+        if actor_id is None or password is None:
+            return None
+        row = self._row(user_id=actor_id, read_only=True)
+        if not row or row[4] or not verify_password(row[2], row[3], password):
+            raise PermissionError("Current password is incorrect.")
+        return row[2], row[3]
+
+    @staticmethod
+    def _authorize_management(
+        cursor, actor_id: str | None, user_id: str, proof: tuple[str, str] | None
+    ) -> str | None:
+        if actor_id is None:
+            return None
+        actor = cursor.execute(
+            "SELECT role,password,password_scheme FROM users WHERE id=? AND disabled=0",
+            (actor_id,),
+        ).fetchone()
+        if not actor or actor[0] not in {"admin", "root"}:
+            raise PermissionError("Administrator access is required.")
+        target = cursor.execute(
+            "SELECT role FROM users WHERE id=?", (user_id,)
+        ).fetchone()
+        if not target:
+            raise KeyError("User not found.")
+        if target[0] != "member" and (actor[0] != "root" or proof is None):
+            raise PermissionError(
+                "Root administrator access and reauthentication are required."
+            )
+        if proof is not None and (actor[1], actor[2]) != proof:
+            raise PermissionError("Current password is incorrect.")
+        return actor[0]
 
     def _session_columns(self) -> set[str]:
         try:
@@ -121,11 +167,72 @@ class Account:
         value["avatarVersion"] = UserAvatarStore(self.db).version(row[0])
         return value
 
-    def create(self, username: str, password: str) -> dict:
+    @staticmethod
+    def _subtitle_permission_values(permissions: dict | None) -> tuple[bool, bool]:
+        if permissions is None:
+            return False, False
+        if not isinstance(permissions, dict):
+            raise TypeError("Subtitle permissions must be an object.")
+        upload = permissions.get("allowSubtitleUploads", False)
+        replacement = permissions.get("allowSubtitleReplacement", False)
+        if type(upload) is not bool or type(replacement) is not bool:
+            raise ValueError("Subtitle permissions must be true or false.")
+        if replacement and not upload:
+            raise ValueError("Subtitle replacement requires subtitle uploads.")
+        return upload, replacement
+
+    def subtitle_permissions(self, user_id: str) -> dict:
+        rows = (
+            self.db.read_execute(
+                "SELECT allow_upload,allow_replacement FROM user_subtitle_permissions WHERE user_id=?",
+                (user_id,),
+            )
+            if self._has_table("user_subtitle_permissions")
+            else []
+        )
+        upload, replacement = rows[0] if rows else (0, 0)
+        return {
+            "allowSubtitleUploads": bool(upload),
+            "allowSubtitleReplacement": bool(upload and replacement),
+        }
+
+    def set_subtitle_permissions(
+        self,
+        user_id: str,
+        permissions: dict,
+        *,
+        actor_id: str,
+        current_password: str | None = None,
+    ) -> dict:
+        if not isinstance(permissions, dict) or set(permissions) != {
+            "allowSubtitleUploads",
+            "allowSubtitleReplacement",
+        }:
+            raise ValueError("Both subtitle permissions are required.")
+        upload, replacement = self._subtitle_permission_values(permissions)
+        proof = self._management_proof(actor_id, current_password)
+        with self.db.transaction() as cursor:
+            self._authorize_management(cursor, actor_id, user_id, proof)
+            cursor.execute(
+                "INSERT INTO user_subtitle_permissions(user_id,allow_upload,allow_replacement) VALUES(?,?,?) "
+                "ON CONFLICT(user_id) DO UPDATE SET allow_upload=excluded.allow_upload,allow_replacement=excluded.allow_replacement",
+                (user_id, int(upload), int(replacement)),
+            )
+        return self.subtitle_permissions(user_id)
+
+    def create(
+        self, username: str, password: str, *, subtitle_permissions: dict | None = None
+    ) -> dict:
         username = username.strip()
-        if not username or len(password) < 8:
+        if not username or len(password) < 8 or not password.strip():
             raise ValueError(
                 "A username and password of at least 8 characters are required."
+            )
+        upload, replacement = self._subtitle_permission_values(subtitle_permissions)
+        supports_subtitle_permissions = self._has_table("user_subtitle_permissions")
+        if (upload or replacement) and not supports_subtitle_permissions:
+            raise ValueError(
+                "Subtitle permissions are unavailable until the database is upgraded."
             )
         user_id = str(uuid.uuid4())
         try:
@@ -134,11 +241,20 @@ class Account:
                     "INSERT INTO users(id,username,password,password_scheme,disabled) VALUES(?,?,?,?,0)",
                     (user_id, username, password_hasher.hash(password), "argon2id"),
                 )
-        except Exception as error:
-            raise ValueError("Username is already in use.") from error
-        return self.public(self._row(user_id=user_id, read_only=True))
+                if supports_subtitle_permissions:
+                    cursor.execute(
+                        "INSERT INTO user_subtitle_permissions(user_id,allow_upload,allow_replacement) VALUES(?,?,?)",
+                        (user_id, int(upload), int(replacement)),
+                    )
+        except sqlite3.IntegrityError as error:
+            if str(error) == "UNIQUE constraint failed: users.username":
+                raise ValueError("Username is already in use.") from error
+            raise
+        value = self.public(self._row(user_id=user_id, read_only=True))
+        value["subtitlePermissions"] = self.subtitle_permissions(user_id)
+        return value
 
-    def authenticate_password(self, username: str, password: str) -> dict | None:
+    def _authenticate_password_row(self, username: str, password: str):
         row = self._row(username=username, read_only=True)
         if not row or row[4]:
             return None
@@ -155,7 +271,47 @@ class Account:
                 )
                 if cursor.rowcount != 1:
                     return None
-        return self.public(row)
+            row = (*row[:2], replacement, "argon2id", row[4])
+        return row
+
+    def authenticate_password(self, username: str, password: str) -> dict | None:
+        row = self._authenticate_password_row(username, password)
+        return self.public(row) if row else None
+
+    def login_session(
+        self,
+        username: str,
+        password: str,
+        *,
+        device_metadata: dict | None = None,
+        ip_address: str | None = None,
+        supports_refresh: bool = False,
+        require_administrator: bool = False,
+    ) -> tuple[dict, dict] | None:
+        verified = self._authenticate_password_row(username, password)
+        if not verified:
+            return None
+        user_id, current_name, credential, scheme, _ = verified
+        # Password verification runs outside the writer. Check the same
+        # credential inside the transaction that records the new session.
+        sql = (
+            "SELECT 1 FROM users WHERE id=? AND username=? AND disabled=0 "
+            "AND password=? AND password_scheme=?"
+        )
+        if require_administrator:
+            sql += " AND role IN ('admin','root')"
+        with self.db.transaction() as cursor:
+            if not cursor.execute(
+                sql, (user_id, current_name, credential, scheme)
+            ).fetchone():
+                return None
+            session = self.create_session(
+                user_id,
+                device_metadata=device_metadata,
+                ip_address=ip_address,
+                supports_refresh=supports_refresh,
+            )
+        return self.public(verified), session
 
     def create_session(
         self,
@@ -292,6 +448,44 @@ class Account:
             return None
         self._queue_session_touch(rows[0][5], now)
         return self.public(rows[0])
+
+    def confirmed_session_revocation(
+        self, access_token: str | None, refresh_token: str | None
+    ) -> dict[str, str] | None:
+        """Identify an explicitly revoked session without authenticating it."""
+        if not (access_token or refresh_token) or not self._supports_refresh_schema():
+            return None
+        rows = (
+            self.db.read_execute(
+                "SELECT s.user_id,s.revoked_at,u.disabled "
+                "FROM user_sessions s JOIN users u ON u.id=s.user_id WHERE s.token_hash=?",
+                (_token_hash(access_token),),
+            )
+            if access_token
+            else []
+        )
+        if not rows and refresh_token:
+            rows = self.db.read_execute(
+                "SELECT s.user_id,s.revoked_at,u.disabled FROM user_refresh_tokens r "
+                "JOIN user_sessions s ON s.id=r.session_id AND s.user_id=r.user_id "
+                "JOIN users u ON u.id=s.user_id WHERE r.token_hash=?",
+                (_token_hash(refresh_token),),
+            )
+        if not rows:
+            return None
+        account_id, revoked_at, disabled = rows[0]
+        if revoked_at is None and not disabled:
+            return None
+        identity = self.db.read_execute(
+            "SELECT instance_id FROM offline_server WHERE id=1"
+        )
+        if not identity or not identity[0][0]:
+            return None
+        return {
+            "code": "SESSION_REVOKED",
+            "accountId": account_id,
+            "serverInstanceId": identity[0][0],
+        }
 
     def session_id_for_token(
         self, token: str | None, *, require_access: bool = True
@@ -710,23 +904,43 @@ class Account:
     def list(self) -> list[dict]:
         values = []
         for row in self.db.read_execute(
-            "SELECT id,username,password,password_scheme,COALESCE(disabled,0) FROM users ORDER BY username"
+            "SELECT id,username,password,password_scheme,COALESCE(disabled,0),role "
+            "FROM users ORDER BY username"
         ):
             value = self.public(row)
+            value["role"] = row[5]
             value["libraryIds"] = self.library_ids(row[0])
+            value["subtitlePermissions"] = self.subtitle_permissions(row[0])
             values.append(value)
         return values
 
-    def set_password(self, user_id: str, password: str) -> dict:
-        if len(password) < 8:
-            raise ValueError("Password must be at least 8 characters.")
-        if not self._row(user_id=user_id, read_only=True):
-            raise KeyError("User not found.")
-        self.db.execute(
-            "UPDATE users SET password=?,password_scheme='argon2id',disabled=0 WHERE id=?",
-            (password_hasher.hash(password), user_id),
-        )
-        self.revoke_user(user_id)
+    def set_password(
+        self,
+        user_id: str,
+        password: str,
+        *,
+        actor_id: str | None = None,
+        current_password: str | None = None,
+    ) -> dict:
+        if len(password) < 8 or not password.strip():
+            raise ValueError("Use a nonblank password of at least 8 characters.")
+        proof = self._management_proof(actor_id, current_password)
+        if actor_id is not None and proof is None:
+            raise PermissionError("Reauthentication is required.")
+        hashed = password_hasher.hash(password)
+        with self.db.transaction() as cursor:
+            self._authorize_management(cursor, actor_id, user_id, proof)
+            cursor.execute(
+                "UPDATE users SET password=?,password_scheme='argon2id',disabled=0 WHERE id=?",
+                (hashed, user_id),
+            )
+            if cursor.rowcount != 1:
+                raise KeyError("User not found.")
+            cursor.execute(
+                "UPDATE legacy_admin_identities SET requires_password_reset=0 WHERE user_id=?",
+                (user_id,),
+            )
+            self.revoke_user(user_id)
         return self.public(self._row(user_id=user_id, read_only=True))
 
     def change_password(
@@ -736,8 +950,8 @@ class Account:
         new_password: str,
         confirm_new_password: str,
     ) -> None:
-        if len(new_password) < 8:
-            raise ValueError("Password must be at least 8 characters.")
+        if len(new_password) < 8 or not new_password.strip():
+            raise ValueError("Use a nonblank password of at least 8 characters.")
         if new_password != confirm_new_password:
             raise ValueError("New passwords do not match.")
 
@@ -775,23 +989,72 @@ class Account:
                 cursor.execute("DELETE FROM user_sessions WHERE user_id=?", (user_id,))
         self._forget_session_ids(session_ids)
 
-    def set_disabled(self, user_id: str, disabled: bool) -> dict:
-        if not self._row(user_id=user_id, read_only=True):
-            raise KeyError("User not found.")
-        self.db.execute(
-            "UPDATE users SET disabled=? WHERE id=?", (int(disabled), user_id)
-        )
-        if disabled:
-            self.revoke_user(user_id)
+    def set_disabled(
+        self,
+        user_id: str,
+        disabled: bool,
+        *,
+        actor_id: str | None = None,
+        current_password: str | None = None,
+    ) -> dict:
+        proof = self._management_proof(actor_id, current_password)
+        with self.db.transaction() as cursor:
+            self._authorize_management(cursor, actor_id, user_id, proof)
+            if (
+                not disabled
+                and cursor.execute(
+                    "SELECT 1 FROM sqlite_master WHERE type='table' "
+                    "AND name='account_consolidation_receipts'"
+                ).fetchone()
+                and cursor.execute(
+                    "SELECT 1 FROM account_consolidation_receipts WHERE source_id=?",
+                    (user_id,),
+                ).fetchone()
+            ):
+                raise ValueError(
+                    "This account was retired by a completed consolidation."
+                )
+            if (
+                not disabled
+                and cursor.execute(
+                    "SELECT 1 FROM legacy_admin_identities WHERE user_id=? AND requires_password_reset=1",
+                    (user_id,),
+                ).fetchone()
+            ):
+                raise ValueError("Reset this account's password before enabling it.")
+            if not disabled:
+                credential = cursor.execute(
+                    "SELECT password,password_scheme FROM users WHERE id=? AND role='root'",
+                    (user_id,),
+                ).fetchone()
+                if credential and not password_hash_is_supported(*credential):
+                    raise ValueError(
+                        "Reset this account's password before enabling it."
+                    )
+            cursor.execute(
+                "UPDATE users SET disabled=? WHERE id=?", (int(disabled), user_id)
+            )
+            if cursor.rowcount != 1:
+                raise KeyError("User not found.")
+            if disabled:
+                self.revoke_user(user_id)
         return self.public(self._row(user_id=user_id, read_only=True))
 
-    def delete(self, user_id: str) -> bool:
+    def delete(
+        self,
+        user_id: str,
+        *,
+        actor_id: str | None = None,
+        current_password: str | None = None,
+    ) -> bool:
         from app.avatar import UserAvatarStore
 
         avatar_store = UserAvatarStore(self.db)
         avatar_record = avatar_store.record_for_cleanup(user_id)
         session_ids = self._session_ids_for_user(user_id)
+        proof = self._management_proof(actor_id, current_password)
         with self.db.transaction() as cursor:
+            self._authorize_management(cursor, actor_id, user_id, proof)
             cursor.execute("DELETE FROM users WHERE id=?", (user_id,))
             deleted = cursor.rowcount == 1
         if deleted:
@@ -808,7 +1071,14 @@ class Account:
             )
         ]
 
-    def set_library_ids(self, user_id: str, library_ids: list[str]) -> list[str]:
+    def set_library_ids(
+        self,
+        user_id: str,
+        library_ids: list[str],
+        *,
+        actor_id: str | None = None,
+        current_password: str | None = None,
+    ) -> list[str]:
         if not self._row(user_id=user_id):
             raise KeyError("User not found.")
         requested = list(dict.fromkeys(str(value) for value in library_ids))
@@ -822,7 +1092,9 @@ class Account:
             }
             if found != set(requested):
                 raise ValueError("One or more libraries do not exist.")
+        proof = self._management_proof(actor_id, current_password)
         with self.db.transaction() as cursor:
+            self._authorize_management(cursor, actor_id, user_id, proof)
             cursor.execute(
                 "DELETE FROM user_library_access WHERE user_id=?", (user_id,)
             )
@@ -831,3 +1103,413 @@ class Account:
                 [(user_id, library_id, _iso()) for library_id in requested],
             )
         return self.library_ids(user_id)
+
+    def set_role(
+        self, user_id: str, role: str, *, actor_id: str, current_password: str
+    ) -> str:
+        if role not in {"member", "admin", "root"}:
+            raise ValueError("Unknown account role.")
+        proof = self._management_proof(actor_id, current_password)
+        if proof is None:
+            raise PermissionError("Reauthentication is required.")
+        with self.db.transaction() as cursor:
+            if self._authorize_management(cursor, actor_id, user_id, proof) != "root":
+                raise PermissionError("Root administrator access is required.")
+            if role == "root":
+                credential = cursor.execute(
+                    "SELECT password,password_scheme FROM users WHERE id=?", (user_id,)
+                ).fetchone()
+                if not password_hash_is_supported(*credential):
+                    raise ValueError(
+                        "Reset this account's password before assigning the root role."
+                    )
+            cursor.execute(
+                "UPDATE users SET role=? WHERE id=? AND role<>?", (role, user_id, role)
+            )
+            if cursor.rowcount:
+                self.revoke_user(user_id)
+        return role
+
+    @staticmethod
+    def _require_consolidation_session(
+        cursor, actor_id: str, session_token: str
+    ) -> str:
+        now = _iso()
+        if not session_token:
+            raise PermissionError("Administrator session is no longer valid.")
+        row = cursor.execute(
+            "SELECT s.id FROM user_sessions s JOIN users u ON u.id=s.user_id AND u.disabled=0 "
+            "WHERE s.user_id=? AND s.token_hash=? AND s.revoked_at IS NULL "
+            "AND s.access_expires_at>? AND s.expires_at>?",
+            (actor_id, _token_hash(session_token), now, now),
+        ).fetchone()
+        if not row:
+            raise PermissionError("Administrator session is no longer valid.")
+        return row[0]
+
+    def preview_legacy_consolidation(
+        self,
+        actor_id: str,
+        current_password: str,
+        target_username: str,
+        target_password: str,
+        session_token: str,
+    ) -> dict:
+        """Preview server-owned records without authorizing a transfer."""
+        proof = self._management_proof(actor_id, current_password)
+        target = self._row(username=target_username, read_only=True)
+        if (
+            not target
+            or target[0] == actor_id
+            or target[4]
+            or not target_password.strip()
+            or not verify_password(target[2], target[3], target_password)
+        ):
+            raise PermissionError("Could not verify the destination account.")
+        if proof is None:
+            raise PermissionError("Reauthentication is required.")
+        tables = {
+            "libraryGrants": "SELECT COUNT(*) FROM user_library_access WHERE user_id=?",
+            "itemState": "SELECT COUNT(*) FROM user_item_state WHERE user_id=?",
+            "playEvents": "SELECT COUNT(*) FROM user_play_events WHERE user_id=?",
+            "playlists": "SELECT COUNT(*) FROM user_playlists WHERE user_id=?",
+            "follows": "SELECT COUNT(*) FROM user_follow_targets WHERE user_id=?",
+            "devices": "SELECT COUNT(*) FROM user_devices WHERE user_id=?",
+            "offlineSelections": "SELECT COUNT(*) FROM offline_selections WHERE user_id=?",
+            "assetReservations": "SELECT COUNT(*) FROM offline_asset_reservations WHERE user_id=?",
+            "syncDevices": "SELECT COUNT(*) FROM account_sync_devices WHERE user_id=?",
+            "syncFields": "SELECT COUNT(*) FROM account_sync_fields WHERE user_id=?",
+            "sessions": "SELECT COUNT(*) FROM user_sessions WHERE user_id=?",
+            "preferences": "SELECT COUNT(*) FROM account_preferences WHERE user_id=?",
+            "avatars": "SELECT COUNT(*) FROM user_avatars WHERE user_id=?",
+            "notifications": "SELECT COUNT(*) FROM notifications WHERE user_id=?",
+        }
+        with self.db.transaction() as cursor:
+            self._require_consolidation_session(cursor, actor_id, session_token)
+            if self._authorize_management(cursor, actor_id, actor_id, proof) != "root":
+                raise PermissionError("Root administrator access is required.")
+            if not cursor.execute(
+                "SELECT 1 FROM legacy_admin_identities WHERE user_id=?", (actor_id,)
+            ).fetchone():
+                raise ValueError("Only an imported administrator can use this preview.")
+            current = cursor.execute(
+                "SELECT username,password,password_scheme,disabled,role FROM users WHERE id=?",
+                (target[0],),
+            ).fetchone()
+            if not current or current != (target[1], target[2], target[3], 0, "member"):
+                raise PermissionError("Could not verify the destination account.")
+            source = cursor.execute(
+                "SELECT username FROM users WHERE id=?", (actor_id,)
+            ).fetchone()
+            counts = {}
+            for name, query in tables.items():
+                counts[name] = {
+                    "source": cursor.execute(query, (actor_id,)).fetchone()[0],
+                    "destination": cursor.execute(query, (target[0],)).fetchone()[0],
+                }
+            overlaps = {
+                "itemState": cursor.execute(
+                    "SELECT COUNT(*) FROM user_item_state s JOIN user_item_state d ON d.entity_id=s.entity_id WHERE s.user_id=? AND d.user_id=?",
+                    (actor_id, target[0]),
+                ).fetchone()[0],
+                "deviceKeys": cursor.execute(
+                    "SELECT COUNT(*) FROM user_devices s JOIN user_devices d ON d.device_key=s.device_key WHERE s.user_id=? AND d.user_id=?",
+                    (actor_id, target[0]),
+                ).fetchone()[0],
+                "libraryGrants": cursor.execute(
+                    "SELECT COUNT(*) FROM user_library_access s JOIN user_library_access d ON d.library_id=s.library_id WHERE s.user_id=? AND d.user_id=?",
+                    (actor_id, target[0]),
+                ).fetchone()[0],
+                "preferences": int(
+                    bool(
+                        counts["preferences"]["source"]
+                        and counts["preferences"]["destination"]
+                    )
+                ),
+                "avatars": int(
+                    bool(
+                        counts["avatars"]["source"] and counts["avatars"]["destination"]
+                    )
+                ),
+            }
+            source_only_library_ids = [
+                row[0]
+                for row in cursor.execute(
+                    "SELECT s.library_id FROM user_library_access s "
+                    "WHERE s.user_id=? AND NOT EXISTS "
+                    "(SELECT 1 FROM user_library_access d WHERE d.user_id=? AND d.library_id=s.library_id) "
+                    "ORDER BY s.library_id",
+                    (actor_id, target[0]),
+                ).fetchall()
+            ]
+        return {
+            "version": 1,
+            "transferAvailable": False,
+            "source": {"id": actor_id, "username": source[0]},
+            "destination": {"id": target[0], "username": target[1]},
+            "serverRecords": counts,
+            "serverRecordsComplete": False,
+            "overlaps": overlaps,
+            "sourceOnlyLibraryIds": source_only_library_ids,
+            "currentRoles": {"source": "root", "destination": "member"},
+            "deviceLocalData": "unknown",
+        }
+
+    @staticmethod
+    def _consolidation_preparation(row: tuple) -> dict:
+        (
+            operation_id,
+            request_id,
+            server_id,
+            source_id,
+            destination_id,
+            created,
+            expires,
+            cancelled,
+        ) = row
+        state = (
+            "cancelled"
+            if cancelled
+            else ("expired" if expires <= _iso() else "preparing")
+        )
+        return {
+            "version": 1,
+            "operationId": operation_id,
+            "requestId": request_id,
+            "serverInstanceId": server_id,
+            "sourceAccountId": source_id,
+            "destinationAccountId": destination_id,
+            "createdAt": created,
+            "expiresAt": expires,
+            "state": state,
+            "transferAvailable": False,
+            "clientAction": "none",
+        }
+
+    def prepare_legacy_consolidation(
+        self,
+        actor_id: str,
+        current_password: str,
+        target_username: str,
+        target_password: str,
+        request_id: str,
+        session_token: str,
+    ) -> dict:
+        try:
+            request_id = str(uuid.UUID(request_id))
+        except (ValueError, TypeError, AttributeError) as error:
+            raise ValueError("A valid request ID is required.") from error
+        proof = self._management_proof(actor_id, current_password)
+        target = self._row(username=target_username, read_only=True)
+        if (
+            not target
+            or target[0] == actor_id
+            or target[4]
+            or not target_password.strip()
+            or not verify_password(target[2], target[3], target_password)
+        ):
+            raise PermissionError("Could not verify the destination account.")
+        if proof is None:
+            raise PermissionError("Reauthentication is required.")
+        with self.db.transaction() as cursor:
+            self._require_consolidation_session(cursor, actor_id, session_token)
+            if self._authorize_management(cursor, actor_id, actor_id, proof) != "root":
+                raise PermissionError("Root administrator access is required.")
+            if not cursor.execute(
+                "SELECT 1 FROM legacy_admin_identities WHERE user_id=?", (actor_id,)
+            ).fetchone():
+                raise ValueError(
+                    "Only an imported administrator can prepare consolidation."
+                )
+            current = cursor.execute(
+                "SELECT username,password,password_scheme,disabled,role FROM users WHERE id=?",
+                (target[0],),
+            ).fetchone()
+            if not current or current != (target[1], target[2], target[3], 0, "member"):
+                raise PermissionError("Could not verify the destination account.")
+            server = cursor.execute(
+                "SELECT instance_id FROM offline_server WHERE id=1"
+            ).fetchone()
+            if not server or not server[0]:
+                raise ValueError("Server identity is unavailable.")
+            row = cursor.execute(
+                "SELECT id,request_id,server_id,source_id,destination_id,created_at,expires_at,cancelled_at "
+                "FROM account_consolidation_preparations WHERE request_id=?",
+                (request_id,),
+            ).fetchone()
+            if row:
+                if row[3] != actor_id or row[4] != target[0]:
+                    raise PermissionError("This request ID is unavailable.")
+                if row[2] != server[0]:
+                    raise ValueError(
+                        "Server identity changed; start a new preparation."
+                    )
+                return self._consolidation_preparation(row)
+            now = _iso()
+            active = cursor.execute(
+                "SELECT 1 FROM account_consolidation_preparations WHERE server_id=? AND cancelled_at IS NULL AND expires_at>? AND (source_id IN (?,?) OR destination_id IN (?,?)) LIMIT 1",
+                (server[0], now, actor_id, target[0], actor_id, target[0]),
+            ).fetchone()
+            if active:
+                raise ValueError("An account already has a pending preparation.")
+            row = (
+                str(uuid.uuid4()),
+                request_id,
+                server[0],
+                actor_id,
+                target[0],
+                now,
+                _iso(_now() + timedelta(hours=1)),
+                None,
+            )
+            cursor.execute(
+                "INSERT INTO account_consolidation_preparations(id,request_id,server_id,source_id,destination_id,created_at,expires_at,cancelled_at,server_scope_digest) VALUES(?,?,?,?,?,?,?,?,?)",
+                (*row, server_scope_digest(cursor, actor_id, target[0])),
+            )
+            for participant in (actor_id, target[0]):
+                epochs = cursor.execute(
+                    "SELECT history_epoch,privacy_epoch FROM account_sync_epochs WHERE user_id=?",
+                    (participant,),
+                ).fetchone() or (0, 0)
+                cursor.execute(
+                    "INSERT INTO account_consolidation_epoch_snapshots(preparation_id,participant_id,history_epoch,privacy_epoch) VALUES(?,?,?,?)",
+                    (row[0], participant, *epochs),
+                )
+                cursor.execute(
+                    "INSERT INTO account_consolidation_sync_snapshots(preparation_id,participant_id,device_id,sequence) "
+                    "SELECT ?,user_id,device_id,sequence FROM account_sync_devices WHERE user_id=?",
+                    (row[0], participant),
+                )
+            return self._consolidation_preparation(row)
+
+    def list_consolidation_preparations(self, user_id: str, session_token: str) -> dict:
+        """List inert preparations only to a current participant on this server."""
+        with self.db.transaction() as cursor:
+            self._require_consolidation_session(cursor, user_id, session_token)
+            server = cursor.execute(
+                "SELECT instance_id FROM offline_server WHERE id=1"
+            ).fetchone()
+            if not server or not server[0]:
+                raise ValueError("Server identity is unavailable.")
+            rows = cursor.execute(
+                "SELECT p.id,p.request_id,p.server_id,p.source_id,p.destination_id,p.created_at,p.expires_at,p.cancelled_at "
+                "FROM account_consolidation_preparations p "
+                "JOIN users s ON s.id=p.source_id AND s.role='root' AND s.disabled=0 "
+                "JOIN users d ON d.id=p.destination_id AND d.role='member' AND d.disabled=0 "
+                "JOIN legacy_admin_identities l ON l.user_id=s.id "
+                "WHERE p.server_id=? AND (p.source_id=? OR p.destination_id=?) "
+                "ORDER BY p.created_at DESC LIMIT 25",
+                (server[0], user_id, user_id),
+            ).fetchall()
+            result = []
+            for row in rows:
+                item = self._consolidation_preparation(row)
+                del item["requestId"]
+                result.append(item)
+        return {"version": 1, "preparations": result}
+
+    def observe_consolidation_preparation(
+        self, user_id: str, session_token: str, operation_id: str, protocol_version: int
+    ) -> dict:
+        """Record device observation only; this never authorizes a data move."""
+        if type(protocol_version) is not int or protocol_version != 1:
+            raise ValueError("Unsupported consolidation preparation version.")
+        with self.db.transaction() as cursor:
+            self._require_consolidation_session(cursor, user_id, session_token)
+            require_current_preparation(cursor, operation_id, user_id, _iso())
+            device = cursor.execute(
+                "SELECT d.id,d.device_key FROM user_sessions s JOIN user_devices d ON d.id=s.device_id AND d.user_id=s.user_id "
+                "WHERE s.user_id=? AND s.token_hash=?",
+                (user_id, _token_hash(session_token)),
+            ).fetchone()
+            if (
+                not device
+                or not device[1]
+                or str(device[1]).lower()
+                in {"legacy", "browser-ephemeral", "browser-server"}
+            ):
+                raise ValueError("A registered device is required.")
+            cursor.execute(
+                "INSERT INTO account_consolidation_observations(preparation_id,participant_id,device_id,observed_at) "
+                "VALUES(?,?,?,?) ON CONFLICT(preparation_id,participant_id,device_id) DO NOTHING",
+                (operation_id, user_id, device[0], _iso()),
+            )
+        return {
+            "version": 1,
+            "operationId": operation_id,
+            "observed": True,
+            "transferAvailable": False,
+            "clientAction": "none",
+        }
+
+    def cancel_legacy_consolidation(
+        self,
+        actor_id: str,
+        current_password: str,
+        operation_id: str,
+        session_token: str,
+    ) -> dict:
+        proof = self._management_proof(actor_id, current_password)
+        if proof is None:
+            raise PermissionError("Reauthentication is required.")
+        with self.db.transaction() as cursor:
+            self._require_consolidation_session(cursor, actor_id, session_token)
+            if self._authorize_management(cursor, actor_id, actor_id, proof) != "root":
+                raise PermissionError("Root administrator access is required.")
+            row = cursor.execute(
+                "SELECT id,request_id,server_id,source_id,destination_id,created_at,expires_at,cancelled_at FROM account_consolidation_preparations WHERE id=? AND source_id=?",
+                (operation_id, actor_id),
+            ).fetchone()
+            if not row:
+                raise KeyError("Preparation not found.")
+            if not row[7] and row[6] > _iso():
+                cancelled = _iso()
+                cursor.execute(
+                    "UPDATE account_consolidation_preparations SET cancelled_at=? WHERE id=? AND source_id=?",
+                    (cancelled, operation_id, actor_id),
+                )
+                row = (*row[:7], cancelled)
+            return self._consolidation_preparation(row)
+
+    def transfer_legacy_root(
+        self,
+        actor_id: str,
+        current_password: str,
+        target_username: str,
+        target_password: str,
+    ) -> str:
+        """Move legacy root authority after proof of both separate accounts."""
+        source_proof = self._management_proof(actor_id, current_password)
+        target = self._row(username=target_username, read_only=True)
+        if not target or target[0] == actor_id or target[4]:
+            raise PermissionError("Could not verify the destination account.")
+        if not target_password.strip() or not verify_password(
+            target[2], target[3], target_password
+        ):
+            raise PermissionError("Could not verify the destination account.")
+        if source_proof is None:
+            raise PermissionError("Reauthentication is required.")
+        with self.db.transaction() as cursor:
+            if (
+                self._authorize_management(cursor, actor_id, actor_id, source_proof)
+                != "root"
+            ):
+                raise PermissionError("Root administrator access is required.")
+            migrated = cursor.execute(
+                "SELECT 1 FROM legacy_admin_identities WHERE user_id=?", (actor_id,)
+            ).fetchone()
+            if not migrated:
+                raise ValueError(
+                    "Only an imported administrator can use this transfer."
+                )
+            cursor.execute(
+                "UPDATE users SET role='root' WHERE id=? AND username=? AND role='member' "
+                "AND disabled=0 AND password=? AND password_scheme=?",
+                target[:4],
+            )
+            if cursor.rowcount != 1:
+                raise PermissionError("Could not verify the destination account.")
+            cursor.execute("UPDATE users SET role='member' WHERE id=?", (actor_id,))
+            self.revoke_user(target[0])
+            self.revoke_user(actor_id)
+        return target[1]

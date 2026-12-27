@@ -15,10 +15,11 @@ from alembic.config import Config as AlembicConfig
 from api.zenstream import client_routes, library_routes
 from app import deezer_artwork, utaite_artwork, utaite_metadata
 from app.catalog import Catalog
+from app.client_auth import CLIENT_SESSION_COOKIE
 from app.database import DatabaseHandler
 from app.metadata_plugins import permitted, set_enabled
 from app.metadata_services import MetadataIngestService
-from app.models.admin import ADMIN_SESSION_COOKIE, Admin
+from app.models.admin import Admin
 from app.models.metadata import MetadataCache, MetadataLanguageSettings
 from app.offline_bundle import artwork_descriptors
 from app.providers import MetadataService, MusicBrainzClient
@@ -99,10 +100,18 @@ class ProviderArtistArtworkTest(unittest.TestCase):
         )
 
         # Use the actual Admin database/login and router authentication boundary.
-        for target in ("app.models.admin.Config", "app.config.Config"):
+        for target in (
+            "app.models.admin.Config",
+            "app.models.account.Config",
+            "app.config.Config",
+        ):
             self.stack.enter_context(patch(target)).return_value.database = self.db
         root = Admin("fixture-root")
-        self.assertTrue(root.create(root.username, "fixture-password"))
+        self.db.execute(
+            "INSERT INTO users(id,username,password,password_scheme,role) "
+            "VALUES('fixture-root','fixture-root',?,'argon2id','root')",
+            (root.hash_password("fixture-password"),),
+        )
         self.token = root.login("fixture-password")
         self.assertIsInstance(self.token, str)
         self.musicbrainz = self.stack.enter_context(
@@ -132,7 +141,7 @@ class ProviderArtistArtworkTest(unittest.TestCase):
         app.include_router(library_routes.router)
         app.include_router(client_routes.router)
         self.client = self.stack.enter_context(TestClient(app, base_url=_ORIGIN))
-        self.client.cookies.set(ADMIN_SESSION_COOKIE, self.token)
+        self.client.cookies.set(CLIENT_SESSION_COOKIE, self.token)
         self.approved = {"Authorization": "Bearer listener"}
         self._providers(self.stack)
 

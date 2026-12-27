@@ -9,8 +9,7 @@ from alembic import command
 from alembic.config import Config
 from app.database import DatabaseHandler
 from app.models.account import Account
-from app.models.admin import Admin
-from app.passwords import password_hasher
+from app.passwords import password_hasher, verify_password
 
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
 
@@ -62,21 +61,15 @@ class PersistenceMigrationTest(unittest.TestCase):
                     "VALUES('u2','modern-user',?,'argon2id')",
                     (modern_hash,),
                 )
-                with (
-                    patch("app.models.admin.Config") as admin_config,
-                    patch("app.models.account.Config") as account_config,
-                ):
-                    admin_config.return_value.database = db
+                with patch("app.models.account.Config") as account_config:
                     account_config.return_value.database = db
-                    admin = Admin("old-admin")
                     account = Account()
                     old_user_session = account.create_session("u1")["token"]
 
-                    self.assertFalse(admin.login(legacy_password))
                     self.assertIsNone(
                         account.authenticate_password("old-user", legacy_password)
                     )
-                    command.upgrade(config, "head")
+                    command.upgrade(config, "0072_legacy_password_hashes")
 
                     wrapped_admin = db.execute(
                         "SELECT password,password_scheme,is_root FROM admins WHERE username='old-admin'"
@@ -100,8 +93,22 @@ class PersistenceMigrationTest(unittest.TestCase):
                         (modern_hash, "argon2id"),
                     )
 
-                    self.assertTrue(admin.authenticate(old_admin_session))
-                    self.assertFalse(admin.login("wrong-fixture-password"))
+                    self.assertTrue(
+                        verify_password(
+                            wrapped_admin[0], wrapped_admin[1], legacy_password
+                        )
+                    )
+                    self.assertFalse(
+                        verify_password(
+                            wrapped_admin[0], wrapped_admin[1], "wrong-fixture-password"
+                        )
+                    )
+                    self.assertEqual(
+                        db.execute(
+                            "SELECT token_hash FROM admin_sessions WHERE username='old-admin'"
+                        ),
+                        [(hashlib.sha256(old_admin_session.encode()).hexdigest(),)],
+                    )
                     self.assertIsNone(
                         account.authenticate_password("old-user", legacy_digest)
                     )
@@ -111,21 +118,21 @@ class PersistenceMigrationTest(unittest.TestCase):
                     with self.assertRaisesRegex(RuntimeError, "migrated passwords"):
                         command.downgrade(config, previous_revision)
 
-                    admin_token = admin.login(legacy_password)
-                    self.assertTrue(admin.authenticate(admin_token))
                     self.assertEqual(
                         account.authenticate_password("old-user", legacy_password)[
                             "id"
                         ],
                         "u1",
                     )
-                    for query in (
-                        "SELECT password,password_scheme FROM admins WHERE username='old-admin'",
-                        "SELECT password,password_scheme FROM users WHERE id='u1'",
-                    ):
-                        stored, scheme = db.execute(query)[0]
-                        self.assertEqual(scheme, "argon2id")
-                        self.assertTrue(password_hasher.verify(stored, legacy_password))
+                    stored, scheme = db.execute(
+                        "SELECT password,password_scheme FROM users WHERE id='u1'"
+                    )[0]
+                    self.assertEqual(scheme, "argon2id")
+                    self.assertTrue(password_hasher.verify(stored, legacy_password))
+                    db.execute(
+                        "UPDATE admins SET password=?,password_scheme='argon2id' WHERE username='old-admin'",
+                        (password_hasher.hash(legacy_password),),
+                    )
 
                     command.downgrade(config, previous_revision)
             finally:
@@ -438,17 +445,19 @@ class PersistenceMigrationTest(unittest.TestCase):
                     )
                 }
                 self.assertIn("provider", artwork_columns)
-                admin_columns = {
-                    row[1] for row in connection.execute("PRAGMA table_info(admins)")
+                account_columns = {
+                    row[1] for row in connection.execute("PRAGMA table_info(users)")
                 }
                 session_columns = {
                     row[1]
-                    for row in connection.execute("PRAGMA table_info(admin_sessions)")
+                    for row in connection.execute("PRAGMA table_info(user_sessions)")
                 }
-                self.assertIn("password_scheme", admin_columns)
-                self.assertEqual(
-                    session_columns, {"username", "token_hash", "expires_at"}
+                self.assertTrue({"password_scheme", "role"} <= account_columns)
+                self.assertTrue(
+                    {"user_id", "token_hash", "expires_at"} <= session_columns
                 )
+                self.assertNotIn("admins", tables)
+                self.assertNotIn("admin_sessions", tables)
                 invite_columns = {
                     row[1] for row in connection.execute("PRAGMA table_info(invites)")
                 }
@@ -613,7 +622,7 @@ class PersistenceMigrationTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             database_path = Path(directory) / "orchestrator.db"
             config = self._config(database_path)
-            command.upgrade(config, "head")
+            command.upgrade(config, "0079_provider_enablement")
             command.downgrade(config, "0043_bazarr_mapping_cache")
 
             connection = sqlite3.connect(database_path)
@@ -684,7 +693,7 @@ class PersistenceMigrationTest(unittest.TestCase):
             finally:
                 connection.close()
 
-            command.upgrade(config, "head")
+            command.upgrade(config, "0079_provider_enablement")
             connection = sqlite3.connect(database_path)
             try:
                 self.assertEqual(
@@ -895,7 +904,7 @@ class PersistenceMigrationTest(unittest.TestCase):
             finally:
                 connection.close()
 
-            command.upgrade(config, "head")
+            command.upgrade(config, "0079_provider_enablement")
             connection = sqlite3.connect(database_path)
             try:
                 columns = {
@@ -983,7 +992,7 @@ class PersistenceMigrationTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             database_path = Path(directory) / "orchestrator.db"
             config = self._config(database_path)
-            command.upgrade(config, "head")
+            command.upgrade(config, "0079_provider_enablement")
             command.downgrade(config, "0006_analysis_worker_limits")
             connection = sqlite3.connect(database_path)
             try:

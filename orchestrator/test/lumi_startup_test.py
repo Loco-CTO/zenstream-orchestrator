@@ -109,6 +109,9 @@ class LumiStartupTests(unittest.IsolatedAsyncioTestCase):
                 patches.enter_context(patch("app.app.job_scheduler.start"))
                 patches.enter_context(patch("app.app.job_scheduler.stop"))
                 patches.enter_context(patch("app.app.stop_artwork_variants"))
+                # This fixture stubs playback shutdown, so do not start its
+                # cleanup thread against later tests' temporary databases.
+                patches.enter_context(patch("app.app.media.start_cleanup"))
                 patches.enter_context(patch("app.app.PlaybackManager.stop_all"))
                 patches.enter_context(patch("app.app.asset_executor.shutdown"))
                 patches.enter_context(

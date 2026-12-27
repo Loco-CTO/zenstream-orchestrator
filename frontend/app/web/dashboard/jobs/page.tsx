@@ -1,14 +1,27 @@
 "use client";
 
 import { useRouter, useSearchParams } from "next/navigation";
-import { memo, useCallback, useEffect, useMemo, useState } from "react";
+import {
+	memo,
+	useCallback,
+	useContext,
+	useEffect,
+	useMemo,
+	useState,
+} from "react";
 import {
 	IconClock,
 	IconPlayerPlay,
 	IconPlayerStop,
 	IconRefresh,
 } from "@tabler/icons-react";
-import { adminFetch, readSession, Session } from "../components/admin-client";
+import {
+	adminFetch,
+	readSession,
+	RootAdminContext,
+	Session,
+} from "../components/admin-client";
+import MediaPreparations from "./media-preparations";
 import { DashboardModal } from "../components/dashboard-surface";
 import { useVisiblePolling } from "../components/use-visible-polling";
 import {
@@ -413,6 +426,7 @@ const TaskRow = memo(function TaskRow({
 });
 
 export default function JobsPage() {
+	const root = useContext(RootAdminContext);
 	const router = useRouter();
 	const params = useSearchParams();
 	const [session, setSession] = useState<Session | null>(null);
@@ -707,6 +721,8 @@ export default function JobsPage() {
 					{error}
 				</div>
 			)}
+
+			{root && session && <MediaPreparations session={session} />}
 
 			<ArtworkVariantStatusCard
 				status={artworkStatus}

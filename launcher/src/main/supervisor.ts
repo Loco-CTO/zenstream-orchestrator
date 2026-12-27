@@ -155,7 +155,7 @@ export class BackendSupervisor extends EventEmitter {
     return this.snapshot();
   }
 
-  async stop(): Promise<LauncherState> {
+  async stop(terminateOnTimeout = true): Promise<LauncherState> {
     this.intentionalStop = true;
     this.clearRetryTimer();
     this.clearStableTimer();
@@ -181,7 +181,12 @@ export class BackendSupervisor extends EventEmitter {
       // A concurrent backend exit will be handled by the exit listener.
     }
     await Promise.race([exited, delay(20_000)]);
-    if (this.child === child && child.exitCode === null && child.pid) {
+    if (
+      terminateOnTimeout &&
+      this.child === child &&
+      child.exitCode === null &&
+      child.pid
+    ) {
       this.log(
         "launcher",
         "Graceful shutdown timed out; terminating backend process tree",
@@ -237,6 +242,7 @@ export class BackendSupervisor extends EventEmitter {
     generation: number,
     unified: boolean,
   ): Promise<void> {
+    const readyUrl = new URL("/health/ready", this.state.dashboardUrl);
     const versionUrl = new URL("/api/version", this.state.dashboardUrl);
     while (this.child === child && generation === this.readinessGeneration) {
       if (unified && !this.playerReady) {
@@ -244,6 +250,18 @@ export class BackendSupervisor extends EventEmitter {
         continue;
       }
       try {
+        const readiness = await fetch(readyUrl, {
+          signal: AbortSignal.timeout(1_500),
+        });
+        if (
+          !readiness.ok ||
+          ((await readiness.json()) as { status?: unknown }).status !== "ok"
+        ) {
+          await delay(500);
+          continue;
+        }
+        if (this.child !== child || generation !== this.readinessGeneration)
+          return;
         const response = await fetch(versionUrl, {
           signal: AbortSignal.timeout(1_500),
         });
@@ -260,6 +278,8 @@ export class BackendSupervisor extends EventEmitter {
             typeof payload.main === "number" && payload.main > 0
               ? `+main.${payload.main}`
               : "";
+          if (this.child !== child || generation !== this.readinessGeneration)
+            return;
           this.update({
             status: "running",
             error: null,

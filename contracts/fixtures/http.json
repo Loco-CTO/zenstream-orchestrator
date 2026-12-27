@@ -46,6 +46,318 @@
       }
     },
     {
+      "operationId": "post_api_account_consolidation_device_binding",
+      "request": {
+        "body": {
+          "contentType": "application/json",
+          "value": {
+            "continuityProof": "0000000000000000000000000000000000000000000000000000000000000000",
+            "operationId": "00000000-0000-4000-8000-000000000001",
+            "sequence": 1,
+            "serverInstanceId": "fixture-id",
+            "syncDeviceId": "fixture-id"
+          }
+        },
+        "method": "POST",
+        "parameters": {},
+        "path": "/api/account/consolidation-device-binding",
+        "pathTemplate": "/api/account/consolidation-device-binding"
+      },
+      "response": {
+        "body": {
+          "bound": true,
+          "serverInstanceId": "fixture-id",
+          "syncDeviceId": "fixture-id",
+          "version": 1
+        },
+        "contentType": "application/json",
+        "schemaRef": "#/components/schemas/DesktopSyncBindingResponse",
+        "status": 200
+      }
+    },
+    {
+      "operationId": "get_api_account_consolidation_preparations",
+      "request": {
+        "method": "GET",
+        "parameters": {},
+        "path": "/api/account/consolidation-preparations",
+        "pathTemplate": "/api/account/consolidation-preparations"
+      },
+      "response": {
+        "body": {
+          "preparations": [
+            {
+              "clientAction": "none",
+              "createdAt": "2026-09-29T12:00:00Z",
+              "destinationAccountId": "destination-account",
+              "expiresAt": "2026-09-29T13:00:00Z",
+              "operationId": "00000000-0000-4000-8000-000000000001",
+              "serverInstanceId": "fixture-id",
+              "sourceAccountId": "source-account",
+              "state": "preparing",
+              "transferAvailable": false,
+              "version": 1
+            }
+          ],
+          "version": 1
+        },
+        "contentType": "application/json",
+        "schemaRef": "#/components/schemas/ParticipantConsolidationPreparations",
+        "status": 200
+      }
+    },
+    {
+      "operationId": "post_api_account_consolidation_preparations_by_operation_id_approve",
+      "request": {
+        "body": {
+          "contentType": "application/json",
+          "value": {
+            "currentPassword": "<redacted>",
+            "reviewId": "00000000-0000-4000-8000-000000000001"
+          }
+        },
+        "method": "POST",
+        "parameters": {
+          "path": {
+            "operation_id": "00000000-0000-4000-8000-000000000001"
+          }
+        },
+        "path": "/api/account/consolidation-preparations/00000000-0000-4000-8000-000000000001/approve",
+        "pathTemplate": "/api/account/consolidation-preparations/{operation_id}/approve"
+      },
+      "response": {
+        "body": {
+          "approved": true
+        },
+        "contentType": "application/json",
+        "schemaRef": "#/components/schemas/ConsolidationApprovalResponse",
+        "status": 200
+      }
+    },
+    {
+      "operationId": "post_api_account_consolidation_preparations_by_operation_id_commit",
+      "request": {
+        "body": {
+          "contentType": "application/json",
+          "value": {
+            "reviewId": "00000000-0000-4000-8000-000000000001"
+          }
+        },
+        "method": "POST",
+        "parameters": {
+          "path": {
+            "operation_id": "00000000-0000-4000-8000-000000000001"
+          }
+        },
+        "path": "/api/account/consolidation-preparations/00000000-0000-4000-8000-000000000001/commit",
+        "pathTemplate": "/api/account/consolidation-preparations/{operation_id}/commit"
+      },
+      "response": {
+        "body": {
+          "committedAt": "2026-09-29T12:00:00Z",
+          "destinationAccountId": "fixture-id",
+          "operationId": "00000000-0000-4000-8000-000000000001",
+          "serverInstanceId": "fixture-id",
+          "state": "committed",
+          "transferred": {
+            "fixtureKey": 1
+          },
+          "version": 1
+        },
+        "contentType": "application/json",
+        "schemaRef": "#/components/schemas/ConsolidationReceipt",
+        "status": 200
+      }
+    },
+    {
+      "operationId": "post_api_account_consolidation_preparations_by_operation_id_observe",
+      "request": {
+        "body": {
+          "contentType": "application/json",
+          "value": {
+            "version": 1
+          }
+        },
+        "method": "POST",
+        "parameters": {
+          "path": {
+            "operation_id": "00000000-0000-4000-8000-000000000001"
+          }
+        },
+        "path": "/api/account/consolidation-preparations/00000000-0000-4000-8000-000000000001/observe",
+        "pathTemplate": "/api/account/consolidation-preparations/{operation_id}/observe"
+      },
+      "response": {
+        "body": {
+          "clientAction": "none",
+          "observed": true,
+          "operationId": "00000000-0000-4000-8000-000000000001",
+          "transferAvailable": false,
+          "version": 1
+        },
+        "contentType": "application/json",
+        "schemaRef": "#/components/schemas/ConsolidationObservation",
+        "status": 200
+      }
+    },
+    {
+      "operationId": "get_api_account_consolidation_preparations_by_operation_id_receipt",
+      "request": {
+        "method": "GET",
+        "parameters": {
+          "path": {
+            "operation_id": "00000000-0000-4000-8000-000000000001"
+          }
+        },
+        "path": "/api/account/consolidation-preparations/00000000-0000-4000-8000-000000000001/receipt",
+        "pathTemplate": "/api/account/consolidation-preparations/{operation_id}/receipt"
+      },
+      "response": {
+        "body": {
+          "committedAt": "2026-09-29T12:00:00Z",
+          "destinationAccountId": "fixture-id",
+          "operationId": "00000000-0000-4000-8000-000000000001",
+          "serverInstanceId": "fixture-id",
+          "state": "committed",
+          "transferred": {
+            "fixtureKey": 1
+          },
+          "version": 1
+        },
+        "contentType": "application/json",
+        "schemaRef": "#/components/schemas/ConsolidationReceipt",
+        "status": 200
+      }
+    },
+    {
+      "operationId": "post_api_account_consolidation_preparations_by_operation_id_recover_device",
+      "request": {
+        "body": {
+          "contentType": "application/json",
+          "value": {
+            "deviceId": "fixture-id",
+            "serverInstanceId": "fixture-id",
+            "stageId": "00000000-0000-4000-8000-000000000001",
+            "stageSecret": "0000000000000000000000000000000000000000000000000000000000000000",
+            "version": 1
+          }
+        },
+        "method": "POST",
+        "parameters": {
+          "path": {
+            "operation_id": "00000000-0000-4000-8000-000000000001"
+          }
+        },
+        "path": "/api/account/consolidation-preparations/00000000-0000-4000-8000-000000000001/recover-device",
+        "pathTemplate": "/api/account/consolidation-preparations/{operation_id}/recover-device"
+      },
+      "response": {
+        "body": {
+          "collisions": {
+            "fixtureKey": "keep-source"
+          },
+          "destinationAccountId": "fixture-id",
+          "destinationCursor": {
+            "acknowledgedOperationId": "00000000-0000-4000-8000-000000000001",
+            "deviceId": "fixture-id",
+            "sequence": 1
+          },
+          "deviceId": "fixture-id",
+          "inventoryDigest": "0000000000000000000000000000000000000000000000000000000000000000",
+          "operationId": "00000000-0000-4000-8000-000000000001",
+          "reviewId": "00000000-0000-4000-8000-000000000001",
+          "serverInstanceId": "fixture-id",
+          "sourceAccountId": "fixture-id",
+          "sourceCursor": {
+            "acknowledgedOperationId": "00000000-0000-4000-8000-000000000001",
+            "deviceId": "fixture-id",
+            "sequence": 1
+          },
+          "stageId": "00000000-0000-4000-8000-000000000001",
+          "state": "committed",
+          "version": 1
+        },
+        "contentType": "application/json",
+        "schemaRef": "#/components/schemas/NativeRecoveryResponse",
+        "status": 200
+      }
+    },
+    {
+      "operationId": "post_api_account_consolidation_preparations_by_operation_id_review",
+      "request": {
+        "body": {
+          "contentType": "application/json",
+          "value": {}
+        },
+        "method": "POST",
+        "parameters": {
+          "path": {
+            "operation_id": "00000000-0000-4000-8000-000000000001"
+          }
+        },
+        "path": "/api/account/consolidation-preparations/00000000-0000-4000-8000-000000000001/review",
+        "pathTemplate": "/api/account/consolidation-preparations/{operation_id}/review"
+      },
+      "response": {
+        "body": {
+          "collisionChoices": {},
+          "destinationAccountId": "fixture-id",
+          "deviceChanges": {},
+          "nativeRevision": "x",
+          "operationId": "00000000-0000-4000-8000-000000000001",
+          "reviewId": "00000000-0000-4000-8000-000000000001",
+          "serverChanges": {},
+          "serverInstanceId": "fixture-id",
+          "sourceAccountId": "fixture-id",
+          "version": 1
+        },
+        "contentType": "application/json",
+        "schemaRef": "#/components/schemas/ConsolidationReviewResponse",
+        "status": 200
+      }
+    },
+    {
+      "operationId": "post_api_account_consolidation_preparations_by_operation_id_stage",
+      "request": {
+        "body": {
+          "contentType": "application/json",
+          "value": {
+            "acknowledgedOperationId": "00000000-0000-4000-8000-000000000001",
+            "collisions": {
+              "fixtureKey": "keep-source"
+            },
+            "deviceId": "fixture-id",
+            "inventoryDigest": "0000000000000000000000000000000000000000000000000000000000000000",
+            "sequence": 0,
+            "serverInstanceId": "fixture-id",
+            "stageId": "00000000-0000-4000-8000-000000000001",
+            "stageSecret": "0000000000000000000000000000000000000000000000000000000000000000",
+            "syncDeviceId": "fixture-id",
+            "version": 1
+          }
+        },
+        "method": "POST",
+        "parameters": {
+          "path": {
+            "operation_id": "00000000-0000-4000-8000-000000000001"
+          }
+        },
+        "path": "/api/account/consolidation-preparations/00000000-0000-4000-8000-000000000001/stage",
+        "pathTemplate": "/api/account/consolidation-preparations/{operation_id}/stage"
+      },
+      "response": {
+        "body": {
+          "expiresAt": "2026-09-29T12:00:00Z",
+          "stageId": "00000000-0000-4000-8000-000000000001",
+          "state": "staged",
+          "version": 1
+        },
+        "contentType": "application/json",
+        "schemaRef": "#/components/schemas/NativeStageResponse",
+        "status": 200
+      }
+    },
+    {
       "operationId": "post_api_account_password",
       "request": {
         "body": {
@@ -5073,6 +5385,7 @@
         "body": {
           "acknowledgements": [
             {
+              "continuityProof": "x",
               "id": "fixture-id",
               "outcome": "applied",
               "revision": {},
@@ -5132,6 +5445,7 @@
         "body": {
           "artworkTicket": "<redacted>",
           "artworkTicketExpiresIn": 1,
+          "canAdminister": true,
           "expiresAt": "2026-09-29T12:00:00Z",
           "expiresIn": 1,
           "languageOptions": [
@@ -5159,6 +5473,10 @@
             "libraries": [
               "x"
             ],
+            "subtitlePermissions": {
+              "allowSubtitleReplacement": true,
+              "allowSubtitleUploads": true
+            },
             "username": "fixture-user"
           }
         },
@@ -5200,11 +5518,30 @@
             "libraries": [
               "x"
             ],
+            "subtitlePermissions": {
+              "allowSubtitleReplacement": true,
+              "allowSubtitleUploads": true
+            },
             "username": "fixture-user"
           }
         },
         "contentType": "application/json",
         "schemaRef": "#/components/schemas/UserResponse",
+        "status": 200
+      }
+    },
+    {
+      "operationId": "put_api_auth_device",
+      "request": {
+        "method": "PUT",
+        "parameters": {},
+        "path": "/api/auth/device",
+        "pathTemplate": "/api/auth/device"
+      },
+      "response": {
+        "body": {},
+        "contentType": "application/json",
+        "schemaRef": "#/components/schemas/FlexibleObject",
         "status": 200
       }
     },
@@ -5248,6 +5585,10 @@
             "libraries": [
               "x"
             ],
+            "subtitlePermissions": {
+              "allowSubtitleReplacement": true,
+              "allowSubtitleUploads": true
+            },
             "username": "fixture-user"
           }
         },
@@ -5285,6 +5626,10 @@
             "libraries": [
               "x"
             ],
+            "subtitlePermissions": {
+              "allowSubtitleReplacement": true,
+              "allowSubtitleUploads": true
+            },
             "username": "fixture-user"
           }
         },
@@ -5331,6 +5676,10 @@
             "libraries": [
               "x"
             ],
+            "subtitlePermissions": {
+              "allowSubtitleReplacement": true,
+              "allowSubtitleUploads": true
+            },
             "username": "fixture-user"
           }
         },
@@ -7318,6 +7667,96 @@
         },
         "contentType": "application/json",
         "schemaRef": "#/components/schemas/BazarrStatus",
+        "status": 200
+      }
+    },
+    {
+      "operationId": "post_api_catalog_items_by_entity_id_bazarr_upload",
+      "request": {
+        "body": {
+          "contentType": "multipart/form-data",
+          "value": {
+            "file": "fixture-binary-payload",
+            "forced": "true",
+            "hi": "true",
+            "language": "x",
+            "replace": "true",
+            "sourceId": "fixture-id"
+          }
+        },
+        "method": "POST",
+        "parameters": {
+          "path": {
+            "entity_id": "fixture-id"
+          }
+        },
+        "path": "/api/catalog/items/fixture-id/bazarr/upload",
+        "pathTemplate": "/api/catalog/items/{entity_id}/bazarr/upload"
+      },
+      "response": {
+        "body": {
+          "operationId": "fixture-id",
+          "sourceId": "fixture-id",
+          "state": "processing"
+        },
+        "contentType": "application/json",
+        "schemaRef": "#/components/schemas/BazarrUploadResponse",
+        "status": 202
+      }
+    },
+    {
+      "operationId": "get_api_catalog_items_by_entity_id_bazarr_upload_options",
+      "request": {
+        "method": "GET",
+        "parameters": {
+          "path": {
+            "entity_id": "fixture-id"
+          },
+          "query": {
+            "sourceId": "fixture-id"
+          }
+        },
+        "path": "/api/catalog/items/fixture-id/bazarr/upload/options",
+        "pathTemplate": "/api/catalog/items/{entity_id}/bazarr/upload/options"
+      },
+      "response": {
+        "body": {
+          "options": [
+            {
+              "forced": true,
+              "hi": true,
+              "language": "en"
+            }
+          ]
+        },
+        "contentType": "application/json",
+        "schemaRef": "#/components/schemas/BazarrUploadOptionsResponse",
+        "status": 200
+      }
+    },
+    {
+      "operationId": "get_api_catalog_items_by_entity_id_bazarr_upload_status",
+      "request": {
+        "method": "GET",
+        "parameters": {
+          "path": {
+            "entity_id": "fixture-id"
+          },
+          "query": {
+            "sourceId": "fixture-id"
+          }
+        },
+        "path": "/api/catalog/items/fixture-id/bazarr/upload/status",
+        "pathTemplate": "/api/catalog/items/{entity_id}/bazarr/upload/status"
+      },
+      "response": {
+        "body": {
+          "operationId": "fixture-id",
+          "sourceId": "fixture-id",
+          "state": "processing"
+        },
+        "contentType": "application/json",
+        "schemaRef": "#/components/schemas/BazarrUploadResponse",
         "status": 200
       }
     },
@@ -10144,6 +10583,7 @@
       "response": {
         "body": {
           "contractVersion": "offline-v1",
+          "desktopSyncContinuity": true,
           "enabled": true,
           "features": [
             "x"
@@ -11089,6 +11529,9 @@
       "response": {
         "body": {
           "disabled": true,
+          "id": "fixture-id",
+          "is_root": true,
+          "legacy_imported": true,
           "username": "fixture-user"
         },
         "contentType": "application/json",
@@ -12309,6 +12752,10 @@
             "libraries": [
               "x"
             ],
+            "subtitlePermissions": {
+              "allowSubtitleReplacement": true,
+              "allowSubtitleUploads": true
+            },
             "username": "fixture-user"
           }
         },

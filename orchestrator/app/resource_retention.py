@@ -74,7 +74,6 @@ def run_resource_retention(job_store=None) -> dict[str, int]:
     from app.library import runtime as library_runtime
     from app.metadata_services import asset_executor
     from app.models.account import Account
-    from app.models.admin import Admin
     from app.models.playback_access_lease import PlaybackAccessLeaseStore
     from app.models.playback_viewer import PlaybackViewerStore
     from app.models.syncplay import SyncplayGroup
@@ -86,7 +85,6 @@ def run_resource_retention(job_store=None) -> dict[str, int]:
     db = Config().database
     result = {
         "user_sessions": _run("user_sessions", Account.cleanup_expired_sessions),
-        "admin_sessions": _run("admin_sessions", Admin.cleanup_expired_sessions),
         "viewer_history": _run(
             "viewer_history", PlaybackViewerStore(db).cleanup_history, days
         ),

@@ -1,7 +1,12 @@
 from typing import Annotated
 
+from app.account_consolidation_devices import (
+    DesktopSyncBindingRequest,
+    bind_desktop_sync,
+)
 from app.config import Config
 from app.foreground import run_control, run_foreground
+from app.models.account import Account
 from app.netease_lyrics import (
     LyricsFallback,
     NetEaseUnavailable,
@@ -29,6 +34,8 @@ from starlette.background import BackgroundTask
 from api.zenstream.client_routes import (
     _bounded_json_object,
     _require_account,
+    _require_consolidation_writer,
+    _run_consolidation_write,
     catalog,
     subtitle,
 )
@@ -270,4 +277,27 @@ async def account_sync(request: Request):
         raise RequestValidationError(error.errors()) from error
     return await run_control(
         AccountSyncService(catalog).synchronize, account["id"], batch
+    )
+
+
+@router.post("/api/account/consolidation-device-binding")
+async def bind_desktop_account_sync(request: Request):
+    account, token = await _require_consolidation_writer(request)
+    try:
+        proof = DesktopSyncBindingRequest.model_validate(
+            await _bounded_json_object(request)
+        )
+    except ValidationError as error:
+        raise HTTPException(422, "Invalid Desktop continuity proof.") from error
+    return await _run_consolidation_write(
+        run_control,
+        bind_desktop_sync,
+        Account(),
+        account["id"],
+        token,
+        proof.serverInstanceId,
+        proof.syncDeviceId,
+        proof.sequence,
+        str(proof.operationId),
+        proof.continuityProof,
     )

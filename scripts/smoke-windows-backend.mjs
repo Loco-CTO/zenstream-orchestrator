@@ -10,7 +10,9 @@ const { version: expectedVersion } = JSON.parse(
 );
 const port = "19088";
 const origin = `http://127.0.0.1:${port}`;
-const backend = path.join(root, "dist", "backend");
+const backend = process.argv[2]
+  ? path.resolve(process.argv[2])
+  : path.join(root, "dist", "backend");
 const source = path.join(backend, "source");
 const pythonBase = path.join(backend, "python-base");
 const metadata = await mkdtemp(
@@ -31,11 +33,7 @@ const executable = path.join(runtime, "Scripts", "python.exe");
 const output = [];
 const child = spawn(
   executable,
-  [
-    path.join(source, "orchestrator", "launcher_entry.py"),
-    "--unified",
-    runtime,
-  ],
+  [path.join(source, "orchestrator", "launcher_entry.py"), "--unified"],
   {
     cwd: source,
     env: {

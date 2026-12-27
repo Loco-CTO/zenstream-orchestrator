@@ -1,41 +1,54 @@
 "use client";
-import { FormEvent, useEffect, useState } from "react";
+import { FormEvent, useState } from "react";
+import { useRouter } from "next/navigation";
 import {
 	adminFetch,
+	clearSession,
 	readSession,
 	saveSession,
 	Session,
 } from "../components/admin-client";
 import { PageHeader, StatusMessage } from "../components/dashboard-surface";
 export default function ProfilePage() {
-	const [session, setSession] = useState<Session | null>(null);
-	const [username, setUsername] = useState("");
+	const router = useRouter();
+	const [session, setSession] = useState<Session | null>(readSession);
+	const [username, setUsername] = useState(() => session?.username ?? "");
 	const [password, setPassword] = useState("");
-	const [message, setMessage] = useState("");
-	useEffect(() => {
-		const current = readSession();
-		setSession(current);
-		if (current) setUsername(current.username);
-	}, []);
+	const [currentPassword, setCurrentPassword] = useState("");
+	const [message, setMessage] = useState(() =>
+		session && new URLSearchParams(window.location.search).has("migrated")
+			? `Your administrator account is now named ${session.username}. Use this username to sign in to ZenStream.`
+			: "",
+	);
 	async function submit(event: FormEvent) {
 		event.preventDefault();
 		if (!session) return;
 		const r = await adminFetch("/api/admin/profile", session, {
 			method: "PATCH",
-			headers: {
-				...(username !== session.username ? { "New-Username": username } : {}),
-				...(password ? { "New-Password": password } : {}),
-			},
+			headers: { "Content-Type": "application/json" },
+			body: JSON.stringify({
+				username,
+				...(password ? { password } : {}),
+				currentPassword,
+			}),
 		});
 		if (!r.ok) {
-			setMessage((await r.json()).message || "Could not update profile.");
+			setMessage(
+				(await r.json().catch(() => null))?.detail || "Could not update profile.",
+			);
+			return;
+		}
+		if (password) {
+			clearSession();
+			router.replace("/admin/login/?signin=1");
 			return;
 		}
 		const data = await r.json();
-		const next = { username: data.username };
+		const next = { ...session, username: data.username };
 		saveSession(next);
 		setSession(next);
 		setPassword("");
+		setCurrentPassword("");
 		setMessage("Profile updated successfully.");
 	}
 	return (
@@ -50,7 +63,7 @@ export default function ProfilePage() {
 			>
 				<h2 className="text-xl font-bold">Administrator credentials</h2>
 				<p className="mt-2 text-sm leading-6 console-muted">
-					Your current session will stay active after saving.
+					Changing your password signs you out of ZenStream on all devices.
 				</p>
 				<label className="mt-6 block text-sm console-muted">
 					Username
@@ -58,6 +71,17 @@ export default function ProfilePage() {
 						required
 						value={username}
 						onChange={(e) => setUsername(e.target.value)}
+						className="console-input mt-2 h-11 w-full rounded-xl px-4 outline-none"
+					/>
+				</label>
+				<label className="mt-4 block text-sm console-muted">
+					Current password
+					<input
+						required
+						type="password"
+						autoComplete="current-password"
+						value={currentPassword}
+						onChange={(e) => setCurrentPassword(e.target.value)}
 						className="console-input mt-2 h-11 w-full rounded-xl px-4 outline-none"
 					/>
 				</label>

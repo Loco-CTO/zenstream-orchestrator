@@ -20,7 +20,8 @@ type Invite = {
 	usedUses: number;
 	expiresAt: string | null;
 	createdAt: string;
-	status: "active" | "exhausted" | "expired";
+	status: "active" | "exhausted" | "expired" | "revoked";
+	revokedAt: string | null;
 	libraryIds: string[];
 	libraries: Array<{ id: string; name: string }>;
 };
@@ -42,7 +43,7 @@ function dateLabel(value: string | null) {
 
 function statusClass(status: Invite["status"]) {
 	if (status === "active") return "text-[#5ee3d8]";
-	if (status === "expired") return "text-[#f07070]";
+	if (status === "expired" || status === "revoked") return "text-[#f07070]";
 	return "text-[#f0bf6a]";
 }
 
@@ -187,18 +188,29 @@ export default function InvitesPage() {
 	async function deleteInvite(invite: Invite) {
 		if (!session) return;
 		setBusy(true);
-		const response = await adminFetch(
-			`/api/admin/invites/${encodeURIComponent(invite.id)}`,
-			session,
-			{ method: "DELETE" },
-		);
-		setMessage(
-			response.ok ? "Invite revoked and deleted." : "Could not revoke invite.",
-		);
-		if (response.ok)
-			setInvites((current) => current.filter((value) => value.id !== invite.id));
-		setInviteToDelete(null);
-		setBusy(false);
+		setMessage("");
+		try {
+			const response = await adminFetch(
+				`/api/admin/invites/${encodeURIComponent(invite.id)}`,
+				session,
+				{ method: "DELETE" },
+			);
+			if (!response.ok) {
+				setMessage("Could not revoke invite.");
+				return;
+			}
+			setInviteToDelete(null);
+			setMessage("Invite revoked.");
+			try {
+				await load(session);
+			} catch {
+				setMessage("Invite revoked, but its history could not be refreshed.");
+			}
+		} catch {
+			setMessage("Could not revoke invite. Check the connection and retry.");
+		} finally {
+			setBusy(false);
+		}
 	}
 
 	const visibleLibraries = useMemo(
@@ -211,7 +223,7 @@ export default function InvitesPage() {
 			<ConfirmDialog
 				open={Boolean(inviteToDelete)}
 				title="Revoke invite?"
-				description="This permanently deletes the invite and its remaining access rules. Anyone with the link will no longer be able to use it."
+				description="Anyone with the link will no longer be able to use it. The invite remains in the history."
 				confirmLabel="Revoke invite"
 				destructive
 				busy={busy}
@@ -416,14 +428,18 @@ export default function InvitesPage() {
 								</div>
 								<div className="flex items-center justify-between gap-4 lg:justify-end">
 									<span className="text-xs console-muted">
-										Created {dateLabel(invite.createdAt)}
+										{invite.revokedAt
+											? `Revoked ${dateLabel(invite.revokedAt)}`
+											: `Created ${dateLabel(invite.createdAt)}`}
 									</span>
-									<button
-										onClick={() => setInviteToDelete(invite)}
-										className="dashboard-danger-button flex items-center gap-2 rounded-xl px-3 py-2 text-sm font-semibold"
-									>
-										<IconTrash size={15} /> Revoke
-									</button>
+									{invite.status !== "revoked" && (
+										<button
+											onClick={() => setInviteToDelete(invite)}
+											className="dashboard-danger-button flex items-center gap-2 rounded-xl px-3 py-2 text-sm font-semibold"
+										>
+											<IconTrash size={15} /> Revoke
+										</button>
+									)}
 								</div>
 							</div>
 						))}

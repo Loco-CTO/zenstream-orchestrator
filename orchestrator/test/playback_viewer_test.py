@@ -54,6 +54,70 @@ class PlaybackViewerStoreTest(unittest.TestCase):
     def tearDown(self):
         self.db.close()
 
+    def test_existing_desktop_reconnect_updates_only_its_attached_device(self):
+        browser = {
+            "deviceId": "desktop-partition",
+            "deviceType": "browser",
+            "browser": "Chrome",
+            "operatingSystem": "Windows",
+            "deviceName": "Chrome on Windows",
+            "clientName": "ZenStream Web",
+            "clientVersion": "1.13.0-rc.2",
+        }
+        original = self.store.ensure_device("user-1", browser, auth_session_id="auth-1")
+        web = self.store.ensure_device(
+            "user-1", {**browser, "deviceId": "real-browser"}
+        )
+        android = self.store.ensure_device(
+            "user-1",
+            {
+                "deviceId": "android-phone",
+                "deviceType": "mobile",
+                "clientName": "ZenStream Android",
+                "deviceName": "Phone",
+                "operatingSystem": "Android",
+            },
+        )
+        native = {
+            "deviceId": "desktop-partition",
+            "deviceType": "desktop",
+            "operatingSystem": "Windows",
+            "clientName": "ZenStream Desktop",
+            "clientVersion": "1.13.0-rc.4",
+        }
+        self.store.update_session_device(
+            "user-1", "auth-1", {**native, "deviceId": "real-browser"}, None
+        )
+        self.store.update_session_device("user-1", "auth-1", native, None)
+        self.assertEqual(self.store.ensure_device("user-1", browser), original)
+        viewer = self.store.create_viewer(
+            "user-1", "auth-1", "entity-1", "source-1", "direct", {}
+        )
+        devices = {
+            device["id"]: device for device in self.store.list_devices()["devices"]
+        }
+        self.assertEqual(set(devices), {original, web, android})
+        self.assertEqual(devices[original]["name"], "ZenStream Desktop")
+        self.assertEqual(devices[original]["type"], "desktop")
+        self.assertEqual(devices[original]["clientVersion"], "1.13.0-rc.4")
+        self.assertIsNone(devices[original]["browser"])
+        self.assertEqual(devices[original]["nowPlaying"]["viewerSessionId"], viewer)
+        self.assertEqual(devices[web]["browser"], "Chrome")
+        self.assertEqual(devices[android]["clientName"], "ZenStream Android")
+        self.assertEqual(self.store.get_session(viewer)["device"]["id"], original)
+
+    def test_first_device_report_attaches_unlinked_session_once(self):
+        device = {"deviceId": "desktop", "clientName": "ZenStream Desktop"}
+        for _ in range(2):
+            self.store.update_session_device("user-1", "auth-1", device, None)
+        devices = self.store.list_devices()["devices"]
+        self.assertEqual(len(devices), 1)
+        self.assertEqual(devices[0]["clientName"], "ZenStream Desktop")
+        attached = self.db.read_execute(
+            "SELECT device_id FROM user_sessions WHERE id='auth-1'"
+        )
+        self.assertEqual(attached, [(devices[0]["id"],)])
+
     def test_direct_viewer_commands_and_diagnostics(self):
         viewer_id = self.store.create_viewer(
             "user-1",

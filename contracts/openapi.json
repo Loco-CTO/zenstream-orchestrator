@@ -81,6 +81,21 @@
             ],
             "title": "Disabled"
           },
+          "id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "examples": [
+              "user-0001"
+            ],
+            "title": "Id"
+          },
           "is_root": {
             "anyOf": [
               {
@@ -118,23 +133,438 @@
       "AdminAccountRequest": {
         "additionalProperties": true,
         "properties": {
-          "newPassword": {
+          "authFlow": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "examples": [
+              "refresh-v1"
+            ],
+            "title": "Authflow"
+          },
+          "currentPassword": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "The acting administrator's password for a sensitive operation.",
+            "title": "Currentpassword",
+            "writeOnly": true
+          },
+          "device": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DeviceMetadata"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Optional client/device metadata."
+          },
+          "deviceId": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "examples": [
+              "web-demo"
+            ],
+            "title": "Deviceid"
+          },
+          "password": {
             "default": "",
-            "description": "New administrator password.",
-            "title": "Newpassword",
+            "description": "Account password. Never log or persist this value.",
+            "title": "Password",
+            "type": "string",
+            "writeOnly": true
+          },
+          "username": {
+            "default": "",
+            "description": "Account name.",
+            "examples": [
+              "example-user"
+            ],
+            "title": "Username",
+            "type": "string"
+          }
+        },
+        "title": "AdminAccountRequest",
+        "type": "object"
+      },
+      "AdminAccountRole": {
+        "additionalProperties": true,
+        "properties": {
+          "role": {
+            "description": "member, admin or root.",
+            "examples": [
+              "member"
+            ],
+            "title": "Role",
+            "type": "string"
+          }
+        },
+        "required": [
+          "role"
+        ],
+        "title": "AdminAccountRole",
+        "type": "object"
+      },
+      "AdminAccountRoleRequest": {
+        "additionalProperties": true,
+        "properties": {
+          "currentPassword": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "The acting administrator's password for a sensitive operation.",
+            "title": "Currentpassword",
+            "writeOnly": true
+          },
+          "role": {
+            "description": "member, admin or root.",
+            "examples": [
+              "member"
+            ],
+            "title": "Role",
+            "type": "string"
+          }
+        },
+        "required": [
+          "role"
+        ],
+        "title": "AdminAccountRoleRequest",
+        "type": "object"
+      },
+      "AdminConsolidationCancelRequest": {
+        "additionalProperties": true,
+        "properties": {
+          "currentPassword": {
+            "title": "Currentpassword",
+            "type": "string",
+            "writeOnly": true
+          }
+        },
+        "required": [
+          "currentPassword"
+        ],
+        "title": "AdminConsolidationCancelRequest",
+        "type": "object"
+      },
+      "AdminConsolidationPreparation": {
+        "additionalProperties": true,
+        "properties": {
+          "clientAction": {
+            "const": "none",
+            "default": "none",
+            "title": "Clientaction",
+            "type": "string"
+          },
+          "createdAt": {
+            "title": "Createdat",
+            "type": "string"
+          },
+          "destinationAccountId": {
+            "title": "Destinationaccountid",
+            "type": "string"
+          },
+          "expiresAt": {
+            "title": "Expiresat",
+            "type": "string"
+          },
+          "operationId": {
+            "format": "uuid",
+            "title": "Operationid",
+            "type": "string"
+          },
+          "requestId": {
+            "format": "uuid",
+            "title": "Requestid",
+            "type": "string"
+          },
+          "serverInstanceId": {
+            "title": "Serverinstanceid",
+            "type": "string"
+          },
+          "sourceAccountId": {
+            "title": "Sourceaccountid",
+            "type": "string"
+          },
+          "state": {
+            "enum": [
+              "preparing",
+              "cancelled",
+              "expired"
+            ],
+            "title": "State",
+            "type": "string"
+          },
+          "transferAvailable": {
+            "const": false,
+            "default": false,
+            "title": "Transferavailable",
+            "type": "boolean"
+          },
+          "version": {
+            "const": 1,
+            "default": 1,
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "operationId",
+          "requestId",
+          "serverInstanceId",
+          "sourceAccountId",
+          "destinationAccountId",
+          "createdAt",
+          "expiresAt",
+          "state"
+        ],
+        "title": "AdminConsolidationPreparation",
+        "type": "object"
+      },
+      "AdminConsolidationPreparationRequest": {
+        "additionalProperties": true,
+        "properties": {
+          "currentPassword": {
+            "title": "Currentpassword",
+            "type": "string",
+            "writeOnly": true
+          },
+          "requestId": {
+            "format": "uuid",
+            "title": "Requestid",
+            "type": "string"
+          },
+          "targetPassword": {
+            "title": "Targetpassword",
             "type": "string",
             "writeOnly": true
           },
           "targetUsername": {
-            "default": "operator",
             "examples": [
-              "operator"
+              "existing-member"
             ],
             "title": "Targetusername",
             "type": "string"
           }
         },
-        "title": "AdminAccountRequest",
+        "required": [
+          "currentPassword",
+          "targetUsername",
+          "targetPassword",
+          "requestId"
+        ],
+        "title": "AdminConsolidationPreparationRequest",
+        "type": "object"
+      },
+      "AdminConsolidationPreview": {
+        "additionalProperties": true,
+        "properties": {
+          "currentRoles": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "title": "Currentroles",
+            "type": "object"
+          },
+          "destination": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "title": "Destination",
+            "type": "object"
+          },
+          "deviceLocalData": {
+            "const": "unknown",
+            "default": "unknown",
+            "description": "Device-local data is not known to the server.",
+            "title": "Devicelocaldata",
+            "type": "string"
+          },
+          "overlaps": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "title": "Overlaps",
+            "type": "object"
+          },
+          "serverRecords": {
+            "additionalProperties": {
+              "additionalProperties": {
+                "type": "integer"
+              },
+              "type": "object"
+            },
+            "title": "Serverrecords",
+            "type": "object"
+          },
+          "serverRecordsComplete": {
+            "const": false,
+            "default": false,
+            "description": "Counts are partial and are not an authorization or complete migration preview.",
+            "title": "Serverrecordscomplete",
+            "type": "boolean"
+          },
+          "source": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "title": "Source",
+            "type": "object"
+          },
+          "sourceOnlyLibraryIds": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Sourceonlylibraryids",
+            "type": "array"
+          },
+          "transferAvailable": {
+            "const": false,
+            "default": false,
+            "description": "False until the coordinated transfer protocol is implemented.",
+            "title": "Transferavailable",
+            "type": "boolean"
+          },
+          "version": {
+            "default": 1,
+            "description": "Preview contract version; this is not a transfer authorization.",
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "title": "AdminConsolidationPreview",
+        "type": "object"
+      },
+      "AdminConsolidationProofRequest": {
+        "additionalProperties": true,
+        "properties": {
+          "currentPassword": {
+            "title": "Currentpassword",
+            "type": "string",
+            "writeOnly": true
+          },
+          "targetPassword": {
+            "title": "Targetpassword",
+            "type": "string",
+            "writeOnly": true
+          },
+          "targetUsername": {
+            "examples": [
+              "existing-member"
+            ],
+            "title": "Targetusername",
+            "type": "string"
+          }
+        },
+        "required": [
+          "currentPassword",
+          "targetUsername",
+          "targetPassword"
+        ],
+        "title": "AdminConsolidationProofRequest",
+        "type": "object"
+      },
+      "AdminCreateUserRequest": {
+        "additionalProperties": true,
+        "properties": {
+          "authFlow": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "examples": [
+              "refresh-v1"
+            ],
+            "title": "Authflow"
+          },
+          "device": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DeviceMetadata"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Optional client/device metadata."
+          },
+          "deviceId": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "examples": [
+              "web-demo"
+            ],
+            "title": "Deviceid"
+          },
+          "password": {
+            "default": "",
+            "description": "Account password. Never log or persist this value.",
+            "title": "Password",
+            "type": "string",
+            "writeOnly": true
+          },
+          "subtitlePermissions": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AdminSubtitlePermissions"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "username": {
+            "default": "",
+            "description": "Account name.",
+            "examples": [
+              "example-user"
+            ],
+            "title": "Username",
+            "type": "string"
+          }
+        },
+        "title": "AdminCreateUserRequest",
         "type": "object"
       },
       "AdminDeviceMutationResponse": {
@@ -219,6 +649,170 @@
           }
         },
         "title": "AdminIntroOutroSettings",
+        "type": "object"
+      },
+      "AdminLegacyRoleTransferRequest": {
+        "additionalProperties": true,
+        "properties": {
+          "currentPassword": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "The acting administrator's password for a sensitive operation.",
+            "title": "Currentpassword",
+            "writeOnly": true
+          },
+          "targetPassword": {
+            "title": "Targetpassword",
+            "type": "string",
+            "writeOnly": true
+          },
+          "targetUsername": {
+            "examples": [
+              "existing-member"
+            ],
+            "title": "Targetusername",
+            "type": "string"
+          }
+        },
+        "required": [
+          "targetUsername",
+          "targetPassword"
+        ],
+        "title": "AdminLegacyRoleTransferRequest",
+        "type": "object"
+      },
+      "AdminLibraryGrantsRequest": {
+        "additionalProperties": true,
+        "properties": {
+          "currentPassword": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "The acting administrator's password for a sensitive operation.",
+            "title": "Currentpassword",
+            "writeOnly": true
+          },
+          "libraryIds": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Libraryids",
+            "type": "array"
+          }
+        },
+        "title": "AdminLibraryGrantsRequest",
+        "type": "object"
+      },
+      "AdminLoginRequest": {
+        "additionalProperties": true,
+        "properties": {
+          "authFlow": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "examples": [
+              "refresh-v1"
+            ],
+            "title": "Authflow"
+          },
+          "device": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DeviceMetadata"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Optional client/device metadata."
+          },
+          "deviceId": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "examples": [
+              "web-demo"
+            ],
+            "title": "Deviceid"
+          },
+          "legacyUsername": {
+            "default": false,
+            "description": "Use an administrator name from before the account upgrade.",
+            "title": "Legacyusername",
+            "type": "boolean"
+          },
+          "password": {
+            "default": "",
+            "description": "Account password. Never log or persist this value.",
+            "title": "Password",
+            "type": "string",
+            "writeOnly": true
+          },
+          "username": {
+            "default": "",
+            "description": "Account name.",
+            "examples": [
+              "example-user"
+            ],
+            "title": "Username",
+            "type": "string"
+          }
+        },
+        "title": "AdminLoginRequest",
+        "type": "object"
+      },
+      "AdminManagePasswordRequest": {
+        "additionalProperties": true,
+        "properties": {
+          "currentPassword": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "The acting administrator's password for a sensitive operation.",
+            "title": "Currentpassword",
+            "writeOnly": true
+          },
+          "password": {
+            "default": "",
+            "description": "Replacement password for the selected user.",
+            "title": "Password",
+            "type": "string",
+            "writeOnly": true
+          }
+        },
+        "title": "AdminManagePasswordRequest",
         "type": "object"
       },
       "AdminOverview": {
@@ -433,6 +1027,51 @@
             ],
             "title": "Disabled"
           },
+          "id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "examples": [
+              "user-0001"
+            ],
+            "title": "Id"
+          },
+          "is_root": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "examples": [
+              false
+            ],
+            "title": "Is Root"
+          },
+          "legacy_imported": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "examples": [
+              false
+            ],
+            "title": "Legacy Imported"
+          },
           "username": {
             "anyOf": [
               {
@@ -450,6 +1089,73 @@
           }
         },
         "title": "AdminProfile",
+        "type": "object"
+      },
+      "AdminProfileUpdateRequest": {
+        "additionalProperties": true,
+        "properties": {
+          "currentPassword": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "The acting administrator's password for a sensitive operation.",
+            "title": "Currentpassword",
+            "writeOnly": true
+          },
+          "password": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Password",
+            "writeOnly": true
+          },
+          "username": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Username"
+          }
+        },
+        "title": "AdminProfileUpdateRequest",
+        "type": "object"
+      },
+      "AdminReauthentication": {
+        "additionalProperties": true,
+        "properties": {
+          "currentPassword": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "The acting administrator's password for a sensitive operation.",
+            "title": "Currentpassword",
+            "writeOnly": true
+          }
+        },
+        "title": "AdminReauthentication",
         "type": "object"
       },
       "AdminSession": {
@@ -563,6 +1269,52 @@
         "title": "AdminSessionsResponse",
         "type": "object"
       },
+      "AdminSubtitlePermissions": {
+        "additionalProperties": true,
+        "properties": {
+          "allowSubtitleReplacement": {
+            "title": "Allowsubtitlereplacement",
+            "type": "boolean"
+          },
+          "allowSubtitleUploads": {
+            "title": "Allowsubtitleuploads",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "allowSubtitleUploads",
+          "allowSubtitleReplacement"
+        ],
+        "title": "AdminSubtitlePermissions",
+        "type": "object"
+      },
+      "AdminSubtitlePermissionsRequest": {
+        "additionalProperties": true,
+        "properties": {
+          "currentPassword": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "The acting administrator's password for a sensitive operation.",
+            "title": "Currentpassword",
+            "writeOnly": true
+          },
+          "subtitlePermissions": {
+            "$ref": "#/components/schemas/AdminSubtitlePermissions"
+          }
+        },
+        "required": [
+          "subtitlePermissions"
+        ],
+        "title": "AdminSubtitlePermissionsRequest",
+        "type": "object"
+      },
       "AdminUser": {
         "additionalProperties": true,
         "properties": {
@@ -603,6 +1355,32 @@
             "title": "Libraries",
             "type": "array"
           },
+          "role": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "examples": [
+              "member"
+            ],
+            "title": "Role"
+          },
+          "subtitlePermissions": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AdminSubtitlePermissions"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
           "username": {
             "anyOf": [
               {
@@ -625,6 +1403,20 @@
       "AdminUserUpdateRequest": {
         "additionalProperties": true,
         "properties": {
+          "currentPassword": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "The acting administrator's password for a sensitive operation.",
+            "title": "Currentpassword",
+            "writeOnly": true
+          },
           "disabled": {
             "default": false,
             "examples": [
@@ -1155,6 +1947,96 @@
         "title": "BazarrStatus",
         "type": "object"
       },
+      "BazarrUploadOption": {
+        "additionalProperties": true,
+        "properties": {
+          "forced": {
+            "examples": [
+              false
+            ],
+            "title": "Forced",
+            "type": "boolean"
+          },
+          "hi": {
+            "examples": [
+              false
+            ],
+            "title": "Hi",
+            "type": "boolean"
+          },
+          "language": {
+            "examples": [
+              "en"
+            ],
+            "pattern": "^[a-z]{2}$",
+            "title": "Language",
+            "type": "string"
+          }
+        },
+        "required": [
+          "language",
+          "forced",
+          "hi"
+        ],
+        "title": "BazarrUploadOption",
+        "type": "object"
+      },
+      "BazarrUploadOptionsResponse": {
+        "additionalProperties": true,
+        "properties": {
+          "options": {
+            "items": {
+              "$ref": "#/components/schemas/BazarrUploadOption"
+            },
+            "title": "Options",
+            "type": "array"
+          }
+        },
+        "required": [
+          "options"
+        ],
+        "title": "BazarrUploadOptionsResponse",
+        "type": "object"
+      },
+      "BazarrUploadResponse": {
+        "additionalProperties": true,
+        "properties": {
+          "operationId": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Operationid"
+          },
+          "sourceId": {
+            "title": "Sourceid",
+            "type": "string"
+          },
+          "state": {
+            "enum": [
+              "processing",
+              "uncertain",
+              "unconfirmed",
+              "failed",
+              "busy",
+              "idle"
+            ],
+            "title": "State",
+            "type": "string"
+          }
+        },
+        "required": [
+          "state",
+          "sourceId"
+        ],
+        "title": "BazarrUploadResponse",
+        "type": "object"
+      },
       "BootstrapResponse": {
         "additionalProperties": true,
         "properties": {
@@ -1182,6 +2064,19 @@
             ],
             "default": null,
             "title": "Artworkticketexpiresin"
+          },
+          "canAdminister": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Current administrator access for a browser session.",
+            "title": "Canadminister"
           },
           "expiresAt": {
             "anyOf": [
@@ -4216,6 +5111,227 @@
         "title": "ClearMaintenanceResponse",
         "type": "object"
       },
+      "ConsolidationApprovalRequest": {
+        "additionalProperties": true,
+        "properties": {
+          "currentPassword": {
+            "minLength": 1,
+            "title": "Currentpassword",
+            "type": "string"
+          },
+          "reviewId": {
+            "format": "uuid",
+            "title": "Reviewid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "reviewId",
+          "currentPassword"
+        ],
+        "title": "ConsolidationApprovalRequest",
+        "type": "object"
+      },
+      "ConsolidationApprovalResponse": {
+        "additionalProperties": true,
+        "properties": {
+          "approved": {
+            "const": true,
+            "title": "Approved",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "approved"
+        ],
+        "title": "ConsolidationApprovalResponse",
+        "type": "object"
+      },
+      "ConsolidationCommitRequest": {
+        "additionalProperties": true,
+        "properties": {
+          "reviewId": {
+            "format": "uuid",
+            "title": "Reviewid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "reviewId"
+        ],
+        "title": "ConsolidationCommitRequest",
+        "type": "object"
+      },
+      "ConsolidationObservation": {
+        "additionalProperties": true,
+        "properties": {
+          "clientAction": {
+            "const": "none",
+            "default": "none",
+            "title": "Clientaction",
+            "type": "string"
+          },
+          "observed": {
+            "const": true,
+            "default": true,
+            "title": "Observed",
+            "type": "boolean"
+          },
+          "operationId": {
+            "format": "uuid",
+            "title": "Operationid",
+            "type": "string"
+          },
+          "transferAvailable": {
+            "const": false,
+            "default": false,
+            "title": "Transferavailable",
+            "type": "boolean"
+          },
+          "version": {
+            "const": 1,
+            "default": 1,
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "operationId"
+        ],
+        "title": "ConsolidationObservation",
+        "type": "object"
+      },
+      "ConsolidationObservationRequest": {
+        "additionalProperties": true,
+        "properties": {
+          "version": {
+            "const": 1,
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "version"
+        ],
+        "title": "ConsolidationObservationRequest",
+        "type": "object"
+      },
+      "ConsolidationReceipt": {
+        "additionalProperties": true,
+        "properties": {
+          "committedAt": {
+            "format": "date-time",
+            "title": "Committedat",
+            "type": "string"
+          },
+          "destinationAccountId": {
+            "title": "Destinationaccountid",
+            "type": "string"
+          },
+          "operationId": {
+            "format": "uuid",
+            "title": "Operationid",
+            "type": "string"
+          },
+          "serverInstanceId": {
+            "title": "Serverinstanceid",
+            "type": "string"
+          },
+          "state": {
+            "const": "committed",
+            "title": "State",
+            "type": "string"
+          },
+          "transferred": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "title": "Transferred",
+            "type": "object"
+          },
+          "version": {
+            "const": 1,
+            "default": 1,
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "operationId",
+          "serverInstanceId",
+          "destinationAccountId",
+          "state",
+          "committedAt",
+          "transferred"
+        ],
+        "title": "ConsolidationReceipt",
+        "type": "object"
+      },
+      "ConsolidationReviewResponse": {
+        "additionalProperties": true,
+        "properties": {
+          "collisionChoices": {
+            "additionalProperties": true,
+            "title": "Collisionchoices",
+            "type": "object"
+          },
+          "destinationAccountId": {
+            "title": "Destinationaccountid",
+            "type": "string"
+          },
+          "deviceChanges": {
+            "additionalProperties": true,
+            "title": "Devicechanges",
+            "type": "object"
+          },
+          "nativeRevision": {
+            "title": "Nativerevision",
+            "type": "string"
+          },
+          "operationId": {
+            "format": "uuid",
+            "title": "Operationid",
+            "type": "string"
+          },
+          "reviewId": {
+            "format": "uuid",
+            "title": "Reviewid",
+            "type": "string"
+          },
+          "serverChanges": {
+            "additionalProperties": true,
+            "title": "Serverchanges",
+            "type": "object"
+          },
+          "serverInstanceId": {
+            "title": "Serverinstanceid",
+            "type": "string"
+          },
+          "sourceAccountId": {
+            "title": "Sourceaccountid",
+            "type": "string"
+          },
+          "version": {
+            "const": 1,
+            "default": 1,
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "operationId",
+          "reviewId",
+          "sourceAccountId",
+          "destinationAccountId",
+          "serverInstanceId",
+          "nativeRevision",
+          "serverChanges",
+          "deviceChanges",
+          "collisionChoices"
+        ],
+        "title": "ConsolidationReviewResponse",
+        "type": "object"
+      },
       "CredentialsRequest": {
         "additionalProperties": true,
         "properties": {
@@ -4279,6 +5395,80 @@
           }
         },
         "title": "CredentialsRequest",
+        "type": "object"
+      },
+      "DesktopSyncBindingRequest": {
+        "properties": {
+          "continuityProof": {
+            "examples": [
+              "0000000000000000000000000000000000000000000000000000000000000000"
+            ],
+            "pattern": "^[a-f0-9]{64}$",
+            "title": "Continuityproof",
+            "type": "string"
+          },
+          "operationId": {
+            "format": "uuid",
+            "title": "Operationid",
+            "type": "string"
+          },
+          "sequence": {
+            "maximum": 9223372036854775807,
+            "minimum": 1,
+            "title": "Sequence",
+            "type": "integer"
+          },
+          "serverInstanceId": {
+            "maxLength": 200,
+            "minLength": 1,
+            "title": "Serverinstanceid",
+            "type": "string"
+          },
+          "syncDeviceId": {
+            "maxLength": 200,
+            "minLength": 1,
+            "title": "Syncdeviceid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "serverInstanceId",
+          "syncDeviceId",
+          "sequence",
+          "operationId",
+          "continuityProof"
+        ],
+        "title": "DesktopSyncBindingRequest",
+        "type": "object"
+      },
+      "DesktopSyncBindingResponse": {
+        "properties": {
+          "bound": {
+            "const": true,
+            "title": "Bound",
+            "type": "boolean"
+          },
+          "serverInstanceId": {
+            "title": "Serverinstanceid",
+            "type": "string"
+          },
+          "syncDeviceId": {
+            "title": "Syncdeviceid",
+            "type": "string"
+          },
+          "version": {
+            "const": 1,
+            "default": 1,
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "serverInstanceId",
+          "syncDeviceId",
+          "bound"
+        ],
+        "title": "DesktopSyncBindingResponse",
         "type": "object"
       },
       "DeviceMetadata": {
@@ -4650,6 +5840,19 @@
             ],
             "title": "Maxuses"
           },
+          "revokedAt": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Time an invite was revoked, if any.",
+            "title": "Revokedat"
+          },
           "status": {
             "anyOf": [
               {
@@ -4660,8 +5863,12 @@
               }
             ],
             "default": null,
+            "description": "Current invitation state. Clients should tolerate unknown states.",
             "examples": [
-              "active"
+              "active",
+              "exhausted",
+              "expired",
+              "revoked"
             ],
             "title": "Status"
           }
@@ -7892,6 +9099,378 @@
         "title": "MusicTracksResponse",
         "type": "object"
       },
+      "NativeRecoveryCommitted": {
+        "properties": {
+          "collisions": {
+            "additionalProperties": {
+              "enum": [
+                "keep-source",
+                "keep-destination"
+              ],
+              "type": "string"
+            },
+            "propertyNames": {
+              "maxLength": 200,
+              "minLength": 1
+            },
+            "title": "Collisions",
+            "type": "object"
+          },
+          "destinationAccountId": {
+            "maxLength": 200,
+            "minLength": 1,
+            "title": "Destinationaccountid",
+            "type": "string"
+          },
+          "destinationCursor": {
+            "$ref": "#/components/schemas/NativeRecoveryCursor"
+          },
+          "deviceId": {
+            "maxLength": 200,
+            "minLength": 1,
+            "title": "Deviceid",
+            "type": "string"
+          },
+          "inventoryDigest": {
+            "examples": [
+              "0000000000000000000000000000000000000000000000000000000000000000"
+            ],
+            "pattern": "^[a-f0-9]{64}$",
+            "title": "Inventorydigest",
+            "type": "string"
+          },
+          "operationId": {
+            "format": "uuid",
+            "title": "Operationid",
+            "type": "string"
+          },
+          "reviewId": {
+            "format": "uuid",
+            "title": "Reviewid",
+            "type": "string"
+          },
+          "serverInstanceId": {
+            "maxLength": 200,
+            "minLength": 1,
+            "title": "Serverinstanceid",
+            "type": "string"
+          },
+          "sourceAccountId": {
+            "maxLength": 200,
+            "minLength": 1,
+            "title": "Sourceaccountid",
+            "type": "string"
+          },
+          "sourceCursor": {
+            "$ref": "#/components/schemas/NativeRecoveryCursor"
+          },
+          "stageId": {
+            "format": "uuid",
+            "title": "Stageid",
+            "type": "string"
+          },
+          "state": {
+            "const": "committed",
+            "title": "State",
+            "type": "string"
+          },
+          "version": {
+            "const": 1,
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "version",
+          "state",
+          "operationId",
+          "reviewId",
+          "serverInstanceId",
+          "sourceAccountId",
+          "destinationAccountId",
+          "deviceId",
+          "stageId",
+          "inventoryDigest",
+          "collisions",
+          "sourceCursor",
+          "destinationCursor"
+        ],
+        "title": "NativeRecoveryCommitted",
+        "type": "object"
+      },
+      "NativeRecoveryCursor": {
+        "properties": {
+          "acknowledgedOperationId": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Acknowledgedoperationid"
+          },
+          "deviceId": {
+            "maxLength": 200,
+            "minLength": 1,
+            "title": "Deviceid",
+            "type": "string"
+          },
+          "sequence": {
+            "title": "Sequence",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "deviceId",
+          "sequence",
+          "acknowledgedOperationId"
+        ],
+        "title": "NativeRecoveryCursor",
+        "type": "object"
+      },
+      "NativeRecoveryRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "deviceId": {
+            "maxLength": 200,
+            "minLength": 1,
+            "title": "Deviceid",
+            "type": "string"
+          },
+          "serverInstanceId": {
+            "maxLength": 200,
+            "minLength": 1,
+            "title": "Serverinstanceid",
+            "type": "string"
+          },
+          "stageId": {
+            "format": "uuid",
+            "title": "Stageid",
+            "type": "string"
+          },
+          "stageSecret": {
+            "examples": [
+              "0000000000000000000000000000000000000000000000000000000000000000"
+            ],
+            "pattern": "^[a-f0-9]{64}$",
+            "title": "Stagesecret",
+            "type": "string"
+          },
+          "version": {
+            "const": 1,
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "version",
+          "serverInstanceId",
+          "deviceId",
+          "stageId",
+          "stageSecret"
+        ],
+        "title": "NativeRecoveryRequest",
+        "type": "object"
+      },
+      "NativeRecoveryResponse": {
+        "anyOf": [
+          {
+            "$ref": "#/components/schemas/NativeRecoveryCommitted"
+          },
+          {
+            "$ref": "#/components/schemas/NativeRecoveryStatus"
+          }
+        ],
+        "title": "NativeRecoveryResponse"
+      },
+      "NativeRecoveryStatus": {
+        "properties": {
+          "destinationAccountId": {
+            "maxLength": 200,
+            "minLength": 1,
+            "title": "Destinationaccountid",
+            "type": "string"
+          },
+          "deviceId": {
+            "maxLength": 200,
+            "minLength": 1,
+            "title": "Deviceid",
+            "type": "string"
+          },
+          "operationId": {
+            "format": "uuid",
+            "title": "Operationid",
+            "type": "string"
+          },
+          "serverInstanceId": {
+            "maxLength": 200,
+            "minLength": 1,
+            "title": "Serverinstanceid",
+            "type": "string"
+          },
+          "stageId": {
+            "format": "uuid",
+            "title": "Stageid",
+            "type": "string"
+          },
+          "state": {
+            "enum": [
+              "pending",
+              "cancelled",
+              "expired"
+            ],
+            "title": "State",
+            "type": "string"
+          },
+          "version": {
+            "const": 1,
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "version",
+          "state",
+          "operationId",
+          "serverInstanceId",
+          "destinationAccountId",
+          "deviceId",
+          "stageId"
+        ],
+        "title": "NativeRecoveryStatus",
+        "type": "object"
+      },
+      "NativeStageRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "acknowledgedOperationId": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Acknowledgedoperationid"
+          },
+          "collisions": {
+            "additionalProperties": {
+              "enum": [
+                "keep-source",
+                "keep-destination"
+              ],
+              "type": "string"
+            },
+            "maxProperties": 1000,
+            "propertyNames": {
+              "maxLength": 200,
+              "minLength": 1
+            },
+            "title": "Collisions",
+            "type": "object"
+          },
+          "deviceId": {
+            "maxLength": 200,
+            "minLength": 1,
+            "title": "Deviceid",
+            "type": "string"
+          },
+          "inventoryDigest": {
+            "examples": [
+              "0000000000000000000000000000000000000000000000000000000000000000"
+            ],
+            "pattern": "^[a-f0-9]{64}$",
+            "title": "Inventorydigest",
+            "type": "string"
+          },
+          "sequence": {
+            "maximum": 9223372036854775807,
+            "minimum": 0,
+            "title": "Sequence",
+            "type": "integer"
+          },
+          "serverInstanceId": {
+            "maxLength": 200,
+            "minLength": 1,
+            "title": "Serverinstanceid",
+            "type": "string"
+          },
+          "stageId": {
+            "format": "uuid",
+            "title": "Stageid",
+            "type": "string"
+          },
+          "stageSecret": {
+            "examples": [
+              "0000000000000000000000000000000000000000000000000000000000000000"
+            ],
+            "pattern": "^[a-f0-9]{64}$",
+            "title": "Stagesecret",
+            "type": "string"
+          },
+          "syncDeviceId": {
+            "maxLength": 200,
+            "minLength": 1,
+            "title": "Syncdeviceid",
+            "type": "string"
+          },
+          "version": {
+            "const": 1,
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "version",
+          "serverInstanceId",
+          "deviceId",
+          "stageId",
+          "stageSecret",
+          "syncDeviceId",
+          "sequence",
+          "acknowledgedOperationId",
+          "inventoryDigest",
+          "collisions"
+        ],
+        "title": "NativeStageRequest",
+        "type": "object"
+      },
+      "NativeStageResponse": {
+        "properties": {
+          "expiresAt": {
+            "title": "Expiresat",
+            "type": "string"
+          },
+          "stageId": {
+            "format": "uuid",
+            "title": "Stageid",
+            "type": "string"
+          },
+          "state": {
+            "const": "staged",
+            "title": "State",
+            "type": "string"
+          },
+          "version": {
+            "const": 1,
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "version",
+          "state",
+          "stageId",
+          "expiresAt"
+        ],
+        "title": "NativeStageResponse",
+        "type": "object"
+      },
       "Notification": {
         "additionalProperties": true,
         "properties": {
@@ -8594,6 +10173,11 @@
             "title": "Contractversion",
             "type": "string"
           },
+          "desktopSyncContinuity": {
+            "default": false,
+            "title": "Desktopsynccontinuity",
+            "type": "boolean"
+          },
           "enabled": {
             "title": "Enabled",
             "type": "boolean"
@@ -9072,6 +10656,94 @@
           "itemCount"
         ],
         "title": "OfflineSelectionResponse",
+        "type": "object"
+      },
+      "ParticipantConsolidationPreparation": {
+        "additionalProperties": true,
+        "properties": {
+          "clientAction": {
+            "const": "none",
+            "default": "none",
+            "title": "Clientaction",
+            "type": "string"
+          },
+          "createdAt": {
+            "title": "Createdat",
+            "type": "string"
+          },
+          "destinationAccountId": {
+            "title": "Destinationaccountid",
+            "type": "string"
+          },
+          "expiresAt": {
+            "title": "Expiresat",
+            "type": "string"
+          },
+          "operationId": {
+            "format": "uuid",
+            "title": "Operationid",
+            "type": "string"
+          },
+          "serverInstanceId": {
+            "title": "Serverinstanceid",
+            "type": "string"
+          },
+          "sourceAccountId": {
+            "title": "Sourceaccountid",
+            "type": "string"
+          },
+          "state": {
+            "enum": [
+              "preparing",
+              "cancelled",
+              "expired"
+            ],
+            "title": "State",
+            "type": "string"
+          },
+          "transferAvailable": {
+            "const": false,
+            "default": false,
+            "title": "Transferavailable",
+            "type": "boolean"
+          },
+          "version": {
+            "const": 1,
+            "default": 1,
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "operationId",
+          "serverInstanceId",
+          "sourceAccountId",
+          "destinationAccountId",
+          "createdAt",
+          "expiresAt",
+          "state"
+        ],
+        "title": "ParticipantConsolidationPreparation",
+        "type": "object"
+      },
+      "ParticipantConsolidationPreparations": {
+        "additionalProperties": true,
+        "properties": {
+          "preparations": {
+            "items": {
+              "$ref": "#/components/schemas/ParticipantConsolidationPreparation"
+            },
+            "title": "Preparations",
+            "type": "array"
+          },
+          "version": {
+            "const": 1,
+            "default": 1,
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "title": "ParticipantConsolidationPreparations",
         "type": "object"
       },
       "PasswordChangeRequest": {
@@ -11408,6 +13080,110 @@
         "title": "ServerSettingsResponse",
         "type": "object"
       },
+      "SessionDeviceMetadata": {
+        "additionalProperties": true,
+        "properties": {
+          "browser": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Browser"
+          },
+          "clientName": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "examples": [
+              "ZenStream Desktop"
+            ],
+            "title": "Clientname"
+          },
+          "clientVersion": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "examples": [
+              "1.13.0-rc.4"
+            ],
+            "title": "Clientversion"
+          },
+          "deviceId": {
+            "examples": [
+              "desktop-fixture"
+            ],
+            "title": "Deviceid",
+            "type": "string"
+          },
+          "deviceName": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "examples": [
+              "ZenStream Desktop"
+            ],
+            "title": "Devicename"
+          },
+          "deviceType": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "examples": [
+              "desktop"
+            ],
+            "title": "Devicetype"
+          },
+          "operatingSystem": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "examples": [
+              "Windows"
+            ],
+            "title": "Operatingsystem"
+          }
+        },
+        "required": [
+          "deviceId"
+        ],
+        "title": "SessionDeviceMetadata",
+        "type": "object"
+      },
       "SessionResponse": {
         "additionalProperties": true,
         "properties": {
@@ -12018,6 +13794,18 @@
       },
       "SyncAcknowledgement": {
         "properties": {
+          "continuityProof": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Continuityproof"
+          },
           "id": {
             "title": "Id",
             "type": "string"
@@ -13225,6 +15013,17 @@
             "title": "Libraries",
             "type": "array"
           },
+          "subtitlePermissions": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AdminSubtitlePermissions"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
           "username": {
             "anyOf": [
               {
@@ -13639,21 +15438,9 @@
     },
     "securitySchemes": {
       "AdminSessionCookie": {
-        "description": "HttpOnly administrator session cookie. Loopback HTTP uses zenstream-admin-session.",
+        "description": "HttpOnly browser session cookie for accounts with administrative authority. Loopback HTTP uses the port-scoped zenstream-session-<api-port> name.",
         "in": "cookie",
-        "name": "__Host-zenstream-admin",
-        "type": "apiKey"
-      },
-      "AdminTokenHeader": {
-        "description": "Legacy administrator session token header; use with Username.",
-        "in": "header",
-        "name": "TOKEN",
-        "type": "apiKey"
-      },
-      "AdminUsernameHeader": {
-        "description": "Legacy administrator identity header; use with TOKEN.",
-        "in": "header",
-        "name": "Username",
+        "name": "__Host-zenstream-session",
         "type": "apiKey"
       },
       "ArtworkTicket": {
@@ -13689,9 +15476,9 @@
     }
   },
   "info": {
-    "description": "# ZenStream Orchestrator API\n\nThis is the versioned HTTP contract for the ZenStream Orchestrator. The\nexamples use synthetic IDs and `example-*` values; they are safe to copy into\ndevelopment requests. The server remains tolerant of additional JSON fields,\nand clients should ignore fields added in future versions.\n\n## Authentication\n\nRegular users can authenticate with `Authorization: Bearer <session>` or the\nHttpOnly browser session cookie. Production uses\n`__Host-zenstream-session`; loopback HTTP uses the port-scoped\n`zenstream-session-<api-port>` cookie. Login and registration set a browser\ncookie when used by the browser flow. `/api/auth/resource-ticket`,\n`/api/auth/artwork-ticket`, and `/api/auth/socket-ticket` issue short-lived\ncapability tickets. Pass resource/artwork tickets as the `access` query\nparameter when a media URL cannot carry headers, and pass socket tickets as\nthe `ticket` query parameter when opening a WebSocket.\n\nAdministrator routes accept the HttpOnly administrator session cookie or the\nlegacy `Username` plus `TOKEN` headers. `/api/admin/login` accepts `Username`\nand `Password` headers and sets the administrator cookie. The legacy headers\nremain documented for existing dashboard clients.\n\n## Requests, pagination, and locale\n\nJSON write bodies are documented even though handlers still parse the raw\nrequest body. `page` is one-based; `pageSize` is bounded by the endpoint and\nis normally at most 100. `limit` is a response-size cap and can be used with\ncatalog list endpoints. Catalog and metadata reads accept a locale/language\nselector; omitted values use the authenticated account preference and the\nserver's configured fallback chain.\n\nCatalog responses support `view=full` (the default rich representation) and\n`view=card` (a compact card projection). Home uses `section` values such as\n`featured`, `continueWatching`, `nextUp`, `recommendations`, `derived`, and\n`library`; invalid values are rejected with a normal API error. The optional\n`recommendations` section returns at most 18 grant-filtered movie and series\nitems based on local account watch history. It is empty when Watch History is\ndisabled or there is no usable recommendation profile.\n\n## Media, asynchronous work, and errors\n\nArtwork and avatars are private WebP or GIF responses. Subtitle routes return\nWebVTT, intro/outro previews return MP3, HLS playlists return\n`application/vnd.apple.mpegurl`, and MPEG-TS segments return `video/mp2t`.\nDirect media supports `Range: bytes=start-end`, returns `206` with\n`Content-Range`, and advertises `Accept-Ranges: bytes`; invalid ranges return\n`416` with `Content-Range: bytes */size`.\n\nArtwork materialization and trickplay generation can be pending. Pending JSON\nor empty responses use `202` and `Retry-After`; image responses also expose\n`X-ZenStream-Image-State: pending`. Administrator scans, refreshes, and\nanalysis tasks return a job/run representation so callers can poll status and\nobserve the monotonic `progressTotal`/`progressDetail` fields. Cancellation\nand conflict cases retain their existing `409` semantics.\n\nJSON errors use `{\"detail\": ...}`. Validation errors use FastAPI's `detail`\narray. HTTP status codes and non-JSON media types below describe the existing\nhandlers and do not install runtime validation.\n\n## Realtime channels (supplemental)\n\nOpenAPI has no native WebSocket operation type, so the two channels are\ndescribed here and in `x-zenstream-websockets`.\n\n* `GET /api/ws/catalog` — open\n  `wss://server.example.invalid/api/ws/catalog?ticket=socket-ticket-example`.\n  The socket ticket comes from `/api/auth/socket-ticket`. The server sends\n  `catalog.status` snapshots, coalesced `catalog.updated` events, and a\n  terminal non-scan refresh event. Clients should treat event payloads as\n  hints and refetch the affected HTTP catalog resources.\n* `GET /api/ws/syncplay` — open\n  `wss://server.example.invalid/api/ws/syncplay?ticket=socket-ticket-example&participantId=browser-tab`.\n  The participant may instead be supplied with the\n  `X-ZenStream-Participant` header. Messages include versioned `groups`,\n  `group`, `clock`, `group-ended`, and `participant-replaced` events. HTTP\n  mutations carry `expectedRevision` and an idempotent `operationId`; stale\n  revisions are rejected or ignored according to the existing mutation.\n  Representative messages are shown in the realtime extension.\n",
+    "description": "# ZenStream Orchestrator API\n\nThis is the versioned HTTP contract for the ZenStream Orchestrator. The\nexamples use synthetic IDs and `example-*` values; they are safe to copy into\ndevelopment requests. The server remains tolerant of additional JSON fields,\nand clients should ignore fields added in future versions.\n\n## Authentication\n\nRegular users can authenticate with `Authorization: Bearer <session>` or the\nHttpOnly browser session cookie. Production uses\n`__Host-zenstream-session`; loopback HTTP uses the port-scoped\n`zenstream-session-<api-port>` cookie. Login and registration set a browser\ncookie when used by the browser flow. `/api/auth/resource-ticket`,\n`/api/auth/artwork-ticket`, and `/api/auth/socket-ticket` issue short-lived\ncapability tickets. Pass resource/artwork tickets as the `access` query\nparameter when a media URL cannot carry headers, and pass socket tickets as\nthe `ticket` query parameter when opening a WebSocket.\n\nAdministrator routes use the same HttpOnly browser session and verify the\naccount's current role. Same-origin protection applies to browser mutations.\n`/api/admin/login` accepts credentials in JSON or the legacy `Username` and\n`Password` headers for the Launcher.\n\n## Requests, pagination, and locale\n\nJSON write bodies are documented even though handlers still parse the raw\nrequest body. `page` is one-based; `pageSize` is bounded by the endpoint and\nis normally at most 100. `limit` is a response-size cap and can be used with\ncatalog list endpoints. Catalog and metadata reads accept a locale/language\nselector; omitted values use the authenticated account preference and the\nserver's configured fallback chain.\n\nCatalog responses support `view=full` (the default rich representation) and\n`view=card` (a compact card projection). Home uses `section` values such as\n`featured`, `continueWatching`, `nextUp`, `recommendations`, `derived`, and\n`library`; invalid values are rejected with a normal API error. The optional\n`recommendations` section returns at most 18 grant-filtered movie and series\nitems based on local account watch history. It is empty when Watch History is\ndisabled or there is no usable recommendation profile.\n\n## Media, asynchronous work, and errors\n\nArtwork and avatars are private WebP or GIF responses. Subtitle routes return\nWebVTT, intro/outro previews return MP3, HLS playlists return\n`application/vnd.apple.mpegurl`, and MPEG-TS segments return `video/mp2t`.\nDirect media supports `Range: bytes=start-end`, returns `206` with\n`Content-Range`, and advertises `Accept-Ranges: bytes`; invalid ranges return\n`416` with `Content-Range: bytes */size`.\n\nArtwork materialization and trickplay generation can be pending. Pending JSON\nor empty responses use `202` and `Retry-After`; image responses also expose\n`X-ZenStream-Image-State: pending`. Administrator scans, refreshes, and\nanalysis tasks return a job/run representation so callers can poll status and\nobserve the monotonic `progressTotal`/`progressDetail` fields. Cancellation\nand conflict cases retain their existing `409` semantics.\n\nJSON errors use `{\"detail\": ...}`. Validation errors use FastAPI's `detail`\narray. HTTP status codes and non-JSON media types below describe the existing\nhandlers and do not install runtime validation.\n\n## Realtime channels (supplemental)\n\nOpenAPI has no native WebSocket operation type, so the two channels are\ndescribed here and in `x-zenstream-websockets`.\n\n* `GET /api/ws/catalog` — open\n  `wss://server.example.invalid/api/ws/catalog?ticket=socket-ticket-example`.\n  The socket ticket comes from `/api/auth/socket-ticket`. The server sends\n  `catalog.status` snapshots, coalesced `catalog.updated` events, and a\n  terminal non-scan refresh event. Clients should treat event payloads as\n  hints and refetch the affected HTTP catalog resources.\n* `GET /api/ws/syncplay` — open\n  `wss://server.example.invalid/api/ws/syncplay?ticket=socket-ticket-example&participantId=browser-tab`.\n  The participant may instead be supplied with the\n  `X-ZenStream-Participant` header. Messages include versioned `groups`,\n  `group`, `clock`, `group-ended`, and `participant-replaced` events. HTTP\n  mutations carry `expectedRevision` and an idempotent `operationId`; stale\n  revisions are rejected or ignored according to the existing mutation.\n  Representative messages are shown in the realtime extension.\n",
     "title": "ZenStream API",
-    "version": "1.12.1"
+    "version": "1.13.0-rc.4"
   },
   "openapi": "3.1.0",
   "paths": {
@@ -13906,6 +15693,946 @@
           }
         ],
         "summary": "Upload an avatar",
+        "tags": [
+          "Account & Preferences"
+        ]
+      }
+    },
+    "/api/account/consolidation-device-binding": {
+      "post": {
+        "description": "Binds the current authenticated Desktop installation to its existing sync ID after verifying the latest exact acknowledgement proof. This does not replay or rekey the queue or authorize a transfer by itself.",
+        "operationId": "post_api_account_consolidation_device_binding",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DesktopSyncBindingRequest"
+              }
+            }
+          },
+          "required": false
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DesktopSyncBindingResponse"
+                }
+              }
+            },
+            "description": "The operation completed successfully."
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is malformed or contains an unsupported value."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Authentication is required or the supplied credential has expired."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The authenticated principal is not allowed to perform this operation."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The resource is in conflict or the supplied revision is stale."
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request body is too large."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "example": {
+                  "detail": [
+                    {
+                      "loc": [
+                        "query",
+                        "page"
+                      ],
+                      "msg": "Input should be greater than or equal to 1",
+                      "type": "greater_than_equal"
+                    }
+                  ]
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ValidationErrorResponse"
+                }
+              }
+            },
+            "description": "Request validation failed."
+          }
+        },
+        "security": [
+          {
+            "UserBearerAuth": []
+          },
+          {
+            "UserSessionCookie": []
+          }
+        ],
+        "summary": "Verify a historical Desktop sync cursor",
+        "tags": [
+          "Account & Preferences"
+        ]
+      }
+    },
+    "/api/account/consolidation-preparations": {
+      "get": {
+        "description": "Lists only preparations involving the authenticated account on the current server. This response is informational and grants no transfer or client action.",
+        "operationId": "get_api_account_consolidation_preparations",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ParticipantConsolidationPreparations"
+                }
+              }
+            },
+            "description": "The operation completed successfully."
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is malformed or contains an unsupported value."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Authentication is required or the supplied credential has expired."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The requested resource is not available to this principal."
+          }
+        },
+        "security": [
+          {
+            "UserBearerAuth": []
+          },
+          {
+            "UserSessionCookie": []
+          }
+        ],
+        "summary": "List non-authorizing account consolidation preparations",
+        "tags": [
+          "Account & Preferences"
+        ]
+      }
+    },
+    "/api/account/consolidation-preparations/{operation_id}/approve": {
+      "post": {
+        "description": "Records the current participant's fresh, password-confirmed approval of the exact review.",
+        "operationId": "post_api_account_consolidation_preparations_by_operation_id_approve",
+        "parameters": [
+          {
+            "description": "operation_id value supplied in the path component.",
+            "in": "path",
+            "name": "operation_id",
+            "required": true,
+            "schema": {
+              "title": "Operation Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ConsolidationApprovalRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConsolidationApprovalResponse"
+                }
+              }
+            },
+            "description": "The operation completed successfully."
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is malformed or contains an unsupported value."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Authentication is required or the supplied credential has expired."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The authenticated principal is not allowed to perform this operation."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The requested resource is not available to this principal."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The resource is in conflict or the supplied revision is stale."
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request body is too large."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request rate limit has been exceeded."
+          }
+        },
+        "security": [
+          {
+            "UserBearerAuth": []
+          },
+          {
+            "UserSessionCookie": []
+          }
+        ],
+        "summary": "Reauthenticate and approve the current account consolidation review",
+        "tags": [
+          "Account & Preferences"
+        ]
+      }
+    },
+    "/api/account/consolidation-preparations/{operation_id}/commit": {
+      "post": {
+        "description": "The authenticated source starts the transfer only after the server revalidates both approvals and the complete native plan in the transfer transaction.",
+        "operationId": "post_api_account_consolidation_preparations_by_operation_id_commit",
+        "parameters": [
+          {
+            "description": "operation_id value supplied in the path component.",
+            "in": "path",
+            "name": "operation_id",
+            "required": true,
+            "schema": {
+              "title": "Operation Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ConsolidationCommitRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConsolidationReceipt"
+                }
+              }
+            },
+            "description": "The operation completed successfully."
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is malformed or contains an unsupported value."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Authentication is required or the supplied credential has expired."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The authenticated principal is not allowed to perform this operation."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The requested resource is not available to this principal."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The resource is in conflict or the supplied revision is stale."
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request body is too large."
+          }
+        },
+        "security": [
+          {
+            "UserBearerAuth": []
+          },
+          {
+            "UserSessionCookie": []
+          }
+        ],
+        "summary": "Commit the approved account consolidation",
+        "tags": [
+          "Account & Preferences"
+        ]
+      }
+    },
+    "/api/account/consolidation-preparations/{operation_id}/observe": {
+      "post": {
+        "description": "Records an observation by the authenticated participant's session-associated device. This is not consent, a transfer grant, or evidence that all devices observed.",
+        "operationId": "post_api_account_consolidation_preparations_by_operation_id_observe",
+        "parameters": [
+          {
+            "description": "operation_id value supplied in the path component.",
+            "in": "path",
+            "name": "operation_id",
+            "required": true,
+            "schema": {
+              "title": "Operation Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ConsolidationObservationRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConsolidationObservation"
+                }
+              }
+            },
+            "description": "The operation completed successfully."
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is malformed or contains an unsupported value."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Authentication is required or the supplied credential has expired."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The authenticated principal is not allowed to perform this operation."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The requested resource is not available to this principal."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The resource is in conflict or the supplied revision is stale."
+          }
+        },
+        "security": [
+          {
+            "UserBearerAuth": []
+          },
+          {
+            "UserSessionCookie": []
+          }
+        ],
+        "summary": "Record non-authorizing preparation observation",
+        "tags": [
+          "Account & Preferences"
+        ]
+      }
+    },
+    "/api/account/consolidation-preparations/{operation_id}/receipt": {
+      "get": {
+        "description": "Returns committed server transfer status only to the authenticated surviving account on the same server. The receipt does not grant access to any device-local data.",
+        "operationId": "get_api_account_consolidation_preparations_by_operation_id_receipt",
+        "parameters": [
+          {
+            "description": "operation_id value supplied in the path component.",
+            "in": "path",
+            "name": "operation_id",
+            "required": true,
+            "schema": {
+              "title": "Operation Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConsolidationReceipt"
+                }
+              }
+            },
+            "description": "The operation completed successfully."
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is malformed or contains an unsupported value."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Authentication is required or the supplied credential has expired."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The requested resource is not available to this principal."
+          }
+        },
+        "security": [
+          {
+            "UserBearerAuth": []
+          },
+          {
+            "UserSessionCookie": []
+          }
+        ],
+        "summary": "Recover a committed account consolidation receipt",
+        "tags": [
+          "Account & Preferences"
+        ]
+      }
+    },
+    "/api/account/consolidation-preparations/{operation_id}/recover-device": {
+      "post": {
+        "description": "Checks the authenticated destination account, its registered installation and the exact stage secret. Returns committed instructions or the scoped preparation status.",
+        "operationId": "post_api_account_consolidation_preparations_by_operation_id_recover_device",
+        "parameters": [
+          {
+            "description": "operation_id value supplied in the path component.",
+            "in": "path",
+            "name": "operation_id",
+            "required": true,
+            "schema": {
+              "title": "Operation Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NativeRecoveryRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NativeRecoveryResponse"
+                }
+              }
+            },
+            "description": "The operation completed successfully."
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is malformed or contains an unsupported value."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Authentication is required or the supplied credential has expired."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The authenticated principal is not allowed to perform this operation."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The requested resource is not available to this principal."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The resource is in conflict or the supplied revision is stale."
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request body is too large."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "example": {
+                  "detail": [
+                    {
+                      "loc": [
+                        "query",
+                        "page"
+                      ],
+                      "msg": "Input should be greater than or equal to 1",
+                      "type": "greater_than_equal"
+                    }
+                  ]
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ValidationErrorResponse"
+                }
+              }
+            },
+            "description": "Request validation failed."
+          }
+        },
+        "security": [
+          {
+            "UserBearerAuth": []
+          },
+          {
+            "UserSessionCookie": []
+          }
+        ],
+        "summary": "Recover a committed plan for the authenticated destination device",
+        "tags": [
+          "Account & Preferences"
+        ]
+      }
+    },
+    "/api/account/consolidation-preparations/{operation_id}/review": {
+      "post": {
+        "description": "Returns the immutable plan only to the authenticated participants once the server verifies staged device and queue coverage.",
+        "operationId": "post_api_account_consolidation_preparations_by_operation_id_review",
+        "parameters": [
+          {
+            "description": "operation_id value supplied in the path component.",
+            "in": "path",
+            "name": "operation_id",
+            "required": true,
+            "schema": {
+              "title": "Operation Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FlexibleObject"
+              }
+            }
+          },
+          "required": false
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConsolidationReviewResponse"
+                }
+              }
+            },
+            "description": "The operation completed successfully."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Authentication is required or the supplied credential has expired."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The authenticated principal is not allowed to perform this operation."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The requested resource is not available to this principal."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The resource is in conflict or the supplied revision is stale."
+          }
+        },
+        "security": [
+          {
+            "UserBearerAuth": []
+          },
+          {
+            "UserSessionCookie": []
+          }
+        ],
+        "summary": "Review a verified account consolidation plan",
+        "tags": [
+          "Account & Preferences"
+        ]
+      }
+    },
+    "/api/account/consolidation-preparations/{operation_id}/stage": {
+      "post": {
+        "description": "Requires a registered native session with the exact acknowledged cursor. The client must persist its local journal before requesting the server write barrier.",
+        "operationId": "post_api_account_consolidation_preparations_by_operation_id_stage",
+        "parameters": [
+          {
+            "description": "operation_id value supplied in the path component.",
+            "in": "path",
+            "name": "operation_id",
+            "required": true,
+            "schema": {
+              "title": "Operation Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NativeStageRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NativeStageResponse"
+                }
+              }
+            },
+            "description": "The operation completed successfully."
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is malformed or contains an unsupported value."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Authentication is required or the supplied credential has expired."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The authenticated principal is not allowed to perform this operation."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The requested resource is not available to this principal."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The resource is in conflict or the supplied revision is stale."
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request body is too large."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "example": {
+                  "detail": [
+                    {
+                      "loc": [
+                        "query",
+                        "page"
+                      ],
+                      "msg": "Input should be greater than or equal to 1",
+                      "type": "greater_than_equal"
+                    }
+                  ]
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ValidationErrorResponse"
+                }
+              }
+            },
+            "description": "Request validation failed."
+          }
+        },
+        "security": [
+          {
+            "UserBearerAuth": []
+          },
+          {
+            "UserSessionCookie": []
+          }
+        ],
+        "summary": "Freeze the acknowledged sync cursor for a native device",
         "tags": [
           "Account & Preferences"
         ]
@@ -15373,10 +18100,6 @@
         "security": [
           {
             "AdminSessionCookie": []
-          },
-          {
-            "AdminTokenHeader": [],
-            "AdminUsernameHeader": []
           }
         ],
         "summary": "List administrator accounts",
@@ -15425,6 +18148,23 @@
             }
           },
           {
+            "description": "Current-Password value supplied in the header component.",
+            "in": "header",
+            "name": "Current-Password",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Current-Password"
+            }
+          },
+          {
             "description": "Legacy administrator identity header retained for dashboard compatibility.",
             "in": "header",
             "name": "Username",
@@ -15460,6 +18200,16 @@
             }
           }
         ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AdminAccountRequest"
+              }
+            }
+          },
+          "required": false
+        },
         "responses": {
           "201": {
             "content": {
@@ -15525,10 +18275,6 @@
         "security": [
           {
             "AdminSessionCookie": []
-          },
-          {
-            "AdminTokenHeader": [],
-            "AdminUsernameHeader": []
           }
         ],
         "summary": "Create an administrator account",
@@ -15537,69 +18283,293 @@
         ]
       }
     },
-    "/api/admin/accounts/{target_username}": {
-      "patch": {
-        "description": "Enable or disable an administrator. Administrator authentication is required; existing cookie and legacy-header clients remain supported. Method: `PATCH`; path: `/api/admin/accounts/{target_username}`.",
-        "operationId": "patch_api_admin_accounts_by_target_username",
+    "/api/admin/accounts/consolidation-preparations": {
+      "post": {
+        "description": "Requires a root administrator browser session and reauthentication. This records or cancels preparation only; it grants no transfer authorization and requires no client action.",
+        "operationId": "post_api_admin_accounts_consolidation_preparations",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AdminConsolidationPreparationRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminConsolidationPreparation"
+                }
+              }
+            },
+            "description": "The operation completed successfully."
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is malformed or contains an unsupported value."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Authentication is required or the supplied credential has expired."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The authenticated principal is not allowed to perform this operation."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The requested resource is not available to this principal."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The resource is in conflict or the supplied revision is stale."
+          }
+        },
+        "security": [
+          {
+            "AdminSessionCookie": []
+          }
+        ],
+        "summary": "Prepare account consolidation without transferring data",
+        "tags": [
+          "Admin · Identity & Access"
+        ]
+      }
+    },
+    "/api/admin/accounts/consolidation-preparations/{operation_id}/cancel": {
+      "post": {
+        "description": "Requires a root administrator browser session and reauthentication. This records or cancels preparation only; it grants no transfer authorization and requires no client action.",
+        "operationId": "post_api_admin_accounts_consolidation_preparations_by_operation_id_cancel",
         "parameters": [
           {
-            "description": "Administrator username whose state is being changed.",
-            "example": "operator",
+            "description": "operation_id value supplied in the path component.",
             "in": "path",
-            "name": "target_username",
+            "name": "operation_id",
             "required": true,
             "schema": {
-              "title": "Target Username",
+              "title": "Operation Id",
               "type": "string"
-            }
-          },
-          {
-            "description": "Administrator disabled-state value.",
-            "example": false,
-            "in": "query",
-            "name": "disabled",
-            "required": true,
-            "schema": {
-              "title": "Disabled",
-              "type": "boolean"
-            }
-          },
-          {
-            "description": "Legacy administrator identity header retained for dashboard compatibility.",
-            "in": "header",
-            "name": "Username",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Username"
-            }
-          },
-          {
-            "description": "Sensitive legacy administrator credential; never log this value.",
-            "in": "header",
-            "name": "TOKEN",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Token",
-              "writeOnly": true
             }
           }
         ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AdminConsolidationCancelRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminConsolidationPreparation"
+                }
+              }
+            },
+            "description": "The operation completed successfully."
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is malformed or contains an unsupported value."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Authentication is required or the supplied credential has expired."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The authenticated principal is not allowed to perform this operation."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The requested resource is not available to this principal."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The resource is in conflict or the supplied revision is stale."
+          }
+        },
+        "security": [
+          {
+            "AdminSessionCookie": []
+          }
+        ],
+        "summary": "Cancel account consolidation preparation",
+        "tags": [
+          "Admin · Identity & Access"
+        ]
+      }
+    },
+    "/api/admin/accounts/consolidation-preview": {
+      "post": {
+        "description": "Requires a root administrator browser session and both account passwords. Returns partial server-side counts only; it does not authorize or perform a transfer, and device-local data is unknown.",
+        "operationId": "post_api_admin_accounts_consolidation_preview",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AdminConsolidationProofRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminConsolidationPreview"
+                }
+              }
+            },
+            "description": "The operation completed successfully."
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is malformed or contains an unsupported value."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Authentication is required or the supplied credential has expired."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The authenticated principal is not allowed to perform this operation."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The requested resource is not available to this principal."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The resource is in conflict or the supplied revision is stale."
+          }
+        },
+        "security": [
+          {
+            "AdminSessionCookie": []
+          }
+        ],
+        "summary": "Preview account consolidation without transferring data",
+        "tags": [
+          "Admin · Identity & Access"
+        ]
+      }
+    },
+    "/api/admin/accounts/transfer-legacy-role": {
+      "post": {
+        "description": "Transfer imported root authority. Administrator authentication is required; existing cookie and legacy-header clients remain supported. Method: `POST`; path: `/api/admin/accounts/transfer-legacy-role`.",
+        "operationId": "post_api_admin_accounts_transfer_legacy_role",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AdminLegacyRoleTransferRequest"
+              }
+            }
+          },
+          "required": false
+        },
         "responses": {
           "200": {
             "content": {
@@ -15665,10 +18635,169 @@
         "security": [
           {
             "AdminSessionCookie": []
+          }
+        ],
+        "summary": "Transfer imported root authority",
+        "tags": [
+          "Admin · Identity & Access"
+        ]
+      }
+    },
+    "/api/admin/accounts/{target_username}": {
+      "patch": {
+        "description": "Enable or disable an administrator. Administrator authentication is required; existing cookie and legacy-header clients remain supported. Method: `PATCH`; path: `/api/admin/accounts/{target_username}`.",
+        "operationId": "patch_api_admin_accounts_by_target_username",
+        "parameters": [
+          {
+            "description": "Administrator username whose state is being changed.",
+            "example": "operator",
+            "in": "path",
+            "name": "target_username",
+            "required": true,
+            "schema": {
+              "title": "Target Username",
+              "type": "string"
+            }
           },
           {
-            "AdminTokenHeader": [],
-            "AdminUsernameHeader": []
+            "description": "Administrator disabled-state value.",
+            "example": false,
+            "in": "query",
+            "name": "disabled",
+            "required": true,
+            "schema": {
+              "title": "Disabled",
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "Current-Password value supplied in the header component.",
+            "in": "header",
+            "name": "Current-Password",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Current-Password"
+            }
+          },
+          {
+            "description": "Legacy administrator identity header retained for dashboard compatibility.",
+            "in": "header",
+            "name": "Username",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Username"
+            }
+          },
+          {
+            "description": "Sensitive legacy administrator credential; never log this value.",
+            "in": "header",
+            "name": "TOKEN",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Token",
+              "writeOnly": true
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AdminReauthentication"
+              }
+            }
+          },
+          "required": false
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminProfile"
+                }
+              }
+            },
+            "description": "The operation completed successfully."
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is malformed or contains an unsupported value."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Authentication is required or the supplied credential has expired."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The authenticated principal is not allowed to perform this operation."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The requested resource is not available to this principal."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The resource is in conflict or the supplied revision is stale."
+          }
+        },
+        "security": [
+          {
+            "AdminSessionCookie": []
           }
         ],
         "summary": "Enable or disable an administrator",
@@ -15799,10 +18928,6 @@
         "security": [
           {
             "AdminSessionCookie": []
-          },
-          {
-            "AdminTokenHeader": [],
-            "AdminUsernameHeader": []
           }
         ],
         "summary": "Get artwork variant status",
@@ -15880,10 +19005,6 @@
         "security": [
           {
             "AdminSessionCookie": []
-          },
-          {
-            "AdminTokenHeader": [],
-            "AdminUsernameHeader": []
           }
         ],
         "summary": "Get Bazarr settings",
@@ -15969,10 +19090,6 @@
         "security": [
           {
             "AdminSessionCookie": []
-          },
-          {
-            "AdminTokenHeader": [],
-            "AdminUsernameHeader": []
           }
         ],
         "summary": "Update Bazarr settings",
@@ -16063,10 +19180,6 @@
         "security": [
           {
             "AdminSessionCookie": []
-          },
-          {
-            "AdminTokenHeader": [],
-            "AdminUsernameHeader": []
           }
         ],
         "summary": "Get calendar integration settings",
@@ -16175,10 +19288,6 @@
         "security": [
           {
             "AdminSessionCookie": []
-          },
-          {
-            "AdminTokenHeader": [],
-            "AdminUsernameHeader": []
           }
         ],
         "summary": "Update calendar integration settings",
@@ -16315,10 +19424,6 @@
         "security": [
           {
             "AdminSessionCookie": []
-          },
-          {
-            "AdminTokenHeader": [],
-            "AdminUsernameHeader": []
           }
         ],
         "summary": "List playback devices",
@@ -16444,10 +19549,6 @@
         "security": [
           {
             "AdminSessionCookie": []
-          },
-          {
-            "AdminTokenHeader": [],
-            "AdminUsernameHeader": []
           }
         ],
         "summary": "Remove a playback device",
@@ -16575,10 +19676,6 @@
         "security": [
           {
             "AdminSessionCookie": []
-          },
-          {
-            "AdminTokenHeader": [],
-            "AdminUsernameHeader": []
           }
         ],
         "summary": "List download preparations",
@@ -16703,10 +19800,6 @@
         "security": [
           {
             "AdminSessionCookie": []
-          },
-          {
-            "AdminTokenHeader": [],
-            "AdminUsernameHeader": []
           }
         ],
         "summary": "Retry a reserved failed preparation",
@@ -16831,10 +19924,6 @@
         "security": [
           {
             "AdminSessionCookie": []
-          },
-          {
-            "AdminTokenHeader": [],
-            "AdminUsernameHeader": []
           }
         ],
         "summary": "Clear intro/outro analysis",
@@ -16949,10 +20038,6 @@
         "security": [
           {
             "AdminSessionCookie": []
-          },
-          {
-            "AdminTokenHeader": [],
-            "AdminUsernameHeader": []
           }
         ],
         "summary": "Get intro/outro settings",
@@ -17075,10 +20160,6 @@
         "security": [
           {
             "AdminSessionCookie": []
-          },
-          {
-            "AdminTokenHeader": [],
-            "AdminUsernameHeader": []
           }
         ],
         "summary": "Update intro/outro settings",
@@ -17193,10 +20274,6 @@
         "security": [
           {
             "AdminSessionCookie": []
-          },
-          {
-            "AdminTokenHeader": [],
-            "AdminUsernameHeader": []
           }
         ],
         "summary": "List invitations",
@@ -17326,10 +20403,6 @@
         "security": [
           {
             "AdminSessionCookie": []
-          },
-          {
-            "AdminTokenHeader": [],
-            "AdminUsernameHeader": []
           }
         ],
         "summary": "Create an invitation",
@@ -17340,7 +20413,7 @@
     },
     "/api/admin/invites/{invite_id}": {
       "delete": {
-        "description": "Delete an invitation. Administrator authentication is required; existing cookie and legacy-header clients remain supported. Method: `DELETE`; path: `/api/admin/invites/{invite_id}`.",
+        "description": "Revoke an invitation. Administrator authentication is required; existing cookie and legacy-header clients remain supported. Method: `DELETE`; path: `/api/admin/invites/{invite_id}`.",
         "operationId": "delete_api_admin_invites_by_invite_id",
         "parameters": [
           {
@@ -17448,13 +20521,9 @@
         "security": [
           {
             "AdminSessionCookie": []
-          },
-          {
-            "AdminTokenHeader": [],
-            "AdminUsernameHeader": []
           }
         ],
-        "summary": "Delete an invitation",
+        "summary": "Revoke an invitation",
         "tags": [
           "Admin · Identity & Access"
         ]
@@ -17566,10 +20635,6 @@
         "security": [
           {
             "AdminSessionCookie": []
-          },
-          {
-            "AdminTokenHeader": [],
-            "AdminUsernameHeader": []
           }
         ],
         "summary": "List scheduled jobs",
@@ -17695,10 +20760,6 @@
         "security": [
           {
             "AdminSessionCookie": []
-          },
-          {
-            "AdminTokenHeader": [],
-            "AdminUsernameHeader": []
           }
         ],
         "summary": "Get a scheduled job",
@@ -17832,10 +20893,6 @@
         "security": [
           {
             "AdminSessionCookie": []
-          },
-          {
-            "AdminTokenHeader": [],
-            "AdminUsernameHeader": []
           }
         ],
         "summary": "Update a scheduled job",
@@ -17978,10 +21035,6 @@
         "security": [
           {
             "AdminSessionCookie": []
-          },
-          {
-            "AdminTokenHeader": [],
-            "AdminUsernameHeader": []
           }
         ],
         "summary": "Run a job now",
@@ -18125,10 +21178,6 @@
         "security": [
           {
             "AdminSessionCookie": []
-          },
-          {
-            "AdminTokenHeader": [],
-            "AdminUsernameHeader": []
           }
         ],
         "summary": "Terminate a job run",
@@ -18264,10 +21313,6 @@
         "security": [
           {
             "AdminSessionCookie": []
-          },
-          {
-            "AdminTokenHeader": [],
-            "AdminUsernameHeader": []
           }
         ],
         "summary": "Add a job trigger",
@@ -18404,10 +21449,6 @@
         "security": [
           {
             "AdminSessionCookie": []
-          },
-          {
-            "AdminTokenHeader": [],
-            "AdminUsernameHeader": []
           }
         ],
         "summary": "Remove a job trigger",
@@ -18526,10 +21567,6 @@
         "security": [
           {
             "AdminSessionCookie": []
-          },
-          {
-            "AdminTokenHeader": [],
-            "AdminUsernameHeader": []
           }
         ],
         "summary": "List administrator libraries",
@@ -18652,10 +21689,6 @@
         "security": [
           {
             "AdminSessionCookie": []
-          },
-          {
-            "AdminTokenHeader": [],
-            "AdminUsernameHeader": []
           }
         ],
         "summary": "Create a library",
@@ -18774,10 +21807,6 @@
         "security": [
           {
             "AdminSessionCookie": []
-          },
-          {
-            "AdminTokenHeader": [],
-            "AdminUsernameHeader": []
           }
         ],
         "summary": "Delete a library",
@@ -18901,10 +21930,6 @@
         "security": [
           {
             "AdminSessionCookie": []
-          },
-          {
-            "AdminTokenHeader": [],
-            "AdminUsernameHeader": []
           }
         ],
         "summary": "Get a library",
@@ -19041,10 +22066,6 @@
         "security": [
           {
             "AdminSessionCookie": []
-          },
-          {
-            "AdminTokenHeader": [],
-            "AdminUsernameHeader": []
           }
         ],
         "summary": "Update library settings or rename it",
@@ -19176,10 +22197,6 @@
         "security": [
           {
             "AdminSessionCookie": []
-          },
-          {
-            "AdminTokenHeader": [],
-            "AdminUsernameHeader": []
           }
         ],
         "summary": "Get library catalog status",
@@ -19388,10 +22405,6 @@
         "security": [
           {
             "AdminSessionCookie": []
-          },
-          {
-            "AdminTokenHeader": [],
-            "AdminUsernameHeader": []
           }
         ],
         "summary": "Inspect library items",
@@ -19530,10 +22543,6 @@
         "security": [
           {
             "AdminSessionCookie": []
-          },
-          {
-            "AdminTokenHeader": [],
-            "AdminUsernameHeader": []
           }
         ],
         "summary": "Move a library in display order",
@@ -19666,10 +22675,6 @@
         "security": [
           {
             "AdminSessionCookie": []
-          },
-          {
-            "AdminTokenHeader": [],
-            "AdminUsernameHeader": []
           }
         ],
         "summary": "Queue a library scan",
@@ -19813,10 +22818,6 @@
         "security": [
           {
             "AdminSessionCookie": []
-          },
-          {
-            "AdminTokenHeader": [],
-            "AdminUsernameHeader": []
           }
         ],
         "summary": "Inspect a catalog item",
@@ -19966,10 +22967,6 @@
         "security": [
           {
             "AdminSessionCookie": []
-          },
-          {
-            "AdminTokenHeader": [],
-            "AdminUsernameHeader": []
           }
         ],
         "summary": "Get administrator artwork",
@@ -20095,10 +23092,6 @@
         "security": [
           {
             "AdminSessionCookie": []
-          },
-          {
-            "AdminTokenHeader": [],
-            "AdminUsernameHeader": []
           }
         ],
         "summary": "Inspect intro/outro data",
@@ -20251,10 +23244,6 @@
         "security": [
           {
             "AdminSessionCookie": []
-          },
-          {
-            "AdminTokenHeader": [],
-            "AdminUsernameHeader": []
           }
         ],
         "summary": "Preview an intro/outro segment",
@@ -20390,10 +23379,6 @@
         "security": [
           {
             "AdminSessionCookie": []
-          },
-          {
-            "AdminTokenHeader": [],
-            "AdminUsernameHeader": []
           }
         ],
         "summary": "Set a metadata match",
@@ -20537,10 +23522,6 @@
         "security": [
           {
             "AdminSessionCookie": []
-          },
-          {
-            "AdminTokenHeader": [],
-            "AdminUsernameHeader": []
           }
         ],
         "summary": "Find metadata matches",
@@ -20666,10 +23647,6 @@
         "security": [
           {
             "AdminSessionCookie": []
-          },
-          {
-            "AdminTokenHeader": [],
-            "AdminUsernameHeader": []
           }
         ],
         "summary": "Refresh item metadata",
@@ -20804,10 +23781,6 @@
         "security": [
           {
             "AdminSessionCookie": []
-          },
-          {
-            "AdminTokenHeader": [],
-            "AdminUsernameHeader": []
           }
         ],
         "summary": "Get an administrator trickplay sheet",
@@ -20933,10 +23906,6 @@
         "security": [
           {
             "AdminSessionCookie": []
-          },
-          {
-            "AdminTokenHeader": [],
-            "AdminUsernameHeader": []
           }
         ],
         "summary": "Get a library job",
@@ -20984,8 +23953,30 @@
               "title": "Password",
               "writeOnly": true
             }
+          },
+          {
+            "description": "Legacy-Username value supplied in the header component.",
+            "example": false,
+            "in": "header",
+            "name": "Legacy-Username",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Legacy-Username",
+              "type": "boolean"
+            }
           }
         ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AdminLoginRequest"
+              }
+            }
+          },
+          "required": false
+        },
         "responses": {
           "202": {
             "content": {
@@ -21132,10 +24123,6 @@
         "security": [
           {
             "AdminSessionCookie": []
-          },
-          {
-            "AdminTokenHeader": [],
-            "AdminUsernameHeader": []
           }
         ],
         "summary": "End an administrator session",
@@ -21269,10 +24256,6 @@
         "security": [
           {
             "AdminSessionCookie": []
-          },
-          {
-            "AdminTokenHeader": [],
-            "AdminUsernameHeader": []
           }
         ],
         "summary": "Remove Lumi runtime files while keeping conversations and models",
@@ -21394,10 +24377,6 @@
         "security": [
           {
             "AdminSessionCookie": []
-          },
-          {
-            "AdminTokenHeader": [],
-            "AdminUsernameHeader": []
           }
         ],
         "summary": "List installed Qwen3.5 models",
@@ -21537,10 +24516,6 @@
         "security": [
           {
             "AdminSessionCookie": []
-          },
-          {
-            "AdminTokenHeader": [],
-            "AdminUsernameHeader": []
           }
         ],
         "summary": "Configure Lumi model and runtime limits",
@@ -21634,10 +24609,6 @@
         "security": [
           {
             "AdminSessionCookie": []
-          },
-          {
-            "AdminTokenHeader": [],
-            "AdminUsernameHeader": []
           }
         ],
         "summary": "Remove an installed Qwen3.5 model",
@@ -21783,10 +24754,6 @@
         "security": [
           {
             "AdminSessionCookie": []
-          },
-          {
-            "AdminTokenHeader": [],
-            "AdminUsernameHeader": []
           }
         ],
         "summary": "Configure an installed Qwen3.5 model",
@@ -21920,10 +24887,6 @@
         "security": [
           {
             "AdminSessionCookie": []
-          },
-          {
-            "AdminTokenHeader": [],
-            "AdminUsernameHeader": []
           }
         ],
         "summary": "Cancel a supported Qwen3.5 model download",
@@ -22057,10 +25020,6 @@
         "security": [
           {
             "AdminSessionCookie": []
-          },
-          {
-            "AdminTokenHeader": [],
-            "AdminUsernameHeader": []
           }
         ],
         "summary": "Install a supported Qwen3.5 model",
@@ -22146,10 +25105,6 @@
         "security": [
           {
             "AdminSessionCookie": []
-          },
-          {
-            "AdminTokenHeader": [],
-            "AdminUsernameHeader": []
           }
         ],
         "summary": "List supported Lumi releases",
@@ -22287,10 +25242,6 @@
         "security": [
           {
             "AdminSessionCookie": []
-          },
-          {
-            "AdminTokenHeader": [],
-            "AdminUsernameHeader": []
           }
         ],
         "summary": "Enable or disable the Lumi integration",
@@ -22414,10 +25365,6 @@
         "security": [
           {
             "AdminSessionCookie": []
-          },
-          {
-            "AdminTokenHeader": [],
-            "AdminUsernameHeader": []
           }
         ],
         "summary": "Get Lumi integration and model status",
@@ -22696,10 +25643,6 @@
         "security": [
           {
             "AdminSessionCookie": []
-          },
-          {
-            "AdminTokenHeader": [],
-            "AdminUsernameHeader": []
           }
         ],
         "summary": "Get metadata language settings",
@@ -22822,10 +25765,6 @@
         "security": [
           {
             "AdminSessionCookie": []
-          },
-          {
-            "AdminTokenHeader": [],
-            "AdminUsernameHeader": []
           }
         ],
         "summary": "Update metadata language settings",
@@ -22940,10 +25879,6 @@
         "security": [
           {
             "AdminSessionCookie": []
-          },
-          {
-            "AdminTokenHeader": [],
-            "AdminUsernameHeader": []
           }
         ],
         "summary": "List bundled metadata plugins",
@@ -23058,10 +25993,6 @@
         "security": [
           {
             "AdminSessionCookie": []
-          },
-          {
-            "AdminTokenHeader": [],
-            "AdminUsernameHeader": []
           }
         ],
         "summary": "Get metadata provider status",
@@ -23215,10 +26146,6 @@
         "security": [
           {
             "AdminSessionCookie": []
-          },
-          {
-            "AdminTokenHeader": [],
-            "AdminUsernameHeader": []
           }
         ],
         "summary": "Update provider credentials",
@@ -23360,10 +26287,6 @@
         "security": [
           {
             "AdminSessionCookie": []
-          },
-          {
-            "AdminTokenHeader": [],
-            "AdminUsernameHeader": []
           }
         ],
         "summary": "Test a metadata provider",
@@ -23494,10 +26417,6 @@
         "security": [
           {
             "AdminSessionCookie": []
-          },
-          {
-            "AdminTokenHeader": [],
-            "AdminUsernameHeader": []
           }
         ],
         "summary": "Queue metadata refresh",
@@ -23612,10 +26531,6 @@
         "security": [
           {
             "AdminSessionCookie": []
-          },
-          {
-            "AdminTokenHeader": [],
-            "AdminUsernameHeader": []
           }
         ],
         "summary": "Get metadata refresh settings",
@@ -23738,10 +26653,6 @@
         "security": [
           {
             "AdminSessionCookie": []
-          },
-          {
-            "AdminTokenHeader": [],
-            "AdminUsernameHeader": []
           }
         ],
         "summary": "Update metadata refresh settings",
@@ -23856,10 +26767,6 @@
         "security": [
           {
             "AdminSessionCookie": []
-          },
-          {
-            "AdminTokenHeader": [],
-            "AdminUsernameHeader": []
           }
         ],
         "summary": "Get administrator overview counts",
@@ -23974,10 +26881,6 @@
         "security": [
           {
             "AdminSessionCookie": []
-          },
-          {
-            "AdminTokenHeader": [],
-            "AdminUsernameHeader": []
           }
         ],
         "summary": "Get playback capacity settings",
@@ -24100,10 +27003,6 @@
         "security": [
           {
             "AdminSessionCookie": []
-          },
-          {
-            "AdminTokenHeader": [],
-            "AdminUsernameHeader": []
           }
         ],
         "summary": "Update playback capacity settings",
@@ -24218,10 +27117,6 @@
         "security": [
           {
             "AdminSessionCookie": []
-          },
-          {
-            "AdminTokenHeader": [],
-            "AdminUsernameHeader": []
           }
         ],
         "summary": "Get the administrator profile",
@@ -24270,6 +27165,23 @@
             }
           },
           {
+            "description": "Current-Password value supplied in the header component.",
+            "in": "header",
+            "name": "Current-Password",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Current-Password"
+            }
+          },
+          {
             "description": "Legacy administrator identity header retained for dashboard compatibility.",
             "in": "header",
             "name": "Username",
@@ -24305,6 +27217,16 @@
             }
           }
         ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AdminProfileUpdateRequest"
+              }
+            }
+          },
+          "required": false
+        },
         "responses": {
           "200": {
             "content": {
@@ -24370,10 +27292,6 @@
         "security": [
           {
             "AdminSessionCookie": []
-          },
-          {
-            "AdminTokenHeader": [],
-            "AdminUsernameHeader": []
           }
         ],
         "summary": "Update the administrator profile",
@@ -24510,10 +27428,6 @@
         "security": [
           {
             "AdminSessionCookie": []
-          },
-          {
-            "AdminTokenHeader": [],
-            "AdminUsernameHeader": []
           }
         ],
         "summary": "List active playback sessions",
@@ -24639,10 +27553,6 @@
         "security": [
           {
             "AdminSessionCookie": []
-          },
-          {
-            "AdminTokenHeader": [],
-            "AdminUsernameHeader": []
           }
         ],
         "summary": "Get an active playback session",
@@ -24778,10 +27688,6 @@
         "security": [
           {
             "AdminSessionCookie": []
-          },
-          {
-            "AdminTokenHeader": [],
-            "AdminUsernameHeader": []
           }
         ],
         "summary": "Send a playback command",
@@ -24866,10 +27772,6 @@
         "security": [
           {
             "AdminSessionCookie": []
-          },
-          {
-            "AdminTokenHeader": [],
-            "AdminUsernameHeader": []
           }
         ],
         "summary": "Get server settings and deployment overrides",
@@ -24994,10 +27896,6 @@
         "security": [
           {
             "AdminSessionCookie": []
-          },
-          {
-            "AdminTokenHeader": [],
-            "AdminUsernameHeader": []
           }
         ],
         "summary": "Update server settings at the current revision",
@@ -25082,10 +27980,6 @@
         "security": [
           {
             "AdminSessionCookie": []
-          },
-          {
-            "AdminTokenHeader": [],
-            "AdminUsernameHeader": []
           }
         ],
         "summary": "List pending server settings",
@@ -25212,10 +28106,6 @@
         "security": [
           {
             "AdminSessionCookie": []
-          },
-          {
-            "AdminTokenHeader": [],
-            "AdminUsernameHeader": []
           }
         ],
         "summary": "Preview server settings without saving",
@@ -25310,10 +28200,6 @@
         "security": [
           {
             "AdminSessionCookie": []
-          },
-          {
-            "AdminTokenHeader": [],
-            "AdminUsernameHeader": []
           }
         ],
         "summary": "Read root administrator setup progress",
@@ -25438,10 +28324,6 @@
         "security": [
           {
             "AdminSessionCookie": []
-          },
-          {
-            "AdminTokenHeader": [],
-            "AdminUsernameHeader": []
           }
         ],
         "summary": "Save root administrator setup progress",
@@ -25536,10 +28418,6 @@
         "security": [
           {
             "AdminSessionCookie": []
-          },
-          {
-            "AdminTokenHeader": [],
-            "AdminUsernameHeader": []
           }
         ],
         "summary": "Finish setup after connecting a library",
@@ -25684,10 +28562,6 @@
         "security": [
           {
             "AdminSessionCookie": []
-          },
-          {
-            "AdminTokenHeader": [],
-            "AdminUsernameHeader": []
           }
         ],
         "summary": "Get /api/admin/storage",
@@ -25812,10 +28686,6 @@
         "security": [
           {
             "AdminSessionCookie": []
-          },
-          {
-            "AdminTokenHeader": [],
-            "AdminUsernameHeader": []
           }
         ],
         "summary": "Clear trickplay data",
@@ -25930,10 +28800,6 @@
         "security": [
           {
             "AdminSessionCookie": []
-          },
-          {
-            "AdminTokenHeader": [],
-            "AdminUsernameHeader": []
           }
         ],
         "summary": "List users",
@@ -25984,13 +28850,8 @@
         "requestBody": {
           "content": {
             "application/json": {
-              "example": {
-                "deviceId": "web-demo",
-                "password": "example-password",
-                "username": "example-user"
-              },
               "schema": {
-                "$ref": "#/components/schemas/CredentialsRequest"
+                "$ref": "#/components/schemas/AdminCreateUserRequest"
               }
             }
           },
@@ -26061,10 +28922,6 @@
         "security": [
           {
             "AdminSessionCookie": []
-          },
-          {
-            "AdminTokenHeader": [],
-            "AdminUsernameHeader": []
           }
         ],
         "summary": "Create a user",
@@ -26124,6 +28981,16 @@
             }
           }
         ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AdminReauthentication"
+              }
+            }
+          },
+          "required": false
+        },
         "responses": {
           "204": {
             "description": "The operation completed without a response body."
@@ -26182,10 +29049,6 @@
         "security": [
           {
             "AdminSessionCookie": []
-          },
-          {
-            "AdminTokenHeader": [],
-            "AdminUsernameHeader": []
           }
         ],
         "summary": "Delete a user",
@@ -26321,10 +29184,6 @@
         "security": [
           {
             "AdminSessionCookie": []
-          },
-          {
-            "AdminTokenHeader": [],
-            "AdminUsernameHeader": []
           }
         ],
         "summary": "Update a user",
@@ -26409,10 +29268,6 @@
         "security": [
           {
             "AdminSessionCookie": []
-          },
-          {
-            "AdminTokenHeader": [],
-            "AdminUsernameHeader": []
           }
         ],
         "summary": "Get a user avatar as administrator",
@@ -26476,7 +29331,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/LibraryIdsResponse"
+                "$ref": "#/components/schemas/AdminLibraryGrantsRequest"
               }
             }
           },
@@ -26547,10 +29402,6 @@
         "security": [
           {
             "AdminSessionCookie": []
-          },
-          {
-            "AdminTokenHeader": [],
-            "AdminUsernameHeader": []
           }
         ],
         "summary": "Set user library grants",
@@ -26613,11 +29464,8 @@
         "requestBody": {
           "content": {
             "application/json": {
-              "example": {
-                "password": "example-new-password"
-              },
               "schema": {
-                "$ref": "#/components/schemas/PasswordResetRequest"
+                "$ref": "#/components/schemas/AdminManagePasswordRequest"
               }
             }
           },
@@ -26688,13 +29536,207 @@
         "security": [
           {
             "AdminSessionCookie": []
-          },
-          {
-            "AdminTokenHeader": [],
-            "AdminUsernameHeader": []
           }
         ],
         "summary": "Reset a user password",
+        "tags": [
+          "Admin · Identity & Access"
+        ]
+      }
+    },
+    "/api/admin/users/{user_id}/role": {
+      "put": {
+        "description": "Change an account role as root administrator. Administrator authentication is required; existing cookie and legacy-header clients remain supported. Method: `PUT`; path: `/api/admin/users/{user_id}/role`.",
+        "operationId": "put_api_admin_users_by_user_id_role",
+        "parameters": [
+          {
+            "description": "user_id value supplied in the path component.",
+            "in": "path",
+            "name": "user_id",
+            "required": true,
+            "schema": {
+              "title": "User Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AdminAccountRoleRequest"
+              }
+            }
+          },
+          "required": false
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminAccountRole"
+                }
+              }
+            },
+            "description": "The operation completed successfully."
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is malformed or contains an unsupported value."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Authentication is required or the supplied credential has expired."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The authenticated principal is not allowed to perform this operation."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The requested resource is not available to this principal."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The resource is in conflict or the supplied revision is stale."
+          }
+        },
+        "security": [
+          {
+            "AdminSessionCookie": []
+          }
+        ],
+        "summary": "Change an account role as root administrator",
+        "tags": [
+          "Admin · Identity & Access"
+        ]
+      }
+    },
+    "/api/admin/users/{user_id}/subtitle-permissions": {
+      "put": {
+        "description": "Set subtitle permissions. Administrator authentication is required; existing cookie and legacy-header clients remain supported. Method: `PUT`; path: `/api/admin/users/{user_id}/subtitle-permissions`.",
+        "operationId": "put_api_admin_users_by_user_id_subtitle_permissions",
+        "parameters": [
+          {
+            "description": "user_id value supplied in the path component.",
+            "in": "path",
+            "name": "user_id",
+            "required": true,
+            "schema": {
+              "title": "User Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AdminSubtitlePermissionsRequest"
+              }
+            }
+          },
+          "required": false
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminSubtitlePermissions"
+                }
+              }
+            },
+            "description": "The operation completed successfully."
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is malformed or contains an unsupported value."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Authentication is required or the supplied credential has expired."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The authenticated principal is not allowed to perform this operation."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The requested resource is not available to this principal."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The resource is in conflict or the supplied revision is stale."
+          }
+        },
+        "security": [
+          {
+            "AdminSessionCookie": []
+          }
+        ],
+        "summary": "Set subtitle permissions",
         "tags": [
           "Admin · Identity & Access"
         ]
@@ -26911,6 +29953,86 @@
         ]
       }
     },
+    "/api/auth/device": {
+      "put": {
+        "description": "Update the current session's device label. This endpoint participates in regular-user authentication or capability-ticket issuance. Method: `PUT`; path: `/api/auth/device`.",
+        "operationId": "put_api_auth_device",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FlexibleObject"
+                }
+              }
+            },
+            "description": "The operation completed successfully."
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is malformed or contains an unsupported value."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Authentication is required or the supplied credential has expired."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The authenticated principal is not allowed to perform this operation."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The requested resource is not available to this principal."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The resource is in conflict or the supplied revision is stale."
+          }
+        },
+        "security": [
+          {
+            "UserBearerAuth": []
+          },
+          {
+            "UserSessionCookie": []
+          }
+        ],
+        "summary": "Update the current session's device label",
+        "tags": [
+          "Authentication"
+        ]
+      }
+    },
     "/api/auth/login": {
       "post": {
         "description": "Create a bearer session. This endpoint participates in regular-user authentication or capability-ticket issuance. Method: `POST`; path: `/api/auth/login`.",
@@ -27085,12 +30207,27 @@
           "401": {
             "content": {
               "application/json": {
+                "example": {
+                  "detail": {
+                    "accountId": "user-0001",
+                    "code": "SESSION_REVOKED",
+                    "serverInstanceId": "server-0001"
+                  }
+                },
                 "schema": {
                   "$ref": "#/components/schemas/ErrorResponse"
                 }
               }
             },
-            "description": "Authentication is required or the supplied credential has expired."
+            "description": "Authentication is required. A recognized access token or refresh cookie for a revoked session or disabled account can return SESSION_REVOKED with the account and server identity.",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "example": "no-store",
+                  "type": "string"
+                }
+              }
+            }
           },
           "404": {
             "content": {
@@ -28760,6 +31897,420 @@
           }
         ],
         "summary": "Get Bazarr subtitle status",
+        "tags": [
+          "Subtitles & Bazarr"
+        ]
+      }
+    },
+    "/api/catalog/items/{entity_id}/bazarr/upload": {
+      "post": {
+        "description": "Post /api/catalog/items/{entity_id}/bazarr/upload. The exact catalog media source is carried through the subtitle workflow; provider identity is not a library lookup key. Method: `POST`; path: `/api/catalog/items/{entity_id}/bazarr/upload`.",
+        "operationId": "post_api_catalog_items_by_entity_id_bazarr_upload",
+        "parameters": [
+          {
+            "description": "Stable catalog entity identifier.",
+            "example": "item-0001",
+            "in": "path",
+            "name": "entity_id",
+            "required": true,
+            "schema": {
+              "title": "Entity Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "file": {
+                    "format": "binary",
+                    "type": "string"
+                  },
+                  "forced": {
+                    "enum": [
+                      "true",
+                      "false"
+                    ],
+                    "type": "string"
+                  },
+                  "hi": {
+                    "enum": [
+                      "true",
+                      "false"
+                    ],
+                    "type": "string"
+                  },
+                  "language": {
+                    "type": "string"
+                  },
+                  "replace": {
+                    "enum": [
+                      "true",
+                      "false"
+                    ],
+                    "type": "string"
+                  },
+                  "sourceId": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "sourceId",
+                  "language",
+                  "forced",
+                  "hi",
+                  "file"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "description": "Submit one subtitle file for the selected source. A 202 response means queued, not confirmed available.",
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "example": {
+                  "operationId": "operation-0001",
+                  "sourceId": "source-0001",
+                  "state": "processing"
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/BazarrUploadResponse"
+                }
+              }
+            },
+            "description": "The write was submitted or its outcome is uncertain; availability is not yet confirmed."
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is malformed or contains an unsupported value."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Authentication is required or the supplied credential has expired."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The authenticated principal is not allowed to perform this operation."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The requested resource is not available to this principal."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "example": {
+                  "detail": {
+                    "code": "SUBTITLE_EXISTS",
+                    "message": "A subtitle already exists; replacement confirmation is required."
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "A collision may require an authorized, explicitly confirmed replacement; other conflicts may use a text detail."
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request body is too large."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request rate limit has been exceeded."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The required service or media tool is unavailable."
+          }
+        },
+        "security": [
+          {
+            "UserBearerAuth": []
+          },
+          {
+            "UserSessionCookie": []
+          }
+        ],
+        "summary": "Post /api/catalog/items/{entity_id}/bazarr/upload",
+        "tags": [
+          "Subtitles & Bazarr"
+        ]
+      }
+    },
+    "/api/catalog/items/{entity_id}/bazarr/upload/options": {
+      "get": {
+        "description": "Get /api/catalog/items/{entity_id}/bazarr/upload/options. The exact catalog media source is carried through the subtitle workflow; provider identity is not a library lookup key. Method: `GET`; path: `/api/catalog/items/{entity_id}/bazarr/upload/options`.",
+        "operationId": "get_api_catalog_items_by_entity_id_bazarr_upload_options",
+        "parameters": [
+          {
+            "description": "Stable catalog entity identifier.",
+            "example": "item-0001",
+            "in": "path",
+            "name": "entity_id",
+            "required": true,
+            "schema": {
+              "title": "Entity Id",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Playback source identifier selected during negotiation.",
+            "example": "source-0001",
+            "in": "query",
+            "name": "sourceId",
+            "required": true,
+            "schema": {
+              "title": "Sourceid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BazarrUploadOptionsResponse"
+                }
+              }
+            },
+            "description": "The operation completed successfully."
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is malformed or contains an unsupported value."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Authentication is required or the supplied credential has expired."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The authenticated principal is not allowed to perform this operation."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The requested resource is not available to this principal."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The resource is in conflict or the supplied revision is stale."
+          },
+          "502": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The upstream subtitle downloader request failed."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The required service or media tool is unavailable."
+          }
+        },
+        "security": [
+          {
+            "UserBearerAuth": []
+          },
+          {
+            "UserSessionCookie": []
+          }
+        ],
+        "summary": "Get /api/catalog/items/{entity_id}/bazarr/upload/options",
+        "tags": [
+          "Subtitles & Bazarr"
+        ]
+      }
+    },
+    "/api/catalog/items/{entity_id}/bazarr/upload/status": {
+      "get": {
+        "description": "Get /api/catalog/items/{entity_id}/bazarr/upload/status. The exact catalog media source is carried through the subtitle workflow; provider identity is not a library lookup key. Method: `GET`; path: `/api/catalog/items/{entity_id}/bazarr/upload/status`.",
+        "operationId": "get_api_catalog_items_by_entity_id_bazarr_upload_status",
+        "parameters": [
+          {
+            "description": "Stable catalog entity identifier.",
+            "example": "item-0001",
+            "in": "path",
+            "name": "entity_id",
+            "required": true,
+            "schema": {
+              "title": "Entity Id",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Playback source identifier selected during negotiation.",
+            "example": "source-0001",
+            "in": "query",
+            "name": "sourceId",
+            "required": true,
+            "schema": {
+              "title": "Sourceid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BazarrUploadResponse"
+                }
+              }
+            },
+            "description": "The operation completed successfully."
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is malformed or contains an unsupported value."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Authentication is required or the supplied credential has expired."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The authenticated principal is not allowed to perform this operation."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The requested resource is not available to this principal."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The required service or media tool is unavailable."
+          }
+        },
+        "security": [
+          {
+            "UserBearerAuth": []
+          },
+          {
+            "UserSessionCookie": []
+          }
+        ],
+        "summary": "Get /api/catalog/items/{entity_id}/bazarr/upload/status",
         "tags": [
           "Subtitles & Bazarr"
         ]

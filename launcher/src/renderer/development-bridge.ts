@@ -97,6 +97,8 @@ export function createDevelopmentBridge(): LauncherBridge {
         state: { ...state },
         credentials: null,
         firstRunPending: false,
+        installedUpdateAvailable: false,
+        updateInstallFailed: false,
       }),
     saveConfig: async (request) => ({
       config: {
@@ -117,6 +119,14 @@ export function createDevelopmentBridge(): LauncherBridge {
     hideWindow: async () => undefined,
     openPlayer: async () => undefined,
     openDashboard: async () => undefined,
+    checkForUpdates: async () => null,
+    openUpdateRelease: async () => undefined,
+    recoverStagedUpdate: async () => null,
+    downloadUpdate: async () => "setup",
+    cancelUpdateDownload: async () => undefined,
+    showDownloadedUpdate: async () => undefined,
+    installDownloadedUpdate: async () => undefined,
+    onUpdateDownloadProgress: () => () => undefined,
     chooseDirectory: async () => null,
     chooseExecutable: async () => null,
     openDataFolder: async () => undefined,

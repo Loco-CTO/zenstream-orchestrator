@@ -2,7 +2,6 @@
 
 import json
 import os
-import re
 import socket
 import subprocess
 import threading
@@ -26,13 +25,6 @@ HOP = {
     b"te",
     b"trailer",
 }
-
-
-def compatible(version: str) -> bool:
-    return version == __version__ or (
-        bool(re.fullmatch(r"\d+\.\d+\.\d+", version))
-        and version.rsplit(".", 1)[0] == __version__.rsplit(".", 1)[0]
-    )
 
 
 def route_player(backend, origin):
@@ -120,7 +112,7 @@ def _healthy(origin, version):
 @contextmanager
 def running_player(root: Path, server, player: Path):
     version = json.loads((player / "player.json").read_text())["version"]
-    if not compatible(version):
+    if version != __version__:
         raise ValueError(f"Web {version} is incompatible with server {__version__}")
     for asset in ("server.js", ".next/BUILD_ID", "public/sw.js", ".next/static"):
         if not (player / asset).exists():
@@ -157,7 +149,7 @@ def running_player(root: Path, server, player: Path):
         while not server.should_exit:
             if child.poll() is not None or time.monotonic() >= deadline:
                 raise RuntimeError(
-                    "Web startup failed. Restore the bundled player or repair the installation."
+                    "Web startup failed. Repair the ZenStream installation."
                 )
             if _healthy(origin, version):
                 break

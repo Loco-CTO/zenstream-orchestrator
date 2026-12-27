@@ -35,6 +35,7 @@ import type {
   PagedLogEntry,
   LogSource,
   SecretChange,
+  UpdateDownloadProgress,
 } from "../shared";
 
 import { FirstRunSetup } from "./FirstRunSetup";
@@ -268,6 +269,15 @@ export default function App() {
   const [startWithWindows, setStartWithWindows] = useState(false);
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
+  const [updateVersion, setUpdateVersion] = useState<string | null>(null);
+  const [checkingUpdates, setCheckingUpdates] = useState(false);
+  const [recoveringUpdate, setRecoveringUpdate] = useState(true);
+  const [downloadProgress, setDownloadProgress] =
+    useState<UpdateDownloadProgress | null>(null);
+  const [downloadingUpdate, setDownloadingUpdate] = useState(false);
+  const [downloadedUpdate, setDownloadedUpdate] = useState(false);
+  const [installedUpdateAvailable, setInstalledUpdateAvailable] =
+    useState(false);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
@@ -278,7 +288,22 @@ export default function App() {
     const stopOpenConfiguration = window.zenstreamLauncher.onOpenConfiguration(
       () => setTab("configuration"),
     );
+    window.zenstreamLauncher
+      .recoverStagedUpdate()
+      .then((update) => {
+        if (update) {
+          setUpdateVersion(update.version);
+          setDownloadedUpdate(true);
+          setNotice(
+            `Recovered the previously downloaded ${update.distribution === "portable" ? "portable" : "installer"} update. Its checksum was rechecked.`,
+          );
+        }
+      })
+      .catch(() => undefined)
+      .finally(() => setRecoveringUpdate(false));
     const stopState = window.zenstreamLauncher.onState(setState);
+    const stopUpdateProgress =
+      window.zenstreamLauncher.onUpdateDownloadProgress(setDownloadProgress);
     const stopCredentials =
       window.zenstreamLauncher.onCredentials(setCredentials);
     window.zenstreamLauncher
@@ -286,6 +311,11 @@ export default function App() {
       .then((initial) => {
         setConfig(initial.config);
         setFirstRunPending(initial.firstRunPending);
+        setInstalledUpdateAvailable(initial.installedUpdateAvailable);
+        if (initial.updateInstallFailed)
+          setError(
+            "The previous Launcher update did not finish. Check the current version before trying again.",
+          );
         setDraft(initial.config.environment);
         setStartWithWindows(initial.config.startWithWindows);
         setState(initial.state);
@@ -295,6 +325,7 @@ export default function App() {
     return () => {
       stopOpenConfiguration();
       stopState();
+      stopUpdateProgress();
       stopCredentials();
     };
   }, []);
@@ -445,6 +476,47 @@ export default function App() {
           </div>
         </div>
         <div className="header-actions">
+          {updateVersion ? (
+            <button
+              className="button secondary"
+              disabled={busy}
+              onClick={() =>
+                void run(() => window.zenstreamLauncher.openUpdateRelease())
+              }
+            >
+              <IconExternalLink size={17} />
+              Open v{updateVersion} release
+            </button>
+          ) : (
+            <button
+              className="button secondary"
+              disabled={busy || recoveringUpdate}
+              onClick={() =>
+                void run(async () => {
+                  setCheckingUpdates(true);
+                  try {
+                    const version =
+                      await window.zenstreamLauncher.checkForUpdates();
+                    setUpdateVersion(version);
+                    setNotice(
+                      version
+                        ? `Version ${version} is available. Open the release page to review the installer and portable downloads.`
+                        : "No newer compatible release was found.",
+                    );
+                  } finally {
+                    setCheckingUpdates(false);
+                  }
+                })
+              }
+            >
+              <IconRefresh size={17} />
+              {recoveringUpdate
+                ? "Checking saved update…"
+                : checkingUpdates
+                  ? "Checking for updates…"
+                  : "Check for updates"}
+            </button>
+          )}
           <button
             className="button secondary"
             disabled={state.status !== "running" || busy}
@@ -452,7 +524,7 @@ export default function App() {
               void run(() => window.zenstreamLauncher.openPlayer())
             }
           >
-            <IconExternalLink size={17} /> Open player
+            <IconExternalLink size={17} /> Open ZenStream
           </button>
           <button
             className="button secondary"
@@ -494,6 +566,98 @@ export default function App() {
         </div>
       </header>
 
+      {updateVersion && (
+        <section className="restart-notice" aria-live="polite">
+          <div>
+            <strong>Version {updateVersion} is available</strong>
+            <p>
+              The matching Windows download is checked against the release
+              checksum. The checksum is not a publisher signature; installation
+              is manual.
+            </p>
+            {downloadingUpdate && (
+              <p>
+                Downloading:{" "}
+                {downloadProgress
+                  ? `${(downloadProgress.received / 1024 / 1024).toFixed(1)} MB${downloadProgress.total ? ` of ${(downloadProgress.total / 1024 / 1024).toFixed(1)} MB` : ""}`
+                  : "Preparing…"}
+              </p>
+            )}
+          </div>
+          {downloadingUpdate ? (
+            <button
+              className="button secondary"
+              onClick={() =>
+                void window.zenstreamLauncher.cancelUpdateDownload()
+              }
+            >
+              Cancel download
+            </button>
+          ) : downloadedUpdate ? (
+            <div>
+              {installedUpdateAvailable && (
+                <>
+                  <p>
+                    Installing stops Orchestrator temporarily and reopens the
+                    Launcher.
+                  </p>
+                  <button
+                    className="button"
+                    disabled={busy}
+                    onClick={() =>
+                      void run(() =>
+                        window.zenstreamLauncher.installDownloadedUpdate(),
+                      )
+                    }
+                  >
+                    Install update
+                  </button>
+                </>
+              )}
+              <button
+                className="button secondary"
+                onClick={() =>
+                  void run(async () => {
+                    try {
+                      await window.zenstreamLauncher.showDownloadedUpdate();
+                    } catch (error) {
+                      setDownloadedUpdate(false);
+                      throw error;
+                    }
+                  })
+                }
+              >
+                Show download
+              </button>
+            </div>
+          ) : (
+            <button
+              className="button secondary"
+              disabled={busy}
+              onClick={() =>
+                void run(async () => {
+                  setDownloadingUpdate(true);
+                  setDownloadProgress(null);
+                  try {
+                    const distribution =
+                      await window.zenstreamLauncher.downloadUpdate();
+                    setDownloadedUpdate(true);
+                    setNotice(
+                      installedUpdateAvailable
+                        ? "The update is ready to install."
+                        : `The ${distribution === "portable" ? "portable" : "installer"} download is ready. Open its folder to install manually.`,
+                    );
+                  } finally {
+                    setDownloadingUpdate(false);
+                  }
+                })
+              }
+            >
+              Download update
+            </button>
+          )}
+        </section>
+      )}
       <section className="status-strip" aria-live="polite">
         <span className={`status-dot ${state.status}`} />
         <div>

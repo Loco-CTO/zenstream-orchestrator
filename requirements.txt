@@ -1,4 +1,5 @@
 fastapi>=0.168.3
+python-multipart>=0.0.20
 uvicorn[standard]>=0.58.0
 websockets>=17.4
 python-dotenv>=1.2.4

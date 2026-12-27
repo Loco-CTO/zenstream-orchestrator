@@ -50,13 +50,15 @@ class Invite:
         if not token:
             return False
         rows = self._db.read_execute(
-            "SELECT max_uses,used_uses,expires_at FROM invites WHERE url IN (?,?) LIMIT 1",
+            "SELECT max_uses,used_uses,expires_at,revoked_at FROM invites WHERE url IN (?,?) LIMIT 1",
             (token, _digest(token)),
         )
         if not rows:
             return False
-        max_uses, used_uses, expires_at = rows[0]
-        return self._usable(max_uses, int(used_uses or 0), expires_at)
+        max_uses, used_uses, expires_at, revoked_at = rows[0]
+        return not revoked_at and self._usable(
+            max_uses, int(used_uses or 0), expires_at
+        )
 
     def create(
         self,
@@ -113,7 +115,7 @@ class Invite:
 
     def list(self) -> list[dict]:
         rows = self._db.read_execute(
-            "SELECT i.id,i.url,i.max_uses,i.used_uses,i.expires_at,i.created_at,"
+            "SELECT i.id,i.url,i.max_uses,i.used_uses,i.expires_at,i.created_at,i.revoked_at,"
             "a.library_id,l.name "
             "FROM invites i "
             "LEFT JOIN invite_library_access a ON a.invite_id=i.id "
@@ -128,6 +130,7 @@ class Invite:
             used_uses,
             expires_at,
             created_at,
+            revoked_at,
             library_id,
             library_name,
         ) in rows:
@@ -140,6 +143,7 @@ class Invite:
                     "usedUses": int(used_uses or 0),
                     "expiresAt": expires_at,
                     "createdAt": created_at,
+                    "revokedAt": revoked_at,
                     "libraryIds": [],
                     "libraries": [],
                 },
@@ -150,7 +154,9 @@ class Invite:
                     {"id": library_id, "name": library_name or library_id}
                 )
         for value in values.values():
-            if not self._usable(
+            if value["revokedAt"]:
+                value["status"] = "revoked"
+            elif not self._usable(
                 value["maxUses"], value["usedUses"], value["expiresAt"]
             ):
                 value["status"] = (
@@ -164,7 +170,10 @@ class Invite:
 
     def delete(self, invite_id: str) -> bool:
         with self._db.transaction() as cursor:
-            cursor.execute("DELETE FROM invites WHERE id=?", (str(invite_id).strip(),))
+            cursor.execute(
+                "UPDATE invites SET revoked_at=COALESCE(revoked_at,?) WHERE id=?",
+                (_iso(), str(invite_id).strip()),
+            )
             return cursor.rowcount == 1
 
     def register(self, token: str, username: str, password: str) -> dict:
@@ -180,14 +189,14 @@ class Invite:
 
         with self._db.transaction() as cursor:
             row = cursor.execute(
-                "SELECT id,max_uses,used_uses,expires_at FROM invites WHERE url=? LIMIT 1",
+                "SELECT id,max_uses,used_uses,expires_at,revoked_at FROM invites WHERE url=? LIMIT 1",
                 (_digest(token),),
             ).fetchone()
             if not row:
                 raise PermissionError("Invalid invite.")
-            invite_id, max_uses, used_uses, expires_at = row
+            invite_id, max_uses, used_uses, expires_at, revoked_at = row
             used_uses = int(used_uses or 0)
-            if not self._usable(max_uses, used_uses, expires_at):
+            if revoked_at or not self._usable(max_uses, used_uses, expires_at):
                 raise PermissionError("Invalid invite.")
             library_ids = [
                 value[0]

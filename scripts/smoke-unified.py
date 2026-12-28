@@ -182,6 +182,16 @@ def smoke(args, tmp):
                 "PATCH",
             )
         else:
+            # Registration signs the viewer in. Restore the owner session before
+            # exercising an administrator-only endpoint.
+            check(
+                api(
+                    "admin/login",
+                    {"username": payload["username"], "password": payload["password"]},
+                )["username"]
+                == payload["username"],
+                "Administrator sign-in failed",
+            )
             api("admin/metadata/providers/netease", {"enabled": True}, "PUT")
         marker = metadata / ".zenstream-instance"
         identity = marker.read_text().strip()

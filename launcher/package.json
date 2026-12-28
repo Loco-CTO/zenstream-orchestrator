@@ -15,7 +15,8 @@
     "test:coverage": "vitest run --coverage",
     "lint": "npm run typecheck && prettier --check .",
     "lint:fix": "prettier --write .",
-    "pack:windows": "powershell -NoProfile -ExecutionPolicy Bypass -File ../scripts/pack-windows.ps1"
+    "pack:windows": "powershell -NoProfile -ExecutionPolicy Bypass -File ../scripts/pack-windows.ps1",
+    "check:dependencies": "npm ls --all --parseable"
   },
   "dependencies": {
     "@tabler/icons-react": "^3.62.0",
@@ -92,5 +93,10 @@
       "artifactName": "ZenStream-Orchestrator-Portable-${version}-${arch}.${ext}",
       "requestExecutionLevel": "user"
     }
+  },
+  "packageManager": "npm@11.8.0",
+  "engines": {
+    "node": "26.15.1",
+    "npm": "11.8.0"
   }
 }

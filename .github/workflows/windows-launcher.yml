@@ -50,11 +50,13 @@ jobs:
 
       - uses: actions/setup-node@v7
         with:
-          node-version: 24
+          node-version-file: .node-version
           cache: npm
           cache-dependency-path: |
             frontend/package-lock.json
             launcher/package-lock.json
+      - name: Set up npm
+        run: npm install --global npm@11.8.0
       - uses: actions/setup-python@v7
         with:
           python-version: "3.14"

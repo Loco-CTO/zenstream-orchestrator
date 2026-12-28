@@ -1,10 +1,11 @@
 # syntax=docker/dockerfile:1
 
-FROM node:26-slim AS dashboard-build
+FROM node:26.15.1-slim AS dashboard-build
+RUN npm install --global npm@11.8.0
 WORKDIR /frontend
 COPY frontend/package.json frontend/package-lock.json ./
 RUN --mount=type=cache,target=/root/.npm \
-    npm ci --ignore-scripts --no-audit --no-fund
+    npm ci --strict-peer-deps --ignore-scripts --no-audit --no-fund
 COPY frontend/ ./
 RUN npm run build && test -f /frontend/out/web/login/index.html
 
@@ -18,6 +19,7 @@ COPY requirements.txt ./
 RUN apt-get update && apt-get install -y --no-install-recommends ffmpeg g++ && \
     ffmpeg -hide_banner -muxers 2>&1 | grep -q chromaprint && \
     pip install --no-cache-dir -r requirements.txt && \
+    python -m pip check && \
     apt-get purge -y --auto-remove g++ && \
     rm -rf /var/lib/apt/lists/*
 COPY alembic.ini ./

@@ -6,10 +6,12 @@
 		"dev": "next dev --turbopack",
 		"build": "next build",
 		"start": "next start",
-		"lint": "next lint",
+		"lint": "eslint .",
 		"lint:fix": "eslint . --fix",
 		"format": "prettier --write \"**/*.{ts,tsx,js,mjs,json,css,md}\"",
-		"format:check": "prettier --check \"**/*.{ts,tsx,js,mjs,json,css,md}\""
+		"format:check": "prettier --check \"**/*.{ts,tsx,js,mjs,json,css,md}\"",
+		"check:dependencies": "npm ls --all --parseable",
+		"typecheck": "tsc --noEmit"
 	},
 	"dependencies": {
 		"@fontsource/dm-mono": "^5.3.1",
@@ -28,11 +30,16 @@
 		"@types/prismjs": "^1.26.6",
 		"@types/react": "^19",
 		"@types/react-dom": "^19",
-		"eslint": "^10",
+		"eslint": "9.39.5",
 		"eslint-config-next": "16.5.3",
 		"postcss": "^8",
 		"prettier": "3.10.3",
 		"tailwindcss": "^4.3.4",
-		"typescript": "7.1.2"
+		"typescript": "6.0.3"
+	},
+	"packageManager": "npm@11.8.0",
+	"engines": {
+		"node": "26.15.1",
+		"npm": "11.8.0"
 	}
 }

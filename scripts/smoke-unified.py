@@ -18,6 +18,13 @@ def check(condition, message):
         raise RuntimeError(message)
 
 
+def cookie_client():
+    return urllib.request.build_opener(
+        urllib.request.ProxyHandler({}),
+        urllib.request.HTTPCookieProcessor(http.cookiejar.CookieJar()),
+    )
+
+
 def smoke(args, tmp):
     media = tmp / "media"
     metadata = tmp / "metadata"
@@ -102,10 +109,7 @@ def smoke(args, tmp):
             "--no-build" if args.images else "--build",
         )
         origin = "http://" + compose("port", "gateway", "8080")
-        client = urllib.request.build_opener(
-            urllib.request.ProxyHandler({}),
-            urllib.request.HTTPCookieProcessor(http.cookiejar.CookieJar()),
-        )
+        client = cookie_client()
 
         def get(path, body=None, method=None):
             request = urllib.request.Request(
@@ -168,12 +172,16 @@ def smoke(args, tmp):
         api("admin/setup/complete", {})
         invite = api("admin/invites", {"libraryIds": [api("admin/libraries")[0]["id"]]})
         viewer = {"username": "viewer", "password": secrets.token_urlsafe(24)}
+        # Registration sets the viewer's session cookie. Keep the owner session
+        # separate for the administrator checks that follow.
+        owner_client, client = client, cookie_client()
         api("user/register", {"invite": invite["token"], **viewer})
         if args.previous_api:
             # Phase 5 registration did not populate access_expires_at.
             api("auth/browser-login", viewer)
         offline = api("offline/capabilities")
         check(offline["contractVersion"] == "offline-v1", "Missing offline contract")
+        client = owner_client
         if args.previous_api:
             revision = api("admin/settings")["revision"]
             api(

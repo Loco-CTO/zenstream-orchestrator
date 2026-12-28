@@ -239,46 +239,53 @@ export default function PlaybackPage() {
 			<ConfirmDialog
 				open={confirmClear}
 				title={`Delete all trickplay data from ${scopeLabel}?`}
-				description="This removes cached trickplay records, sprite sheets, and generated cache directories for the selected scope. Library configuration, catalog data, source fingerprints, and media files remain untouched."
-				confirmLabel="Delete all trickplay data"
+				description={tr(
+					"This removes cached trickplay records, sprite sheets, and generated cache directories for the selected scope. Library configuration, catalog data, source fingerprints, and media files remain untouched.",
+				)}
+				confirmLabel={tr("Delete all trickplay data")}
 				destructive
 				busy={clearing}
 				onClose={() => setConfirmClear(false)}
 				onConfirm={() => void clearTrickplay()}
 			/>
 			<PageHeader
-				title="Playback"
-				description="Set the server capacity available to HLS transcodes and timeline preview extraction."
+				title={tr("Playback")}
+				description={tr(
+					"Set the server capacity available to HLS transcodes and timeline preview extraction.",
+				)}
 				actions={
 					<button
 						onClick={() => session && void load(session)}
 						className="material-icon-button"
-						aria-label="Refresh playback settings"
-						title="Refresh playback settings"
+						aria-label={tr("Refresh playback settings")}
+						title={tr("Refresh playback settings")}
 					>
 						<IconRefresh size={17} />
 					</button>
 				}
 			/>
-			{message && <StatusMessage>{message}</StatusMessage>}
+			{message && <StatusMessage>{tr(message)}</StatusMessage>}
 			<SurfaceCard className="mt-7 p-6">
 				<div className="flex items-start justify-between gap-4">
 					<div>
-						<h2 className="text-xl font-bold">Transcoding limits</h2>
+						<h2 className="text-xl font-bold">{tr("Transcoding limits")}</h2>
 						<p className="mt-3 text-sm leading-6 console-muted">
-							Limit concurrent FFmpeg sessions to keep the server responsive. Enter 0
-							for unlimited. Direct play and remux sessions do not count against these
-							limits.
+							{tr(
+								"Limit concurrent FFmpeg sessions to keep the server responsive. Enter 0 for unlimited. Direct play and remux sessions do not count against these limits.",
+							)}
 						</p>
 					</div>
 					<IconPlayerPlay className="text-[#5ee3d8]" size={22} />
 				</div>
 				<form onSubmit={save} className="mt-6 space-y-5">
 					<label className="block">
-						<span className="text-sm font-semibold">Maximum global transcodes</span>
+						<span className="text-sm font-semibold">
+							{tr("Maximum global transcodes")}
+						</span>
 						<span className="mt-1 block text-xs console-muted">
-							Maximum number of active FFmpeg playback sessions across all users; 0 is
-							unlimited.
+							{tr(
+								"Maximum number of active FFmpeg playback sessions across all users; 0 is unlimited.",
+							)}
 						</span>
 						<input
 							type="number"
@@ -297,11 +304,12 @@ export default function PlaybackPage() {
 					</label>
 					<label className="block">
 						<span className="text-sm font-semibold">
-							Trickplay FFmpeg threads per process
+							{tr("Trickplay FFmpeg threads per process")}
 						</span>
 						<span className="mt-1 block text-xs console-muted">
-							Explicit per-process FFmpeg threads; 0 lets FFmpeg choose automatically.
-							Total pressure is approximately workers × threads.
+							{tr(
+								"Explicit per-process FFmpeg threads; 0 lets FFmpeg choose automatically. Total pressure is approximately workers × threads.",
+							)}
 						</span>
 						<input
 							type="number"
@@ -319,9 +327,11 @@ export default function PlaybackPage() {
 						/>
 					</label>
 					<label className="block">
-						<span className="text-sm font-semibold">Trickplay workers</span>
+						<span className="text-sm font-semibold">{tr("Trickplay workers")}</span>
 						<span className="mt-1 block text-xs console-muted">
-							Maximum concurrent FFmpeg trickplay extractions. Use 1–64 workers.
+							{tr(
+								"Maximum concurrent FFmpeg trickplay extractions. Use 1–64 workers.",
+							)}
 						</span>
 						<input
 							type="number"
@@ -339,10 +349,13 @@ export default function PlaybackPage() {
 						/>
 					</label>
 					<label className="block">
-						<span className="text-sm font-semibold">Maximum transcodes per user</span>
+						<span className="text-sm font-semibold">
+							{tr("Maximum transcodes per user")}
+						</span>
 						<span className="mt-1 block text-xs console-muted">
-							Prevents one account from using all global transcoding capacity; 0 is
-							unlimited.
+							{tr(
+								"Prevents one account from using all global transcoding capacity; 0 is unlimited.",
+							)}
 						</span>
 						<input
 							type="number"
@@ -365,7 +378,7 @@ export default function PlaybackPage() {
 							disabled={loading || saving || !trickplaySettingsAreValid}
 							className="console-button rounded-xl px-4 py-3 text-sm font-semibold disabled:opacity-40"
 						>
-							{saving ? "Saving…" : "Save playback limits"}
+							{saving ? tr("Saving…") : "Save playback limits"}
 						</button>
 					</div>
 				</form>
@@ -373,19 +386,20 @@ export default function PlaybackPage() {
 			<SurfaceCard className="mt-5 p-6">
 				<div className="flex items-start justify-between gap-4">
 					<div>
-						<h2 className="text-xl font-bold">Timeline previews</h2>
+						<h2 className="text-xl font-bold">{tr("Timeline previews")}</h2>
 						<p className="mt-3 text-sm leading-6 console-muted">
-							Choose the size of each extracted timeline-preview frame. Frames are
-							always 16:9; narrower source media is fitted fully inside a black frame.
+							{tr(
+								"Choose the size of each extracted timeline-preview frame. Frames are always 16:9; narrower source media is fitted fully inside a black frame.",
+							)}
 						</p>
 					</div>
 					<IconPhoto className="text-[#5ee3d8]" size={22} />
 				</div>
 				<form onSubmit={save} className="mt-6 space-y-5">
 					<label className="block">
-						<span className="text-sm font-semibold">Frame width</span>
+						<span className="text-sm font-semibold">{tr("Frame width")}</span>
 						<span className="mt-1 block text-xs console-muted">
-							Frame height is locked to 16:9: {trickplayFrameWidth} ×{" "}
+							{tr("Frame height is locked to 16:9:")} {trickplayFrameWidth} ×{" "}
 							{trickplayFrameHeight} px.
 						</span>
 						<input
@@ -404,7 +418,7 @@ export default function PlaybackPage() {
 						/>
 					</label>
 					<div>
-						<span className="text-sm font-semibold">Presets</span>
+						<span className="text-sm font-semibold">{tr("Presets")}</span>
 						<div className="mt-3 flex flex-wrap gap-2">
 							{[160, 320, 640].map((width) => (
 								<button
@@ -424,10 +438,11 @@ export default function PlaybackPage() {
 						</div>
 					</div>
 					<label className="block">
-						<span className="text-sm font-semibold">Frame interval</span>
+						<span className="text-sm font-semibold">{tr("Frame interval")}</span>
 						<span className="mt-1 block text-xs console-muted">
-							Seconds between extracted frames. Shorter intervals make seeking previews
-							more precise and use more storage.
+							{tr(
+								"Seconds between extracted frames. Shorter intervals make seeking previews more precise and use more storage.",
+							)}
 						</span>
 						<input
 							type="number"
@@ -450,7 +465,7 @@ export default function PlaybackPage() {
 							disabled={loading || saving || !trickplaySettingsAreValid}
 							className="console-button rounded-xl px-4 py-3 text-sm font-semibold disabled:opacity-40"
 						>
-							{saving ? "Saving…" : "Save timeline preview settings"}
+							{saving ? tr("Saving…") : "Save timeline preview settings"}
 						</button>
 					</div>
 				</form>
@@ -458,25 +473,25 @@ export default function PlaybackPage() {
 			<SurfaceCard className="mt-5 p-6">
 				<div className="flex items-start justify-between gap-4">
 					<div>
-						<h2 className="text-xl font-bold">Trickplay cache</h2>
+						<h2 className="text-xl font-bold">{tr("Trickplay cache")}</h2>
 						<p className="mt-3 text-sm leading-6 console-muted">
-							Delete generated timeline-preview data without changing the configured
-							library or any media files. The next scheduled or manual extraction
-							rebuilds the cache.
+							{tr(
+								"Delete generated timeline-preview data without changing the configured library or any media files. The next scheduled or manual extraction rebuilds the cache.",
+							)}
 						</p>
 					</div>
 					<IconTrash className="text-red-200" size={22} />
 				</div>
 				<div className="mt-6 flex flex-col gap-5 sm:flex-row sm:items-end">
 					<label className="block flex-1 text-sm">
-						<span className="font-semibold">Library</span>
+						<span className="font-semibold">{tr("Library")}</span>
 						<select
 							value={libraryId}
 							disabled={clearing}
 							onChange={(event) => setLibraryId(event.target.value)}
 							className="console-input mt-2 h-11 w-full rounded-xl px-4 text-sm outline-none disabled:opacity-50"
 						>
-							<option value="">All movie and TV libraries</option>
+							<option value="">{tr("All movie and TV libraries")}</option>
 							{libraries.map((library) => (
 								<option key={library.id} value={library.id}>
 									{library.name}
@@ -491,7 +506,7 @@ export default function PlaybackPage() {
 						className="flex h-11 items-center justify-center gap-2 rounded-xl border border-red-400/30 px-4 text-sm font-semibold text-red-200 hover:bg-red-400/10 disabled:opacity-50"
 					>
 						<IconTrash size={16} />
-						Delete all trickplay data
+						{tr("Delete all trickplay data")}
 					</button>
 				</div>
 			</SurfaceCard>

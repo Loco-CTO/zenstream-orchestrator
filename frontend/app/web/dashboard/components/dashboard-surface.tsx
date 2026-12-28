@@ -1,4 +1,5 @@
 "use client";
+import { useAdminTranslation } from "../../../admin/use-admin-translation";
 
 import { ReactNode, useEffect, useRef } from "react";
 import { IconX } from "@tabler/icons-react";
@@ -16,6 +17,7 @@ export function DashboardModal({
 	children: ReactNode;
 	closeDisabled?: boolean;
 }) {
+	const tr = useAdminTranslation();
 	useEffect(() => {
 		if (!open || closeDisabled) return;
 		const closeOnEscape = (event: KeyboardEvent) => {
@@ -44,7 +46,7 @@ export function DashboardModal({
 			<div
 				role="dialog"
 				aria-modal="true"
-				aria-label={title}
+				aria-label={tr(title)}
 				style={{
 					width: "100%",
 					maxWidth: 440,
@@ -66,13 +68,13 @@ export function DashboardModal({
 					}}
 				>
 					<h2 style={{ margin: 0, fontSize: 16, color: "#fff", fontWeight: 600 }}>
-						{title}
+						{tr(title)}
 					</h2>
 					<button
 						type="button"
 						disabled={closeDisabled}
 						onClick={onClose}
-						aria-label="Close"
+						aria-label={tr("Close")}
 						style={{
 							background: "none",
 							border: 0,
@@ -98,6 +100,7 @@ export function PageHeader({
 	description?: string;
 	actions?: ReactNode;
 }) {
+	const tr = useAdminTranslation();
 	return (
 		<header
 			style={{
@@ -119,7 +122,7 @@ export function PageHeader({
 						letterSpacing: "-0.02em",
 					}}
 				>
-					{title}
+					{tr(title)}
 				</h1>
 				{description && (
 					<p
@@ -130,7 +133,7 @@ export function PageHeader({
 							lineHeight: 1.5,
 						}}
 					>
-						{description}
+						{tr(description)}
 					</p>
 				)}
 			</div>
@@ -176,6 +179,7 @@ export function SectionHeader({
 	title: string;
 	action?: ReactNode;
 }) {
+	const tr = useAdminTranslation();
 	return (
 		<div
 			style={{
@@ -196,7 +200,7 @@ export function SectionHeader({
 						color: "#fff",
 					}}
 				>
-					{title}
+					{tr(title)}
 				</h2>
 			</div>
 			{action}
@@ -205,6 +209,7 @@ export function SectionHeader({
 }
 
 export function StatusMessage({ children }: { children: ReactNode }) {
+	const tr = useAdminTranslation();
 	return (
 		<p
 			style={{
@@ -217,12 +222,13 @@ export function StatusMessage({ children }: { children: ReactNode }) {
 				color: "#d8fffb",
 			}}
 		>
-			{children}
+			{typeof children === "string" ? tr(children) : children}
 		</p>
 	);
 }
 
 export function EmptyState({ children }: { children: ReactNode }) {
+	const tr = useAdminTranslation();
 	return (
 		<div
 			style={{
@@ -232,7 +238,7 @@ export function EmptyState({ children }: { children: ReactNode }) {
 				color: "#666",
 			}}
 		>
-			{children}
+			{typeof children === "string" ? tr(children) : children}
 		</div>
 	);
 }
@@ -256,6 +262,7 @@ export function ConfirmDialog({
 	onClose: () => void;
 	onConfirm: () => void;
 }) {
+	const tr = useAdminTranslation();
 	const cancelRef = useRef<HTMLButtonElement>(null);
 
 	useEffect(() => {
@@ -265,9 +272,9 @@ export function ConfirmDialog({
 
 	if (!open) return null;
 	return (
-		<DashboardModal open onClose={onClose} title={title} closeDisabled={busy}>
+		<DashboardModal open onClose={onClose} title={tr(title)} closeDisabled={busy}>
 			<div>
-				<p className="text-sm leading-6 console-muted">{description}</p>
+				<p className="text-sm leading-6 console-muted">{tr(description)}</p>
 				<div className="mt-7 flex flex-col-reverse gap-3 sm:flex-row sm:justify-end">
 					<button
 						ref={cancelRef}
@@ -276,7 +283,7 @@ export function ConfirmDialog({
 						onClick={onClose}
 						className="material-icon-button h-11 px-4 text-sm font-semibold"
 					>
-						Cancel
+						{tr("Cancel")}
 					</button>
 					<button
 						type="button"
@@ -284,7 +291,7 @@ export function ConfirmDialog({
 						onClick={onConfirm}
 						className={`${destructive ? "dashboard-danger-button" : "console-button"} h-11 rounded-xl px-4 text-sm font-semibold disabled:opacity-60`}
 					>
-						{busy ? "Working…" : confirmLabel}
+						{busy ? tr("Working…") : tr(confirmLabel)}
 					</button>
 				</div>
 			</div>

@@ -1,4 +1,5 @@
 "use client";
+import { useAdminTranslation } from "../../../admin/use-admin-translation";
 
 import { FormEvent, useEffect, useMemo, useState } from "react";
 import {
@@ -82,6 +83,7 @@ function mergeSettings(
 }
 
 export default function CalendarSettingsPage() {
+	const tr = useAdminTranslation();
 	const [session, setSession] = useState<Session | null>(null);
 	const [services, setServices] = useState<Record<Provider, ServiceSettings>>({
 		sonarr: DEFAULTS.sonarr,
@@ -201,23 +203,25 @@ export default function CalendarSettingsPage() {
 	return (
 		<div className="max-w-4xl">
 			<PageHeader
-				title="Calendar"
-				description="Connect Sonarr and Radarr to show upcoming releases beside your catalog media."
+				title={tr("Calendar")}
+				description={tr(
+					"Connect Sonarr and Radarr to show upcoming releases beside your catalog media.",
+				)}
 				actions={
 					<button
 						onClick={() => session && void load(session)}
 						className="material-icon-button"
-						aria-label="Refresh calendar settings"
-						title="Refresh calendar settings"
+						aria-label={tr("Refresh calendar settings")}
+						title={tr("Refresh calendar settings")}
 					>
 						<IconRefresh size={17} />
 					</button>
 				}
 			/>
-			{message && <StatusMessage>{message}</StatusMessage>}
+			{message && <StatusMessage>{tr(message)}</StatusMessage>}
 			{loading ? (
 				<SurfaceCard className="mt-7 p-6 console-muted">
-					Loading calendar settings…
+					{tr("Loading calendar settings…")}
 				</SurfaceCard>
 			) : (
 				<div className="mt-7 grid gap-5 xl:grid-cols-2">
@@ -266,6 +270,7 @@ function ServiceCard({
 	onSave: (event: FormEvent, provider: Provider) => void;
 	onRemove: (provider: Provider) => void;
 }) {
+	const tr = useAdminTranslation();
 	const isSonarr = provider === "sonarr";
 	const Icon = isSonarr ? IconDeviceTv : IconMovie;
 	const title = isSonarr ? "Sonarr" : "Radarr";
@@ -291,7 +296,7 @@ function ServiceCard({
 				</div>
 				{service.validatedAt && (
 					<span className="rounded-full bg-emerald-400/10 px-2.5 py-1 text-[11px] font-semibold text-emerald-300">
-						Connected
+						{tr("Connected")}
 					</span>
 				)}
 			</div>
@@ -300,7 +305,7 @@ function ServiceCard({
 				className="mt-6 space-y-4"
 			>
 				<label className="block">
-					<span className="text-sm font-semibold">Address</span>
+					<span className="text-sm font-semibold">{tr("Address")}</span>
 					<input
 						value={service.address}
 						onChange={(event) => onChange(provider, { address: event.target.value })}
@@ -310,7 +315,7 @@ function ServiceCard({
 				</label>
 				<div className="grid gap-4 sm:grid-cols-[120px_1fr]">
 					<label className="block">
-						<span className="text-sm font-semibold">Port</span>
+						<span className="text-sm font-semibold">{tr("Port")}</span>
 						<input
 							type="number"
 							min={1}
@@ -323,7 +328,7 @@ function ServiceCard({
 						/>
 					</label>
 					<label className="block">
-						<span className="text-sm font-semibold">Base URL</span>
+						<span className="text-sm font-semibold">{tr("Base URL")}</span>
 						<input
 							value={service.baseUrl}
 							onChange={(event) => onChange(provider, { baseUrl: event.target.value })}
@@ -334,7 +339,7 @@ function ServiceCard({
 				</div>
 				{isSonarr && (
 					<label className="block">
-						<span className="text-sm font-semibold">Sonarr API version</span>
+						<span className="text-sm font-semibold">{tr("Sonarr API version")}</span>
 						<select
 							value={service.apiVersion}
 							onChange={(event) =>
@@ -348,7 +353,7 @@ function ServiceCard({
 							<option value="v5">v5</option>
 						</select>
 						<span className="mt-2 block text-xs console-muted">
-							Calendar sync uses only the selected Sonarr API version.
+							{tr("Calendar sync uses only the selected Sonarr API version.")}
 						</span>
 					</label>
 				)}
@@ -358,10 +363,10 @@ function ServiceCard({
 						checked={service.useSsl}
 						onChange={(event) => onChange(provider, { useSsl: event.target.checked })}
 					/>
-					Use SSL / HTTPS
+					{tr("Use SSL / HTTPS")}
 				</label>
 				<label className="block">
-					<span className="text-sm font-semibold">API key</span>
+					<span className="text-sm font-semibold">{tr("API key")}</span>
 					<input
 						type="password"
 						value={service.apiKey}
@@ -376,7 +381,7 @@ function ServiceCard({
 					/>
 				</label>
 				<label className="block">
-					<span className="text-sm font-semibold">ZenStream library</span>
+					<span className="text-sm font-semibold">{tr("ZenStream library")}</span>
 					<select
 						value={service.libraryId}
 						onChange={(event) =>
@@ -384,7 +389,7 @@ function ServiceCard({
 						}
 						className="console-input mt-2 h-11 w-full rounded-xl px-4 text-sm outline-none"
 					>
-						<option value="">Choose a library</option>
+						<option value="">{tr("Choose a library")}</option>
 						{libraries.map((library) => (
 							<option key={library.id} value={library.id}>
 								{library.name}
@@ -393,7 +398,7 @@ function ServiceCard({
 					</select>
 					{selectedLibrary && (
 						<span className="mt-2 block text-xs console-muted">
-							Calendar events are visible only to users granted this library.
+							{tr("Calendar events are visible only to users granted this library.")}
 						</span>
 					)}
 				</label>
@@ -416,7 +421,7 @@ function ServiceCard({
 						</span>
 					) : (
 						<span className="text-xs console-muted">
-							Daily sync at 03:00; future metadata refetch at 04:00.
+							{tr("Daily sync at 03:00; future metadata refetch at 04:00.")}
 						</span>
 					)}
 					<div className="flex items-center gap-2">
@@ -436,7 +441,7 @@ function ServiceCard({
 							disabled={saving}
 							className="console-button-primary rounded-xl px-4 py-2 text-sm font-semibold"
 						>
-							{saving ? "Saving…" : "Save settings"}
+							{saving ? tr("Saving…") : "Save settings"}
 						</button>
 					</div>
 				</div>

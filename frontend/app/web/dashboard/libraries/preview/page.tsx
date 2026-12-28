@@ -1,4 +1,5 @@
 "use client";
+import { useAdminTranslation } from "../../../../admin/use-admin-translation";
 
 import Link from "next/link";
 import { Suspense, useCallback, useEffect, useRef, useState } from "react";
@@ -133,6 +134,7 @@ const artworkTypes: ArtworkType[] = ["Primary", "Backdrop", "Logo", "Banner"];
 const pageSize = 30;
 
 function LibraryViewPage() {
+	const tr = useAdminTranslation();
 	const params = useSearchParams();
 	const router = useRouter();
 	const pathname = usePathname();
@@ -431,7 +433,7 @@ function LibraryViewPage() {
 	if (!libraryId)
 		return (
 			<div className="dashboard-card p-8 text-sm material-muted">
-				Choose a library from the Libraries tab.
+				{tr("Choose a library from the Libraries tab.")}
 			</div>
 		);
 	return (
@@ -442,11 +444,11 @@ function LibraryViewPage() {
 						<div>
 							<Link href="/admin/libraries" className="material-back">
 								<IconArrowLeft size={15} />
-								Libraries
+								{tr("Libraries")}
 							</Link>
 							<div className="mt-4 flex items-center gap-3">
 								<h1 className="text-3xl font-semibold tracking-tight">
-									{libraryName || "Library"}
+									{libraryName || tr("Library")}
 								</h1>
 								<button
 									onClick={() => load(session, parent, page)}
@@ -467,15 +469,15 @@ function LibraryViewPage() {
 								<input
 									value={searchInput}
 									onChange={(event) => setSearchInput(event.target.value)}
-									placeholder="Search library"
-									aria-label="Search library"
+									placeholder={tr("Search library")}
+									aria-label={tr("Search library")}
 									className="min-w-0 flex-1 bg-transparent text-sm outline-none"
 								/>
 								{searchInput && (
 									<button
 										type="button"
 										onClick={() => setSearchInput("")}
-										aria-label="Clear search"
+										aria-label={tr("Clear search")}
 										className="material-muted transition hover:text-white"
 									>
 										<IconX size={15} />
@@ -499,10 +501,10 @@ function LibraryViewPage() {
 									setItems([]);
 								}}
 								className="material-input h-11 rounded-lg px-3 text-sm outline-none"
-								aria-label="Metadata language"
+								aria-label={tr("Metadata language")}
 							>
 								<option value="" disabled>
-									Select language
+									{tr("Select language")}
 								</option>
 								{locales.map((value) => (
 									<option key={value} value={value}>
@@ -523,24 +525,24 @@ function LibraryViewPage() {
 							className="material-back mt-5"
 						>
 							<IconArrowLeft size={15} />
-							Back to library
+							{tr("Back to library")}
 						</button>
 					)}
 					{error && (
 						<div className="dashboard-alert material-alert mt-6" role="alert">
 							<IconAlertCircle size={18} />
-							<span className="flex-1">{error}</span>
+							<span className="flex-1">{tr(error)}</span>
 							<button
 								onClick={() => void load(session, parent, page)}
 								className="material-text-button"
 							>
-								Retry
+								{tr("Retry")}
 							</button>
 						</div>
 					)}
 					{loading && !items.length && !error && (
 						<div className="dashboard-card mt-7 p-8 text-sm material-muted">
-							Loading entries…
+							{tr("Loading entries…")}
 						</div>
 					)}
 					{!error && (
@@ -582,7 +584,7 @@ function LibraryViewPage() {
 											router.push(`${pathname}?${next.toString()}`);
 										}}
 										className="material-icon-button disabled:opacity-30"
-										aria-label="Previous page"
+										aria-label={tr("Previous page")}
 									>
 										<IconChevronLeft size={16} />
 									</button>
@@ -596,7 +598,7 @@ function LibraryViewPage() {
 											router.push(`${pathname}?${next.toString()}`);
 										}}
 										className="material-icon-button disabled:opacity-30"
-										aria-label="Next page"
+										aria-label={tr("Next page")}
 									>
 										<IconChevronRight size={16} />
 									</button>
@@ -679,6 +681,7 @@ function EpisodeCard({
 	locale: string;
 	onOpen: () => void;
 }) {
+	const tr = useAdminTranslation();
 	const label =
 		item.displayName ||
 		item.relativePath ||
@@ -699,11 +702,13 @@ function EpisodeCard({
 				/>
 			</div>
 			<div className="min-w-0 flex-1 self-center p-4">
-				<p className="truncate text-sm font-semibold">{label}</p>
+				<p className="truncate text-sm font-semibold">{tr(label)}</p>
 				<p className="mt-2 text-xs material-muted">
 					S{item.seasonNumber ?? "—"}E{item.episodeNumber ?? "—"}
 				</p>
-				<p className="mt-1 text-[11px] material-muted">Open episode details</p>
+				<p className="mt-1 text-[11px] material-muted">
+					{tr("Open episode details")}
+				</p>
 			</div>
 		</button>
 	);
@@ -814,6 +819,7 @@ function EntityDetailView({
 	onBack: () => void;
 	onOpen: (item: Navigable) => void;
 }) {
+	const tr = useAdminTranslation();
 	const [detail, setDetail] = useState<Item | null>(null);
 	const [error, setError] = useState("");
 	const [refreshingMetadata, setRefreshingMetadata] = useState(false);
@@ -915,7 +921,7 @@ function EntityDetailView({
 		<div className="dashboard-page min-h-[calc(100vh-7rem)]">
 			<button onClick={onBack} className="material-back">
 				<IconArrowLeft size={17} />
-				Back
+				{tr("Back")}
 			</button>
 			<div className="dashboard-page-header mt-6 flex items-start justify-between gap-4">
 				<div>
@@ -951,7 +957,7 @@ function EntityDetailView({
 					<button
 						onClick={onBack}
 						className="material-icon-button"
-						aria-label="Close detail"
+						aria-label={tr("Close detail")}
 					>
 						<IconX size={17} />
 					</button>
@@ -960,18 +966,18 @@ function EntityDetailView({
 			{refreshMessage && (
 				<div className="dashboard-alert material-alert mt-5" role="status">
 					<IconRefresh size={18} />
-					{refreshMessage}
+					{tr(refreshMessage)}
 				</div>
 			)}
 			{error && (
 				<div className="dashboard-alert material-alert mt-5" role="alert">
 					<IconAlertCircle size={18} />
-					{error}
+					{tr(error)}
 					<button
 						onClick={() => setRetry((value) => value + 1)}
 						className="material-text-button ml-auto"
 					>
-						Retry
+						{tr("Retry")}
 					</button>
 				</div>
 			)}
@@ -1010,7 +1016,7 @@ function EntityDetailView({
 											{childLabel}
 										</p>
 										<p className="mt-1 text-sm material-muted">
-											Choose an item to continue
+											{tr("Choose an item to continue")}
 										</p>
 									</div>
 								)}
@@ -1082,6 +1088,7 @@ function IntroOutroInspectionPanel({
 	entityId: string;
 	session: Session;
 }) {
+	const tr = useAdminTranslation();
 	const [inspection, setInspection] = useState<IntroOutroInspection | null>(
 		null,
 	);
@@ -1163,8 +1170,9 @@ function IntroOutroInspectionPanel({
 			<div className="flex flex-wrap items-center justify-between gap-3">
 				<div>
 					<p className="text-sm material-muted">
-						Detected ranges and a downsampled Chromaprint bit-density preview. This is
-						not an audio waveform.
+						{tr(
+							"Detected ranges and a downsampled Chromaprint bit-density preview. This is not an audio waveform.",
+						)}
 					</p>
 				</div>
 				<span
@@ -1173,11 +1181,13 @@ function IntroOutroInspectionPanel({
 					{state}
 				</span>
 			</div>
-			{error && <p className="material-alert text-sm">{error}</p>}
+			{error && <p className="material-alert text-sm">{tr(error)}</p>}
 			{partialWarning && inspection?.error && (
 				<p className="rounded-lg border border-[#f0bf6a]/20 bg-[#f0bf6a]/5 px-3 py-2 text-sm text-[#f0bf6a]">
-					One fingerprint window could not be read; available fingerprint data and
-					matches are still shown. {inspection.error}
+					{tr(
+						"One fingerprint window could not be read; available fingerprint data and matches are still shown.",
+					)}{" "}
+					{inspection.error}
 				</p>
 			)}
 			{inspection ? (
@@ -1201,7 +1211,7 @@ function IntroOutroInspectionPanel({
 					})}
 				</div>
 			) : !error ? (
-				<p className="text-sm material-muted">Loading inspection…</p>
+				<p className="text-sm material-muted">{tr("Loading inspection…")}</p>
 			) : null}
 			{audioUrl && audioKind && (
 				<div className="rounded-lg border border-white/10 bg-black/20 p-3">
@@ -1230,6 +1240,7 @@ function FingerprintPreview({
 	loading: boolean;
 	onListen: () => void;
 }) {
+	const tr = useAdminTranslation();
 	const values = fingerprint?.values || [];
 	const points = values
 		.map(
@@ -1276,7 +1287,7 @@ function FingerprintPreview({
 				</svg>
 			) : (
 				<div className="mt-3 flex h-20 items-center justify-center rounded bg-black/35 text-xs material-muted">
-					Waiting for audio fingerprinting
+					{tr("Waiting for audio fingerprinting")}
 				</div>
 			)}
 			<div className="mt-3">
@@ -1314,6 +1325,7 @@ function TrickplayAssetPanel({
 	asset: TrickplayAsset;
 	session: Session;
 }) {
+	const tr = useAdminTranslation();
 	const [selectedSheet, setSelectedSheet] = useState(0);
 	const [url, setUrl] = useState("");
 	const [loadError, setLoadError] = useState("");
@@ -1358,7 +1370,7 @@ function TrickplayAssetPanel({
 		<section className="space-y-3">
 			<div className="flex items-center justify-between gap-3">
 				<p className="text-xs uppercase tracking-[.18em] material-muted">
-					Trickplay assets
+					{tr("Trickplay assets")}
 				</p>
 				<span className="rounded-full border border-[#5ee3d8]/30 px-2 py-1 text-[10px] font-semibold uppercase tracking-wide text-[#5ee3d8]">
 					{status}
@@ -1376,7 +1388,7 @@ function TrickplayAssetPanel({
 					<div className="space-y-3 p-3">
 						{asset.sheets.length > 1 && (
 							<label className="block text-xs material-muted">
-								Sprite sheet
+								{tr("Sprite sheet")}
 								<select
 									value={sheet.index}
 									onChange={(event) => setSelectedSheet(Number(event.target.value))}
@@ -1424,9 +1436,12 @@ function ArtworkGallery({
 	locale: string;
 	title: string;
 }) {
+	const tr = useAdminTranslation();
 	return (
 		<div className="space-y-3">
-			<p className="text-xs uppercase tracking-[.18em] material-muted">Artwork</p>
+			<p className="text-xs uppercase tracking-[.18em] material-muted">
+				{tr("Artwork")}
+			</p>
 			<div className="grid grid-cols-2 gap-3">
 				{artworkTypes.map((imageType) => (
 					<div
@@ -1452,6 +1467,7 @@ function ArtworkGallery({
 }
 
 function MetadataSummary({ detail }: { detail: Item }) {
+	const tr = useAdminTranslation();
 	const metadata = detail.metadata || {};
 	const list = (value: unknown) =>
 		Array.isArray(value)
@@ -1472,8 +1488,8 @@ function MetadataSummary({ detail }: { detail: Item }) {
 					"No description cached for this language."}
 			</p>
 			<p>
-				<span className="material-muted">Status:</span> {metadata.status || "—"} ·{" "}
-				<span className="material-muted">Date:</span>{" "}
+				<span className="material-muted">{tr("Status:")}</span>{" "}
+				{metadata.status || "—"} · <span className="material-muted">Date:</span>{" "}
 				{metadata.date || metadata.releaseDate || "—"}
 			</p>
 			<p>

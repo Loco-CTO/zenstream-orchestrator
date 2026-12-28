@@ -1,4 +1,5 @@
 "use client";
+import { useAdminTranslation } from "../../../admin/use-admin-translation";
 
 import { useCallback, useEffect, useState } from "react";
 import { IconRefresh, IconTrash } from "@tabler/icons-react";
@@ -43,6 +44,7 @@ function dateLabel(value?: string | null) {
 }
 
 export default function DevicesPage() {
+	const tr = useAdminTranslation();
 	const [session, setSession] = useState<Session | null>(null);
 	const [devices, setDevices] = useState<Device[]>([]);
 	const [users, setUsers] = useState<User[]>([]);
@@ -104,24 +106,26 @@ export default function DevicesPage() {
 		<div className="dashboard-page dashboard-design">
 			<ConfirmDialog
 				open={Boolean(deviceToRemove)}
-				title="Remove device?"
+				title={tr("Remove device?")}
 				description={`Remove ${deviceToRemove?.name || deviceToRemove?.clientName || "this device"}. Its login sessions will be revoked and active playback will be stopped.`}
-				confirmLabel="Remove device"
+				confirmLabel={tr("Remove device")}
 				destructive
 				busy={busy}
 				onClose={() => !busy && setDeviceToRemove(null)}
 				onConfirm={() => void removeDevice()}
 			/>
 			<PageHeader
-				title="Devices"
-				description="Every browser and install that has logged in to this server."
+				title={tr("Devices")}
+				description={tr(
+					"Every browser and install that has logged in to this server.",
+				)}
 				actions={
 					<button
 						type="button"
 						onClick={() => void load(session, userId)}
 						className="material-icon-button"
-						title="Refresh devices"
-						aria-label="Refresh devices"
+						title={tr("Refresh devices")}
+						aria-label={tr("Refresh devices")}
 					>
 						<IconRefresh size={17} />
 					</button>
@@ -132,7 +136,7 @@ export default function DevicesPage() {
 					role="alert"
 					style={{ color: "var(--danger)", fontSize: 12, marginBottom: 18 }}
 				>
-					{error}
+					{tr(error)}
 				</p>
 			)}
 			<div
@@ -154,7 +158,7 @@ export default function DevicesPage() {
 						fontSize: 12,
 					}}
 				>
-					User
+					{tr("User")}
 					<select
 						value={userId}
 						onChange={(event) => {
@@ -163,7 +167,7 @@ export default function DevicesPage() {
 						}}
 						className="console-input h-10 rounded-xl px-3 text-sm"
 					>
-						<option value="">All users</option>
+						<option value="">{tr("All users")}</option>
 						{users.map((user) => (
 							<option key={user.id} value={user.id}>
 								{user.username}
@@ -263,12 +267,12 @@ export default function DevicesPage() {
 												marginBottom: 5,
 											}}
 										>
-											Now playing
+											{tr("Now playing")}
 										</div>
 										{device.nowPlaying.title || "Unknown item"}
 										{device.nowPlaying.paused ? (
 											<span style={{ color: "var(--warning)", marginLeft: 6 }}>
-												Paused
+												{tr("Paused")}
 											</span>
 										) : null}
 									</div>
@@ -282,19 +286,19 @@ export default function DevicesPage() {
 									}}
 								>
 									<div>
-										<div style={{ color: "#555", fontSize: 10 }}>User</div>
+										<div style={{ color: "#555", fontSize: 10 }}>{tr("User")}</div>
 										<div style={{ color: "#bbb", fontSize: 11, marginTop: 4 }}>
 											{device.user.username}
 										</div>
 									</div>
 									<div>
-										<div style={{ color: "#555", fontSize: 10 }}>Last active</div>
+										<div style={{ color: "#555", fontSize: 10 }}>{tr("Last active")}</div>
 										<div style={{ color: "#bbb", fontSize: 11, marginTop: 4 }}>
 											{dateLabel(device.lastActiveAt)}
 										</div>
 									</div>
 									<div>
-										<div style={{ color: "#555", fontSize: 10 }}>IP address</div>
+										<div style={{ color: "#555", fontSize: 10 }}>{tr("IP address")}</div>
 										<div
 											style={{
 												color: "#bbb",
@@ -332,14 +336,14 @@ export default function DevicesPage() {
 										fontSize: 11,
 									}}
 								>
-									<IconTrash size={13} /> Remove
+									<IconTrash size={13} /> {tr("Remove")}
 								</button>
 							</div>
 						</article>
 					))}
 				</div>
 			) : (
-				<EmptyState>No devices have logged in yet.</EmptyState>
+				<EmptyState>{tr("No devices have logged in yet.")}</EmptyState>
 			)}
 		</div>
 	);

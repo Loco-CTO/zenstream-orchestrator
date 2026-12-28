@@ -150,14 +150,14 @@ export default function Settings() {
 				setSaved(result);
 				setDraft({});
 				setPreview(undefined);
-				setMessage(tr("Server settings saved."));
+				setMessage("Server settings saved.");
 			} else {
 				setPreview(result);
-				setMessage(tr("Review the changes below before saving."));
+				setMessage("Review the changes below before saving.");
 			}
 		} catch (error) {
 			setPreview(undefined);
-			setMessage(error instanceof Error ? error.message : tr("Request failed."));
+			setMessage(error instanceof Error ? error.message : "Request failed.");
 		} finally {
 			setBusy(false);
 		}

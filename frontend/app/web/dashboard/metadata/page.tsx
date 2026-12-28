@@ -1,4 +1,5 @@
 "use client";
+import { useAdminTranslation } from "../../../admin/use-admin-translation";
 
 import { useEffect, useState } from "react";
 import { IconMusic, IconPlus, IconRefresh, IconX } from "@tabler/icons-react";
@@ -123,6 +124,7 @@ const defaultRefreshSettings: RefreshSettings = {
 };
 
 export default function MetadataPage() {
+	const tr = useAdminTranslation();
 	const [session, setSession] = useState<Session | null>(null);
 	const [message, setMessage] = useState("");
 	const [locales, setLocales] = useState<string[]>(["en"]);
@@ -225,8 +227,10 @@ export default function MetadataPage() {
 	return (
 		<div className="max-w-6xl">
 			<PageHeader
-				title="Metadata and matching"
-				description="Choose the metadata languages and services used while library content is indexed."
+				title={tr("Metadata and matching")}
+				description={tr(
+					"Choose the metadata languages and services used while library content is indexed.",
+				)}
 				actions={
 					<button
 						onClick={() => {
@@ -235,8 +239,8 @@ export default function MetadataPage() {
 							}
 						}}
 						className="material-icon-button"
-						aria-label="Reload metadata settings"
-						title="Reload metadata settings"
+						aria-label={tr("Reload metadata settings")}
+						title={tr("Reload metadata settings")}
 					>
 						<IconRefresh size={17} />
 					</button>
@@ -246,11 +250,11 @@ export default function MetadataPage() {
 				<section className="console-card rounded-2xl p-6 lg:col-span-2">
 					<div className="flex items-start justify-between gap-4">
 						<div>
-							<h2 className="text-xl font-bold">Metadata languages</h2>
+							<h2 className="text-xl font-bold">{tr("Metadata languages")}</h2>
 							<p className="mt-3 max-w-3xl text-sm leading-6 console-muted">
-								Choose the languages the Orchestrator should collect during library
-								scans. Saving queues a backfill for existing indexed items; unavailable
-								provider translations are skipped.
+								{tr(
+									"Choose the languages the Orchestrator should collect during library scans. Saving queues a backfill for existing indexed items; unavailable provider translations are skipped.",
+								)}
 							</p>
 						</div>
 						<IconMusic className="text-[#5ee3d8]" size={22} />
@@ -282,7 +286,7 @@ export default function MetadataPage() {
 							onChange={(event) => setLanguageToAdd(event.target.value)}
 							className="console-input h-11 w-56 max-w-full rounded-xl px-4 text-sm outline-none"
 						>
-							<option value="">Select a language</option>
+							<option value="">{tr("Select a language")}</option>
 							{languageOptions
 								.filter((option) => !locales.includes(option.value))
 								.map((option) => (
@@ -298,14 +302,14 @@ export default function MetadataPage() {
 							className="flex items-center gap-2 rounded-xl border console-divider px-4 py-3 text-sm font-semibold disabled:opacity-40"
 						>
 							<IconPlus size={16} />
-							Add language
+							{tr("Add language")}
 						</button>
 						<button
 							type="button"
 							onClick={saveLanguages}
 							className="console-button rounded-xl px-4 py-3 text-sm font-semibold"
 						>
-							Save languages
+							{tr("Save languages")}
 						</button>
 						<label className="flex w-full items-start gap-3 rounded-xl border console-divider p-4 text-sm">
 							<input
@@ -318,13 +322,16 @@ export default function MetadataPage() {
 								aria-describedby="backdrop-language-help"
 							/>
 							<span>
-								<span className="font-semibold">Prefer no language for backdrops</span>
+								<span className="font-semibold">
+									{tr("Prefer no language for backdrops")}
+								</span>
 								<span
 									id="backdrop-language-help"
 									className="mt-1 block leading-5 console-muted"
 								>
-									When enabled, a backdrop without a language is selected before the
-									requested language. Other artwork types keep their current order.
+									{tr(
+										"When enabled, a backdrop without a language is selected before the requested language. Other artwork types keep their current order.",
+									)}
 								</span>
 							</span>
 						</label>
@@ -332,18 +339,17 @@ export default function MetadataPage() {
 				</section>
 				<details className="console-card order-last space-y-4 rounded-2xl p-6 lg:col-span-2">
 					<summary className="cursor-pointer">
-						<span className="text-lg font-bold">Sparse refresh settings</span>
+						<span className="text-lg font-bold">{tr("Sparse refresh settings")}</span>
 						<span className="mt-1 block max-w-3xl text-sm leading-6 console-muted">
-							Sparse refresh is enabled by default. It only revisits items that match a
-							selected missing or placeholder check and whose relevant provider cache
-							is older than the configured age. Cooldowns are measured from the last
-							attempt.
+							{tr(
+								"Sparse refresh is enabled by default. It only revisits items that match a selected missing or placeholder check and whose relevant provider cache is older than the configured age. Cooldowns are measured from the last attempt.",
+							)}
 						</span>
 					</summary>
 					<div className="space-y-4">
 						<div className="flex justify-end">
 							<a className="text-sm text-[#5ee3d8] hover:underline" href="/admin/jobs">
-								Configure schedule in Jobs
+								{tr("Configure schedule in Jobs")}
 							</a>
 						</div>
 						<div className="grid gap-4 lg:grid-cols-2">
@@ -360,17 +366,20 @@ export default function MetadataPage() {
 									className="mt-1 h-4 w-4 accent-[#5ee3d8]"
 								/>
 								<span>
-									<span className="font-semibold">Preview only</span>
+									<span className="font-semibold">{tr("Preview only")}</span>
 									<span className="mt-1 block leading-5 console-muted">
-										Log the items that would be refreshed without contacting providers or
-										updating cooldown state.
+										{tr(
+											"Log the items that would be refreshed without contacting providers or updating cooldown state.",
+										)}
 									</span>
 								</span>
 							</label>
 							<label className="text-sm">
-								<span className="font-semibold">Series block list</span>
+								<span className="font-semibold">{tr("Series block list")}</span>
 								<span className="mt-1 block text-xs console-muted">
-									Pipe, comma, or newline separated title, path, or provider-ID matches.
+									{tr(
+										"Pipe, comma, or newline separated title, path, or provider-ID matches.",
+									)}
 								</span>
 								<textarea
 									value={refreshSettings.seriesBlockList}
@@ -387,8 +396,9 @@ export default function MetadataPage() {
 							<label className="text-sm lg:col-span-2">
 								<span className="font-semibold">Bad names and overview text</span>
 								<span className="mt-1 block text-xs console-muted">
-									Episode checks use these values for name prefixes and overview contains
-									matches.
+									{tr(
+										"Episode checks use these values for name prefixes and overview contains matches.",
+									)}
 								</span>
 								<textarea
 									value={refreshSettings.badNames}
@@ -414,7 +424,7 @@ export default function MetadataPage() {
 										className="rounded-xl border console-divider"
 									>
 										<summary className="flex cursor-pointer list-none items-center justify-between gap-3 px-4 py-4 text-sm font-semibold">
-											<span>{label}</span>
+											<span>{tr(label)}</span>
 											<label
 												className="flex items-center gap-2 text-xs font-normal console-muted"
 												onClick={(event) => event.stopPropagation()}
@@ -430,7 +440,7 @@ export default function MetadataPage() {
 													}
 													className="h-4 w-4 accent-[#5ee3d8]"
 												/>
-												Enabled
+												{tr("Enabled")}
 											</label>
 										</summary>
 										<div className="grid gap-4 border-t console-divider px-4 py-4 md:grid-cols-2 xl:grid-cols-4">
@@ -493,7 +503,7 @@ export default function MetadataPage() {
 											)}
 											<div className="md:col-span-2 xl:col-span-4">
 												<p className="text-xs font-semibold uppercase tracking-[0.12em] console-muted">
-													Sparse checks
+													{tr("Sparse checks")}
 												</p>
 												<div className="mt-3 grid gap-3 sm:grid-cols-2 xl:grid-cols-5">
 													{(
@@ -526,7 +536,7 @@ export default function MetadataPage() {
 											</div>
 											<div className="md:col-span-2 xl:col-span-4">
 												<p className="text-xs font-semibold uppercase tracking-[0.12em] console-muted">
-													Artwork buckets
+													{tr("Artwork buckets")}
 												</p>
 												<div className="mt-3 grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
 													{artworkTypes.map((imageType) => (
@@ -596,8 +606,9 @@ export default function MetadataPage() {
 														Overwrite existing provider metadata
 													</span>
 													<span className="mt-1 block leading-5 console-muted">
-														Use fresh TMDB/TVDB values for populated titles, overviews, dates,
-														genres, ratings, and other provider fields.
+														{tr(
+															"Use fresh TMDB/TVDB values for populated titles, overviews, dates, genres, ratings, and other provider fields.",
+														)}
 													</span>
 												</span>
 											</label>
@@ -618,8 +629,9 @@ export default function MetadataPage() {
 														Redownload provider artwork
 													</span>
 													<span className="mt-1 block leading-5 console-muted">
-														Fetch fresh provider image files even when their URLs have not
-														changed. Local library artwork is not modified.
+														{tr(
+															"Fetch fresh provider image files even when their URLs have not changed. Local library artwork is not modified.",
+														)}
 													</span>
 												</span>
 											</label>
@@ -634,7 +646,7 @@ export default function MetadataPage() {
 								onClick={saveRefreshSettings}
 								className="console-button rounded-xl px-4 py-3 text-sm font-semibold"
 							>
-								Save sparse settings
+								{tr("Save sparse settings")}
 							</button>
 						</div>
 					</div>
@@ -645,11 +657,13 @@ export default function MetadataPage() {
 							<IconMusic size={22} />
 						</span>
 						<div>
-							<h2 className="text-xl font-bold">MusicBrainz and Cover Art Archive</h2>
+							<h2 className="text-xl font-bold">
+								{tr("MusicBrainz and Cover Art Archive")}
+							</h2>
 							<p className="mt-2 text-sm leading-6 console-muted">
-								MusicBrainz does not require an API key. ZenStream identifies requests
-								with its application user agent and uses local artwork before querying
-								the Cover Art Archive.
+								{tr(
+									"MusicBrainz does not require an API key. ZenStream identifies requests with its application user agent and uses local artwork before querying the Cover Art Archive.",
+								)}
 							</p>
 							<p className="mt-4 text-xs console-muted">
 								Metadata provided by{" "}
@@ -676,10 +690,10 @@ export default function MetadataPage() {
 					</div>
 				</div>
 				<ProviderLink className="text-teal-300" href="/admin/providers/">
-					Manage artist artwork and provider permissions
+					{tr("Manage artist artwork and provider permissions")}
 				</ProviderLink>
 			</div>
-			{message && <StatusMessage>{message}</StatusMessage>}
+			{message && <StatusMessage>{tr(message)}</StatusMessage>}
 		</div>
 	);
 }
@@ -695,9 +709,10 @@ function NumberSetting({
 	value: number;
 	onChange: (value: number) => void;
 }) {
+	const tr = useAdminTranslation();
 	return (
 		<label className="text-xs">
-			<span className="font-semibold">{label}</span>
+			<span className="font-semibold">{tr(label)}</span>
 			<input
 				type="number"
 				value={value}

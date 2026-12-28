@@ -1,4 +1,5 @@
 "use client";
+import { useAdminTranslation } from "../../../admin/use-admin-translation";
 
 import { useCallback, useEffect, useState } from "react";
 import { IconPlayerPlay, IconRefresh, IconTrash } from "@tabler/icons-react";
@@ -71,10 +72,13 @@ function NumberField({
 	minimum?: number;
 	maximum?: number;
 }) {
+	const tr = useAdminTranslation();
 	return (
 		<label className="block text-sm">
-			<span className="font-medium text-white">{label}</span>
-			<span className="mt-1 block text-xs leading-5 console-muted">{hint}</span>
+			<span className="font-medium text-white">{tr(label)}</span>
+			<span className="mt-1 block text-xs leading-5 console-muted">
+				{tr(hint)}
+			</span>
 			<input
 				className="mt-2 w-full rounded-lg border console-divider bg-black/20 px-3 py-2 text-sm"
 				type="number"
@@ -89,6 +93,7 @@ function NumberField({
 }
 
 export default function IntroOutroPage() {
+	const tr = useAdminTranslation();
 	const [session, setSession] = useState<Session | null>(null);
 	const [settings, setSettings] = useState<Settings>(defaults);
 	const [task, setTask] = useState<Task | null>(null);
@@ -216,19 +221,21 @@ export default function IntroOutroPage() {
 				onConfirm={() => void clearDetected()}
 			/>
 			<PageHeader
-				title="Intro & Outro"
-				description="Compare raw Chromaprint audio points across episodes. Each episode keeps its own matching timestamps."
+				title={tr("Intro & Outro")}
+				description={tr(
+					"Compare raw Chromaprint audio points across episodes. Each episode keeps its own matching timestamps.",
+				)}
 				actions={
 					<button
 						onClick={() => void load(session)}
 						className="material-icon-button"
-						aria-label="Refresh"
+						aria-label={tr("Refresh")}
 					>
 						<IconRefresh size={17} />
 					</button>
 				}
 			/>
-			{message && <StatusMessage>{message}</StatusMessage>}
+			{message && <StatusMessage>{tr(message)}</StatusMessage>}
 			<SurfaceCard className="mt-7 p-6">
 				<div className="grid gap-5 md:grid-cols-2">
 					<label className="flex items-start gap-3 text-sm">
@@ -238,10 +245,13 @@ export default function IntroOutroPage() {
 							onChange={(event) => update("scanOnAdded", event.target.checked)}
 						/>
 						<span>
-							<span className="font-medium text-white">Scan when media is added</span>
+							<span className="font-medium text-white">
+								{tr("Scan when media is added")}
+							</span>
 							<span className="mt-1 block leading-6 console-muted">
-								Queue new or changed numbered TV episodes as soon as a library scan
-								completes.
+								{tr(
+									"Queue new or changed numbered TV episodes as soon as a library scan completes.",
+								)}
 							</span>
 						</span>
 					</label>
@@ -252,9 +262,11 @@ export default function IntroOutroPage() {
 							onChange={(event) => update("scanIntroduction", event.target.checked)}
 						/>
 						<span>
-							<span className="font-medium text-white">Scan introductions</span>
+							<span className="font-medium text-white">
+								{tr("Scan introductions")}
+							</span>
 							<span className="mt-1 block leading-6 console-muted">
-								Fingerprint the opening window and detect recurring intros.
+								{tr("Fingerprint the opening window and detect recurring intros.")}
 							</span>
 						</span>
 					</label>
@@ -265,16 +277,18 @@ export default function IntroOutroPage() {
 							onChange={(event) => update("scanCredits", event.target.checked)}
 						/>
 						<span>
-							<span className="font-medium text-white">Scan credits / outros</span>
+							<span className="font-medium text-white">
+								{tr("Scan credits / outros")}
+							</span>
 							<span className="mt-1 block leading-6 console-muted">
-								Fingerprint the tail window and detect recurring credits.
+								{tr("Fingerprint the tail window and detect recurring credits.")}
 							</span>
 						</span>
 					</label>
 				</div>
 				<div className="mt-7 grid gap-5 md:grid-cols-2 lg:grid-cols-3">
 					<NumberField
-						label="Detection workers"
+						label={tr("Detection workers")}
 						hint="Maximum concurrent FFmpeg fingerprint processes. Use 1–64 workers."
 						value={settings.introOutroWorkers}
 						minimum={1}
@@ -282,7 +296,7 @@ export default function IntroOutroPage() {
 						onChange={(value) => update("introOutroWorkers", value)}
 					/>
 					<NumberField
-						label="Intro/outro FFmpeg threads per process"
+						label={tr("Intro/outro FFmpeg threads per process")}
 						hint="Explicit per-process FFmpeg threads; 0 lets FFmpeg choose automatically. Total pressure is approximately workers × threads."
 						value={settings.introOutroFfmpegThreads}
 						minimum={0}
@@ -290,56 +304,56 @@ export default function IntroOutroPage() {
 						onChange={(value) => update("introOutroFfmpegThreads", value)}
 					/>
 					<NumberField
-						label="Opening analysis (%)"
+						label={tr("Opening analysis (%)")}
 						hint="Episode percentage analysed from the beginning."
 						value={settings.analysisPercent}
 						onChange={(value) => update("analysisPercent", value)}
 					/>
 					<NumberField
-						label="Opening analysis limit (minutes)"
+						label={tr("Opening analysis limit (minutes)")}
 						hint="Upper bound for each opening fingerprint."
 						value={settings.analysisLengthLimitMinutes}
 						onChange={(value) => update("analysisLengthLimitMinutes", value)}
 					/>
 					<NumberField
-						label="Minimum intro (seconds)"
+						label={tr("Minimum intro (seconds)")}
 						hint="Ignore shorter opening matches."
 						value={settings.minimumIntroDuration}
 						onChange={(value) => update("minimumIntroDuration", value)}
 					/>
 					<NumberField
-						label="Maximum intro (seconds)"
+						label={tr("Maximum intro (seconds)")}
 						hint="Ignore longer opening matches."
 						value={settings.maximumIntroDuration}
 						onChange={(value) => update("maximumIntroDuration", value)}
 					/>
 					<NumberField
-						label="Minimum credits (seconds)"
+						label={tr("Minimum credits (seconds)")}
 						hint="Ignore shorter tail matches."
 						value={settings.minimumCreditsDuration}
 						onChange={(value) => update("minimumCreditsDuration", value)}
 					/>
 					<NumberField
-						label="Credits analysis window (seconds)"
+						label={tr("Credits analysis window (seconds)")}
 						hint="Tail length fingerprinted for each episode."
 						value={settings.maximumCreditsAnalysisSeconds}
 						onChange={(value) => update("maximumCreditsAnalysisSeconds", value)}
 					/>
 					<NumberField
-						label="Fingerprint point differences"
+						label={tr("Fingerprint point differences")}
 						hint="Maximum Hamming-bit distance for matching points."
 						value={settings.maximumFingerprintPointDifferences}
 						onChange={(value) => update("maximumFingerprintPointDifferences", value)}
 					/>
 					<NumberField
-						label="Maximum time gap (seconds)"
+						label={tr("Maximum time gap (seconds)")}
 						hint="Largest gap allowed inside one shared sequence."
 						value={settings.maximumTimeSkipSeconds}
 						step={0.1}
 						onChange={(value) => update("maximumTimeSkipSeconds", value)}
 					/>
 					<NumberField
-						label="Inverted-index shift"
+						label={tr("Inverted-index shift")}
 						hint="Point-value shift considered while finding alignment."
 						value={settings.invertedIndexShift}
 						onChange={(value) => update("invertedIndexShift", value)}
@@ -351,7 +365,7 @@ export default function IntroOutroPage() {
 						disabled={saving}
 						className="console-button rounded-lg px-4 py-2.5 text-sm disabled:opacity-50"
 					>
-						{saving ? "Saving…" : "Save settings"}
+						{saving ? tr("Saving…") : "Save settings"}
 					</button>
 					<button
 						onClick={() => void runNow()}
@@ -359,32 +373,32 @@ export default function IntroOutroPage() {
 						className="flex items-center gap-2 rounded-lg border console-divider px-4 py-2.5 text-sm console-muted hover:bg-white/10 disabled:opacity-50"
 					>
 						<IconPlayerPlay size={16} />
-						Run now
+						{tr("Run now")}
 					</button>
 				</div>
 			</SurfaceCard>
 			<SurfaceCard className="mt-5 p-6">
 				<div className="flex items-start justify-between gap-4">
 					<div>
-						<h2 className="text-xl font-bold">Clear analysis data</h2>
+						<h2 className="text-xl font-bold">{tr("Clear analysis data")}</h2>
 						<p className="mt-3 text-sm leading-6 console-muted">
-							Choose a TV library and remove only its cached intro/outro analysis.
-							Library configuration, catalog data, media files, and source-change
-							fingerprints stay intact.
+							{tr(
+								"Choose a TV library and remove only its cached intro/outro analysis. Library configuration, catalog data, media files, and source-change fingerprints stay intact.",
+							)}
 						</p>
 					</div>
 					<IconTrash className="text-red-200" size={22} />
 				</div>
 				<div className="mt-6 grid gap-5 md:grid-cols-2">
 					<label className="block text-sm">
-						<span className="font-semibold">Library</span>
+						<span className="font-semibold">{tr("Library")}</span>
 						<select
 							value={libraryId}
 							disabled={clearing}
 							onChange={(event) => setLibraryId(event.target.value)}
 							className="console-input mt-2 h-11 w-full rounded-xl px-4 text-sm outline-none disabled:opacity-50"
 						>
-							<option value="">All TV libraries</option>
+							<option value="">{tr("All TV libraries")}</option>
 							{libraries.map((library) => (
 								<option key={library.id} value={library.id}>
 									{library.name}
@@ -393,7 +407,7 @@ export default function IntroOutroPage() {
 						</select>
 					</label>
 					<label className="block text-sm">
-						<span className="font-semibold">Data to remove</span>
+						<span className="font-semibold">{tr("Data to remove")}</span>
 						<select
 							value={dataType}
 							disabled={clearing}
@@ -402,8 +416,10 @@ export default function IntroOutroPage() {
 							}
 							className="console-input mt-2 h-11 w-full rounded-xl px-4 text-sm outline-none disabled:opacity-50"
 						>
-							<option value="segments">Detected intro/outro segments</option>
-							<option value="fingerprints">Cached fingerprints and segments</option>
+							<option value="segments">{tr("Detected intro/outro segments")}</option>
+							<option value="fingerprints">
+								{tr("Cached fingerprints and segments")}
+							</option>
 						</select>
 					</label>
 				</div>
@@ -430,11 +446,11 @@ export default function IntroOutroPage() {
 				{task ? (
 					<div className="space-y-2 text-sm">
 						<p>
-							<span className="console-muted">Status: </span>
-							{task.triggers?.length ? stateLabel(task.lastState) : "paused"}
+							<span className="console-muted">{tr("Status:")} </span>
+							{task.triggers?.length ? tr(stateLabel(task.lastState)) : "paused"}
 						</p>
 						<p>
-							<span className="console-muted">Schedule: </span>
+							<span className="console-muted">{tr("Schedule:")} </span>
 							{task.triggers?.length
 								? task.triggers
 										.map((trigger) =>
@@ -448,13 +464,15 @@ export default function IntroOutroPage() {
 						{task.lastMessage && <p className="console-muted">{task.lastMessage}</p>}
 						{task.nextRunAt && (
 							<p className="console-muted">
-								Next run {new Date(task.nextRunAt).toLocaleString()}
+								{tr("Next run")} {new Date(task.nextRunAt).toLocaleString()}
 							</p>
 						)}
 					</div>
 				) : (
 					<p className="mt-3 text-sm console-muted">
-						The task will appear after the Orchestrator starts with the latest schema.
+						{tr(
+							"The task will appear after the Orchestrator starts with the latest schema.",
+						)}
 					</p>
 				)}
 			</SurfaceCard>

@@ -1,4 +1,5 @@
 "use client";
+import { useAdminTranslation } from "../../../admin/use-admin-translation";
 
 import { IconPlus, IconWebhook } from "@tabler/icons-react";
 import { useEffect, useState, type FormEvent } from "react";
@@ -36,6 +37,7 @@ async function request(path = "", init?: RequestInit) {
 }
 
 export default function WebhooksPage() {
+	const tr = useAdminTranslation();
 	const [settings, setSettings] = useState<Settings | null>(null);
 	const [draft, setDraft] = useState<Draft | null>(null);
 	const [removing, setRemoving] = useState<string | null>(null);
@@ -116,8 +118,8 @@ export default function WebhooksPage() {
 	return (
 		<div className="max-w-4xl space-y-5">
 			<PageHeader
-				title="Webhooks"
-				description="Send ZenStream activity to Discord channels."
+				title={tr("Webhooks")}
+				description={tr("Send ZenStream activity to Discord channels.")}
 				actions={
 					<button
 						type="button"
@@ -126,19 +128,19 @@ export default function WebhooksPage() {
 						onClick={() => openDraft({ name: "", url: "", events: [] })}
 					>
 						<span className="flex items-center gap-2">
-							<IconPlus size={16} aria-hidden /> Add webhook
+							<IconPlus size={16} aria-hidden /> {tr("Add webhook")}
 						</span>
 					</button>
 				}
 			/>
 			{error && (
 				<p role="alert" className="text-sm text-red-300">
-					{error}
+					{tr(error)}
 				</p>
 			)}
 			{notice && (
 				<p role="status" className="text-sm text-[#5ee3d8]">
-					{notice}
+					{tr(notice)}
 				</p>
 			)}
 			{draft && (
@@ -149,7 +151,7 @@ export default function WebhooksPage() {
 					<form onSubmit={save} className="mt-4 space-y-5" autoComplete="off">
 						<fieldset disabled={busy} className="min-w-0 space-y-4">
 							<label className="block text-sm font-semibold">
-								Name
+								{tr("Name")}
 								<input
 									className={input}
 									value={draft.name}
@@ -160,7 +162,7 @@ export default function WebhooksPage() {
 								/>
 							</label>
 							<label className="block text-sm font-semibold">
-								Discord webhook URL
+								{tr("Discord webhook URL")}
 								<input
 									className={input}
 									type="password"
@@ -176,13 +178,14 @@ export default function WebhooksPage() {
 									}
 								/>
 								<span className="mt-2 block text-xs font-normal console-muted">
-									Copy the incoming webhook URL from your Discord channel’s Integrations
-									settings.
+									{tr(
+										"Copy the incoming webhook URL from your Discord channel’s Integrations settings.",
+									)}
 								</span>
 							</label>
 							<div className="flex flex-wrap items-center justify-between gap-2">
 								<h3 className="text-sm font-semibold">
-									Subscribed events{" "}
+									{tr("Subscribed events")}{" "}
 									<span className="ml-1 font-normal console-muted">
 										({draft.events.length} selected)
 									</span>
@@ -195,14 +198,14 @@ export default function WebhooksPage() {
 											setDraft({ ...draft, events: events.map(([key]) => key) })
 										}
 									>
-										Select all
+										{tr("Select all")}
 									</button>
 									<button
 										type="button"
 										className={secondary}
 										onClick={() => setDraft({ ...draft, events: [] })}
 									>
-										Clear all
+										{tr("Clear all")}
 									</button>
 								</div>
 							</div>
@@ -210,7 +213,7 @@ export default function WebhooksPage() {
 								{groups.map(({ label, prefixes }) => (
 									<fieldset key={label} className="min-w-0">
 										<legend className="mb-1 text-xs font-semibold console-muted">
-											{label}
+											{tr(label)}
 										</legend>
 										{events
 											.filter(([key]) => prefixes.some((prefix) => key.startsWith(prefix)))
@@ -239,19 +242,20 @@ export default function WebhooksPage() {
 								))}
 							</div>
 							<p className="text-xs console-muted">
-								A webhook with no events selected stays idle. Video progress is sent at
-								25%, 50%, and 75%, at most once per milestone in a viewer session.
+								{tr(
+									"A webhook with no events selected stays idle. Video progress is sent at 25%, 50%, and 75%, at most once per milestone in a viewer session.",
+								)}
 							</p>
 							<div className="flex flex-wrap gap-2">
 								<button type="submit" className={primary}>
-									{busy ? "Saving…" : "Save webhook"}
+									{busy ? tr("Saving…") : "Save webhook"}
 								</button>
 								<button
 									type="button"
 									className={secondary}
 									onClick={() => setDraft(null)}
 								>
-									Cancel
+									{tr("Cancel")}
 								</button>
 							</div>
 						</fieldset>
@@ -260,15 +264,15 @@ export default function WebhooksPage() {
 			)}
 			{!settings && !error && (
 				<p role="status" className="text-sm console-muted">
-					Loading webhooks…
+					{tr("Loading webhooks…")}
 				</p>
 			)}
 			{settings?.webhooks.length === 0 && !draft && (
 				<SurfaceCard>
 					<IconWebhook size={22} aria-hidden className="mb-3 text-[#5ee3d8]" />
-					<h2 className="text-base font-semibold">No webhooks yet</h2>
+					<h2 className="text-base font-semibold">{tr("No webhooks yet")}</h2>
 					<p className="mt-1 text-sm console-muted">
-						Add a Discord webhook and choose the activity you want to receive.
+						{tr("Add a Discord webhook and choose the activity you want to receive.")}
 					</p>
 				</SurfaceCard>
 			)}
@@ -304,7 +308,7 @@ export default function WebhooksPage() {
 									})
 								}
 							>
-								Edit
+								{tr("Edit")}
 							</button>
 							<button
 								type="button"
@@ -317,7 +321,7 @@ export default function WebhooksPage() {
 									})
 								}
 							>
-								Send test
+								{tr("Send test")}
 							</button>
 							<button
 								type="button"
@@ -325,13 +329,15 @@ export default function WebhooksPage() {
 								disabled={busy || !!draft || !!removing}
 								onClick={() => setRemoving(hook.id)}
 							>
-								Remove
+								{tr("Remove")}
 							</button>
 						</div>
 					</div>
 					{removing === hook.id && (
 						<div className="mt-4 flex flex-wrap items-center gap-2">
-							<p className="text-sm">Remove this webhook and its queued messages?</p>
+							<p className="text-sm">
+								{tr("Remove this webhook and its queued messages?")}
+							</p>
 							<button
 								type="button"
 								className={`${secondary} text-red-300`}
@@ -345,7 +351,7 @@ export default function WebhooksPage() {
 									})
 								}
 							>
-								Remove webhook
+								{tr("Remove webhook")}
 							</button>
 							<button
 								type="button"
@@ -353,7 +359,7 @@ export default function WebhooksPage() {
 								disabled={busy}
 								onClick={() => setRemoving(null)}
 							>
-								Cancel
+								{tr("Cancel")}
 							</button>
 						</div>
 					)}

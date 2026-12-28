@@ -1,4 +1,5 @@
 "use client";
+import { useAdminTranslation } from "../../../admin/use-admin-translation";
 
 import Link from "next/link";
 import { FormEvent, useEffect, useState } from "react";
@@ -45,6 +46,7 @@ const inputStyle: React.CSSProperties = {
 };
 
 export default function LibrariesPage() {
+	const tr = useAdminTranslation();
 	const [session, setSession] = useState<Session | null>(null);
 	const [libraries, setLibraries] = useState<Library[]>([]);
 	const [name, setName] = useState("");
@@ -194,7 +196,7 @@ export default function LibrariesPage() {
 							letterSpacing: "-.02em",
 						}}
 					>
-						Media sources
+						{tr("Media sources")}
 					</h1>
 					<p
 						style={{
@@ -204,14 +206,16 @@ export default function LibrariesPage() {
 							lineHeight: 1.5,
 						}}
 					>
-						Connect media roots, monitor scans, and assemble collection libraries.
+						{tr(
+							"Connect media roots, monitor scans, and assemble collection libraries.",
+						)}
 					</p>
 				</div>
 				<div style={{ display: "flex", gap: 8 }}>
 					<button
 						type="button"
 						onClick={() => void load()}
-						aria-label="Refresh libraries"
+						aria-label={tr("Refresh libraries")}
 						style={{
 							width: 32,
 							height: 32,
@@ -242,7 +246,7 @@ export default function LibrariesPage() {
 						}}
 					>
 						<IconPlus size={14} />
-						Add library
+						{tr("Add library")}
 					</button>
 				</div>
 			</div>
@@ -251,7 +255,7 @@ export default function LibrariesPage() {
 					role="status"
 					style={{ color: "var(--primary)", fontSize: 12, marginBottom: 12 }}
 				>
-					{message}
+					{tr(message)}
 				</div>
 			)}
 			<div style={{ background: "#080808", borderRadius: 12, padding: 0 }}>
@@ -290,7 +294,7 @@ export default function LibrariesPage() {
 										{library.name}
 									</div>
 									<div style={{ fontSize: 11, color: "#555", marginTop: 2 }}>
-										{labels[library.type]} ·{" "}
+										{tr(labels[library.type])} ·{" "}
 										<span style={{ fontFamily: "var(--font-mono)", color: "#444" }}>
 											{library.directory || "derived collection"}
 										</span>
@@ -319,7 +323,7 @@ export default function LibrariesPage() {
 									onClick={() => void moveLibrary(library, "up")}
 									disabled={index === 0}
 									aria-label={`Move ${library.name} up`}
-									title="Move up"
+									title={tr("Move up")}
 									style={{
 										width: 32,
 										height: 32,
@@ -337,7 +341,7 @@ export default function LibrariesPage() {
 									onClick={() => void moveLibrary(library, "down")}
 									disabled={index === libraries.length - 1}
 									aria-label={`Move ${library.name} down`}
-									title="Move down"
+									title={tr("Move down")}
 									style={{
 										width: 32,
 										height: 32,
@@ -372,7 +376,7 @@ export default function LibrariesPage() {
 										setRenameModal(library);
 									}}
 									aria-label={`Rename ${library.name}`}
-									title="Rename library"
+									title={tr("Rename library")}
 									style={{
 										width: 32,
 										height: 32,
@@ -426,14 +430,14 @@ export default function LibrariesPage() {
 				))}
 				{!libraries.length && (
 					<div style={{ padding: "24px 22px", color: "#555", fontSize: 13 }}>
-						No libraries yet. Add your first media root.
+						{tr("No libraries yet. Add your first media root.")}
 					</div>
 				)}
 			</div>
 			<DashboardModal
 				open={addModal}
 				onClose={() => setAddModal(false)}
-				title="Add library"
+				title={tr("Add library")}
 			>
 				<form
 					onSubmit={create}
@@ -448,12 +452,12 @@ export default function LibrariesPage() {
 							textTransform: "uppercase",
 						}}
 					>
-						Name
+						{tr("Name")}
 						<input
 							required
 							value={name}
 							onChange={(event) => setName(event.target.value)}
-							placeholder="Library name"
+							placeholder={tr("Library name")}
 							style={{ ...inputStyle, marginTop: 8 }}
 						/>
 					</label>
@@ -466,16 +470,16 @@ export default function LibrariesPage() {
 							textTransform: "uppercase",
 						}}
 					>
-						Type
+						{tr("Type")}
 						<select
 							value={type}
 							onChange={(event) => setType(event.target.value)}
 							style={{ ...inputStyle, marginTop: 8 }}
 						>
-							<option value="tv_series">TV Series</option>
-							<option value="movies">Movies</option>
-							<option value="music">Music</option>
-							<option value="collection">Collection</option>
+							<option value="tv_series">{tr("TV Series")}</option>
+							<option value="movies">{tr("Movies")}</option>
+							<option value="music">{tr("Music")}</option>
+							<option value="collection">{tr("Collection")}</option>
 						</select>
 					</label>
 					{type !== "collection" ? (
@@ -488,7 +492,7 @@ export default function LibrariesPage() {
 								textTransform: "uppercase",
 							}}
 						>
-							Path
+							{tr("Path")}
 							<input
 								required
 								value={directory}
@@ -541,7 +545,7 @@ export default function LibrariesPage() {
 							fontSize: 12,
 						}}
 					>
-						Watch file changes
+						{tr("Watch file changes")}
 						<input
 							type="checkbox"
 							checked={watch}
@@ -549,7 +553,7 @@ export default function LibrariesPage() {
 						/>
 					</label>
 					<label style={{ color: "#777", fontSize: 12 }}>
-						Repair interval (minutes)
+						{tr("Repair interval (minutes)")}
 						<input
 							type="number"
 							min={15}
@@ -580,7 +584,7 @@ export default function LibrariesPage() {
 								cursor: "pointer",
 							}}
 						>
-							Cancel
+							{tr("Cancel")}
 						</button>
 						<button
 							type="submit"
@@ -599,7 +603,7 @@ export default function LibrariesPage() {
 							}}
 						>
 							<IconPlus size={14} />
-							Create and scan
+							{tr("Create and scan")}
 						</button>
 					</div>
 				</form>
@@ -607,7 +611,7 @@ export default function LibrariesPage() {
 			<DashboardModal
 				open={Boolean(renameModal)}
 				onClose={() => setRenameModal(null)}
-				title="Rename library"
+				title={tr("Rename library")}
 			>
 				<form
 					onSubmit={rename}
@@ -622,13 +626,13 @@ export default function LibrariesPage() {
 							textTransform: "uppercase",
 						}}
 					>
-						Name
+						{tr("Name")}
 						<input
 							autoFocus
 							required
 							value={renameName}
 							onChange={(event) => setRenameName(event.target.value)}
-							placeholder="Library name"
+							placeholder={tr("Library name")}
 							style={{ ...inputStyle, marginTop: 8 }}
 						/>
 					</label>
@@ -646,7 +650,7 @@ export default function LibrariesPage() {
 								cursor: "pointer",
 							}}
 						>
-							Cancel
+							{tr("Cancel")}
 						</button>
 						<button
 							type="submit"
@@ -661,7 +665,7 @@ export default function LibrariesPage() {
 								cursor: "pointer",
 							}}
 						>
-							Save name
+							{tr("Save name")}
 						</button>
 					</div>
 				</form>
@@ -669,7 +673,7 @@ export default function LibrariesPage() {
 			<DashboardModal
 				open={Boolean(deleteModal)}
 				onClose={() => setDeleteModal(null)}
-				title="Delete library"
+				title={tr("Delete library")}
 			>
 				<p
 					style={{
@@ -679,8 +683,9 @@ export default function LibrariesPage() {
 						margin: "0 0 24px",
 					}}
 				>
-					Remove <strong style={{ color: "#ccc" }}>{deleteModal?.name}</strong> and
-					all its indexed metadata?
+					{tr("Remove")}{" "}
+					<strong style={{ color: "#ccc" }}>{deleteModal?.name}</strong> and all its
+					indexed metadata?
 				</p>
 				<div style={{ display: "flex", justifyContent: "flex-end", gap: 8 }}>
 					<button
@@ -696,7 +701,7 @@ export default function LibrariesPage() {
 							cursor: "pointer",
 						}}
 					>
-						Cancel
+						{tr("Cancel")}
 					</button>
 					<button
 						type="button"
@@ -712,7 +717,7 @@ export default function LibrariesPage() {
 							cursor: "pointer",
 						}}
 					>
-						<IconTrash size={14} /> Delete
+						<IconTrash size={14} /> {tr("Delete")}
 					</button>
 				</div>
 			</DashboardModal>

@@ -1,4 +1,5 @@
 "use client";
+import { useAdminTranslation } from "../../../admin/use-admin-translation";
 
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
@@ -102,6 +103,7 @@ function Btn({
 }
 
 export default function JobDetailPage() {
+	const tr = useAdminTranslation();
 	const params = useSearchParams();
 	const requestedId = params.get("jobId") || "";
 	const [session, setSession] = useState<Session | null>(null);
@@ -261,13 +263,13 @@ export default function JobDetailPage() {
 						textDecoration: "none",
 					}}
 				>
-					<IconArrowLeft size={14} /> Back to tasks
+					<IconArrowLeft size={14} /> {tr("Back to tasks")}
 				</Link>
 				<h1 style={{ margin: "22px 0 6px", fontSize: 20, color: "#fff" }}>
 					{requestedId ? "Task not found" : "Task not selected"}
 				</h1>
 				<p style={{ margin: 0, color: "#666", fontSize: 13 }}>
-					Choose a scheduled task to inspect its settings and recent runs.
+					{tr("Choose a scheduled task to inspect its settings and recent runs.")}
 				</p>
 			</div>
 		);
@@ -277,7 +279,7 @@ export default function JobDetailPage() {
 				className="dashboard-page dashboard-design"
 				style={{ color: "#666", fontSize: 13 }}
 			>
-				Loading task…
+				{tr("Loading task…")}
 			</div>
 		);
 
@@ -298,7 +300,7 @@ export default function JobDetailPage() {
 						textDecoration: "none",
 					}}
 				>
-					<IconArrowLeft size={14} /> Back to tasks
+					<IconArrowLeft size={14} /> {tr("Back to tasks")}
 				</Link>
 			</div>
 			<div
@@ -337,7 +339,7 @@ export default function JobDetailPage() {
 				<button
 					type="button"
 					onClick={() => session && void load(session)}
-					aria-label="Refresh task"
+					aria-label={tr("Refresh task")}
 					style={{
 						width: 32,
 						height: 32,
@@ -428,7 +430,7 @@ export default function JobDetailPage() {
 								setAddingTrigger(true);
 							}}
 						>
-							Add trigger
+							{tr("Add trigger")}
 						</Btn>
 					</div>
 					{message && (
@@ -436,13 +438,13 @@ export default function JobDetailPage() {
 							role="status"
 							style={{ color: "var(--primary)", fontSize: 12, marginBottom: 12 }}
 						>
-							{message}
+							{tr(message)}
 						</div>
 					)}
 					<DashboardModal
 						open={addingTrigger}
 						onClose={() => setAddingTrigger(false)}
-						title="Add trigger"
+						title={tr("Add trigger")}
 					>
 						<div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
 							<label
@@ -454,7 +456,7 @@ export default function JobDetailPage() {
 									color: "var(--primary)",
 								}}
 							>
-								Trigger type
+								{tr("Trigger type")}
 								<select
 									value={triggerType}
 									onChange={(event) =>
@@ -462,10 +464,10 @@ export default function JobDetailPage() {
 									}
 									style={{ ...fieldStyle, marginTop: 8, appearance: "none" }}
 								>
-									<option value="daily">Daily</option>
-									<option value="weekly">Weekly</option>
-									<option value="interval">Interval</option>
-									<option value="startup">On application start</option>
+									<option value="daily">{tr("Daily")}</option>
+									<option value="weekly">{tr("Weekly")}</option>
+									<option value="interval">{tr("Interval")}</option>
+									<option value="startup">{tr("On application start")}</option>
 								</select>
 							</label>
 							{triggerType === "weekly" && (
@@ -478,7 +480,7 @@ export default function JobDetailPage() {
 										color: "var(--primary)",
 									}}
 								>
-									Day
+									{tr("Day")}
 									<select
 										value={triggerDay}
 										onChange={(event) => setTriggerDay(event.target.value)}
@@ -502,7 +504,7 @@ export default function JobDetailPage() {
 										color: "var(--primary)",
 									}}
 								>
-									Time
+									{tr("Time")}
 									<input
 										type="time"
 										value={triggerTime}
@@ -537,9 +539,9 @@ export default function JobDetailPage() {
 											onChange={(event) => setTriggerIntervalUnit(event.target.value)}
 											style={{ ...fieldStyle, flex: 1 }}
 										>
-											<option>seconds</option>
-											<option>minutes</option>
-											<option>hours</option>
+											<option>{tr("seconds")}</option>
+											<option>{tr("minutes")}</option>
+											<option>{tr("hours")}</option>
 										</select>
 									</div>
 								</div>
@@ -568,7 +570,7 @@ export default function JobDetailPage() {
 											}
 										/>
 										<span>
-											<span style={{ color: "#ddd" }}>{option.label}</span>
+											<span style={{ color: "#ddd" }}>{tr(option.label)}</span>
 											{option.description && (
 												<span style={{ display: "block", color: "#666", marginTop: 3 }}>
 													{option.description}
@@ -586,16 +588,16 @@ export default function JobDetailPage() {
 								}}
 							>
 								<Btn variant="ghost" onClick={() => setAddingTrigger(false)}>
-									Cancel
+									{tr("Cancel")}
 								</Btn>
-								<Btn onClick={addTrigger}>Add</Btn>
+								<Btn onClick={addTrigger}>{tr("Add")}</Btn>
 							</div>
 						</div>
 					</DashboardModal>
 					<DashboardModal
 						open={runOptionsOpen}
 						onClose={() => setRunOptionsOpen(false)}
-						title="Run task"
+						title={tr("Run task")}
 					>
 						<div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
 							{selected.optionDefinitions?.map((option) => (
@@ -620,7 +622,7 @@ export default function JobDetailPage() {
 										}
 									/>
 									<span>
-										{option.label}
+										{tr(option.label)}
 										{option.description && (
 											<span style={{ display: "block", color: "#666", marginTop: 3 }}>
 												{option.description}
@@ -631,7 +633,7 @@ export default function JobDetailPage() {
 							))}
 							<div style={{ display: "flex", justifyContent: "flex-end", gap: 8 }}>
 								<Btn variant="ghost" onClick={() => setRunOptionsOpen(false)}>
-									Cancel
+									{tr("Cancel")}
 								</Btn>
 								<Btn
 									onClick={() => {
@@ -639,7 +641,7 @@ export default function JobDetailPage() {
 										void runNow(runOptions);
 									}}
 								>
-									Run now
+									{tr("Run now")}
 								</Btn>
 							</div>
 						</div>
@@ -661,14 +663,15 @@ export default function JobDetailPage() {
 									textTransform: "uppercase",
 								}}
 							>
-								Schedule
+								{tr("Schedule")}
 							</span>
 						</div>
 						<div style={{ height: 1, background: "#111" }} />
 						{(selected.triggers || []).length === 0 ? (
 							<div style={{ padding: "20px 18px", fontSize: 13, color: "#333" }}>
-								No triggers configured. This task is disabled. Add one above to enable
-								it.
+								{tr(
+									"No triggers configured. This task is disabled. Add one above to enable it.",
+								)}
 							</div>
 						) : (
 							selected.triggers.map((trigger, index) => (
@@ -691,7 +694,7 @@ export default function JobDetailPage() {
 										</span>
 										<button
 											type="button"
-											aria-label="Remove trigger"
+											aria-label={tr("Remove trigger")}
 											onClick={async () => {
 												if (!session || !selected) return;
 												const response = await adminFetch(
@@ -740,7 +743,7 @@ export default function JobDetailPage() {
 							}}
 						>
 							<label style={{ display: "flex", alignItems: "center", gap: 8 }}>
-								Interval (minutes)
+								{tr("Interval (minutes)")}
 								<input
 									type="number"
 									min={1}
@@ -763,7 +766,7 @@ export default function JobDetailPage() {
 										updateSelected((job) => ({ ...job, enabled: event.target.checked }))
 									}
 								/>{" "}
-								Enabled
+								{tr("Enabled")}
 							</label>
 							{selected?.kind === "metadata_refresh" && (
 								<label style={{ display: "flex", alignItems: "center", gap: 8 }}>
@@ -780,7 +783,7 @@ export default function JobDetailPage() {
 											}))
 										}
 									/>{" "}
-									Preserve cached assets
+									{tr("Preserve cached assets")}
 								</label>
 							)}
 						</div>
@@ -791,7 +794,7 @@ export default function JobDetailPage() {
 							icon={<IconPlayerPlay size={14} />}
 							onClick={openRunNow}
 						>
-							{activeRun ? "Task active" : "Run now"}
+							{activeRun ? "Task active" : tr("Run now")}
 						</Btn>
 						{activeRun && (
 							<Btn
@@ -799,7 +802,7 @@ export default function JobDetailPage() {
 								icon={<IconPlayerStop size={14} />}
 								onClick={() => void terminate()}
 							>
-								Terminate active run
+								{tr("Terminate active run")}
 							</Btn>
 						)}
 					</div>
@@ -822,9 +825,9 @@ export default function JobDetailPage() {
 						}}
 					>
 						{selected.historyOnly
-							? stateLabel(selected.lastState)
+							? tr(stateLabel(selected.lastState))
 							: selected.triggers?.length
-								? stateLabel(selected.lastState)
+								? tr(stateLabel(selected.lastState))
 								: "paused"}
 					</span>
 				</div>

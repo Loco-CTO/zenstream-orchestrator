@@ -1,4 +1,5 @@
 "use client";
+import { useAdminTranslation } from "../../../admin/use-admin-translation";
 
 import {
 	IconInfoCircle,
@@ -119,6 +120,7 @@ export function SessionCard({
 	onInfo: () => void;
 	commandState?: string;
 }) {
+	const tr = useAdminTranslation();
 	const duration = session.playback.durationSeconds || 0;
 	const position = session.playback.positionSeconds || 0;
 	const progress =
@@ -251,7 +253,7 @@ export function SessionCard({
 					</button>
 					<button
 						type="button"
-						title="Stop"
+						title={tr("Stop")}
 						onClick={() => onCommand("stop")}
 						style={{
 							border: 0,
@@ -265,7 +267,7 @@ export function SessionCard({
 					</button>
 					<button
 						type="button"
-						title="Details"
+						title={tr("Details")}
 						onClick={onInfo}
 						style={{
 							border: 0,
@@ -333,9 +335,12 @@ function DetailRow({
 	label: string;
 	value: React.ReactNode;
 }) {
+	const tr = useAdminTranslation();
 	return (
 		<div>
-			<div style={{ color: "#555", fontSize: 10, marginBottom: 4 }}>{label}</div>
+			<div style={{ color: "#555", fontSize: 10, marginBottom: 4 }}>
+				{tr(label)}
+			</div>
 			<div style={{ color: "#ddd", fontSize: 12, wordBreak: "break-word" }}>
 				{value || "—"}
 			</div>
@@ -356,12 +361,17 @@ export function SessionDetailModal({
 	loading?: boolean;
 	error?: string;
 }) {
+	const tr = useAdminTranslation();
 	return (
-		<DashboardModal open={open} onClose={onClose} title="Playback details">
+		<DashboardModal open={open} onClose={onClose} title={tr("Playback details")}>
 			{loading && (
-				<p style={{ color: "#777", fontSize: 13 }}>Loading live diagnostics…</p>
+				<p style={{ color: "#777", fontSize: 13 }}>
+					{tr("Loading live diagnostics…")}
+				</p>
 			)}
-			{error && <p style={{ color: "var(--danger)", fontSize: 13 }}>{error}</p>}
+			{error && (
+				<p style={{ color: "var(--danger)", fontSize: 13 }}>{tr(error)}</p>
+			)}
 			{detail && (
 				<div style={{ display: "grid", gap: 18 }}>
 					<div
@@ -371,23 +381,23 @@ export function SessionDetailModal({
 							gap: 14,
 						}}
 					>
-						<DetailRow label="User" value={detail.user.username} />
+						<DetailRow label={tr("User")} value={detail.user.username} />
 						<DetailRow
-							label="Device"
+							label={tr("Device")}
 							value={detail.device.name || detail.device.type}
 						/>
 						{!devicePresentation(detail.device).native && (
-							<DetailRow label="Browser" value={detail.device.browser} />
+							<DetailRow label={tr("Browser")} value={detail.device.browser} />
 						)}
 						<DetailRow
-							label="Operating system"
+							label={tr("Operating system")}
 							value={detail.device.operatingSystem}
 						/>
 						<DetailRow
-							label="Client"
+							label={tr("Client")}
 							value={`${detail.device.clientName || "Unknown"} ${detail.device.clientVersion || ""}`}
 						/>
-						<DetailRow label="IP address" value={detail.device.ipAddress} />
+						<DetailRow label={tr("IP address")} value={detail.device.ipAddress} />
 					</div>
 					<div style={{ height: 1, background: "#1b1b1b" }} />
 					<div
@@ -398,24 +408,24 @@ export function SessionDetailModal({
 						}}
 					>
 						<DetailRow
-							label="Now playing"
+							label={tr("Now playing")}
 							value={`${detail.item.title}${detail.item.subtitle ? ` · ${detail.item.subtitle}` : ""}`}
 						/>
 						<DetailRow
-							label="Playback mode"
+							label={tr("Playback mode")}
 							value={playbackModeLabel(detail.playback.mode)}
 						/>
 						<DetailRow
-							label="Position"
+							label={tr("Position")}
 							value={`${formatTime(detail.playback.positionSeconds)} / ${formatTime(detail.playback.durationSeconds)}`}
 						/>
 						<DetailRow
-							label="State"
-							value={detail.playback.paused ? "Paused" : "Playing"}
+							label={tr("State")}
+							value={detail.playback.paused ? tr("Paused") : "Playing"}
 						/>
-						<DetailRow label="Engine" value={detail.playback.engine} />
+						<DetailRow label={tr("Engine")} value={detail.playback.engine} />
 						<DetailRow
-							label="Last heartbeat"
+							label={tr("Last heartbeat")}
 							value={detail.timestamps.lastHeartbeatAt}
 						/>
 					</div>
@@ -429,9 +439,12 @@ export function SessionDetailModal({
 									gap: 14,
 								}}
 							>
-								<DetailRow label="Container" value={detail.diagnostics.container} />
 								<DetailRow
-									label="Resolution"
+									label={tr("Container")}
+									value={detail.diagnostics.container}
+								/>
+								<DetailRow
+									label={tr("Resolution")}
 									value={
 										detail.diagnostics.resolution?.width &&
 										detail.diagnostics.resolution.height
@@ -439,10 +452,16 @@ export function SessionDetailModal({
 											: undefined
 									}
 								/>
-								<DetailRow label="Video codec" value={detail.diagnostics.videoCodec} />
-								<DetailRow label="Audio codec" value={detail.diagnostics.audioCodec} />
 								<DetailRow
-									label="Audio channels"
+									label={tr("Video codec")}
+									value={detail.diagnostics.videoCodec}
+								/>
+								<DetailRow
+									label={tr("Audio codec")}
+									value={detail.diagnostics.audioCodec}
+								/>
+								<DetailRow
+									label={tr("Audio channels")}
 									value={
 										detail.diagnostics.audioChannels
 											? `${detail.diagnostics.audioChannels} channels`
@@ -450,15 +469,15 @@ export function SessionDetailModal({
 									}
 								/>
 								<DetailRow
-									label="Source bitrate"
+									label={tr("Source bitrate")}
 									value={formatBitrate(detail.diagnostics.sourceBitrate)}
 								/>
 								<DetailRow
-									label="Requested bitrate cap"
+									label={tr("Requested bitrate cap")}
 									value={formatBitrate(detail.diagnostics.requestedBitrate)}
 								/>
 								<DetailRow
-									label="HLS worker"
+									label={tr("HLS worker")}
 									value={
 										detail.diagnostics.worker
 											? `${detail.diagnostics.worker.state || "unknown"}${detail.diagnostics.worker.processAlive ? " · alive" : ""}`

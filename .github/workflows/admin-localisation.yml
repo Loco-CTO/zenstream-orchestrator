@@ -1,0 +1,36 @@
+name: Admin localisation
+"on":
+  pull_request:
+    paths:
+      - "frontend/**"
+      - ".github/workflows/admin-localisation.yml"
+  push:
+    branches: [main]
+    paths:
+      - "frontend/**"
+      - ".github/workflows/admin-localisation.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  dashboard:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          package-manager-cache: false
+      - name: Install dashboard dependencies
+        working-directory: frontend
+        run: npm ci --legacy-peer-deps --no-audit --no-fund
+      - name: Test language preferences
+        working-directory: frontend
+        run: node --test app/admin/admin-language.test.mjs
+      - name: Type-check dashboard
+        working-directory: frontend
+        run: npm exec -- tsc --noEmit --incremental false
+      - name: Build dashboard
+        working-directory: frontend
+        run: npm run build

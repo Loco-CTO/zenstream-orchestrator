@@ -1,4 +1,5 @@
 "use client";
+import { useAdminTranslation } from "../../admin/use-admin-translation";
 
 import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
@@ -34,6 +35,7 @@ type Task = {
 };
 
 export default function DashboardOverview() {
+	const tr = useAdminTranslation();
 	const [session, setSession] = useState<Session | null>(null);
 	const [overview, setOverview] = useState<Overview | null>(null);
 	const [tasks, setTasks] = useState<Task[]>([]);
@@ -183,7 +185,7 @@ export default function DashboardOverview() {
 							letterSpacing: "-0.02em",
 						}}
 					>
-						Dashboard
+						{tr("Dashboard")}
 					</h1>
 					<p
 						style={{
@@ -193,7 +195,9 @@ export default function DashboardOverview() {
 							lineHeight: 1.5,
 						}}
 					>
-						A concise view of people, background work, and server configuration.
+						{tr(
+							"A concise view of people, background work, and server configuration.",
+						)}
 					</p>
 				</div>
 			</header>
@@ -202,7 +206,7 @@ export default function DashboardOverview() {
 					role="alert"
 					style={{ color: "var(--danger)", fontSize: 12, marginBottom: 16 }}
 				>
-					{error}
+					{tr(error)}
 				</p>
 			)}
 			<div className="mb-5 grid grid-cols-2 gap-3 sm:grid-cols-4">
@@ -228,7 +232,7 @@ export default function DashboardOverview() {
 								marginBottom: 10,
 							}}
 						>
-							{label}
+							{tr(label)}
 						</div>
 						<div
 							style={{
@@ -254,7 +258,7 @@ export default function DashboardOverview() {
 				>
 					<div style={{ display: "flex", alignItems: "baseline", gap: 8 }}>
 						<h2 style={{ margin: 0, fontSize: 14, color: "#fff", fontWeight: 600 }}>
-							Sessions
+							{tr("Sessions")}
 						</h2>
 						<span
 							style={{
@@ -280,7 +284,7 @@ export default function DashboardOverview() {
 				</div>
 				{sessionError && (
 					<p role="alert" style={{ color: "var(--danger)", fontSize: 12 }}>
-						{sessionError}
+						{tr(sessionError)}
 					</p>
 				)}
 				<div
@@ -297,7 +301,7 @@ export default function DashboardOverview() {
 					))}
 					{!sessions.length && !sessionError && (
 						<div style={{ color: "#555", fontSize: 12, padding: "18px 0" }}>
-							No active playback sessions.
+							{tr("No active playback sessions.")}
 						</div>
 					)}
 				</div>
@@ -306,7 +310,7 @@ export default function DashboardOverview() {
 				detail={detail}
 				open={Boolean(detail || detailLoading || detailError)}
 				loading={detailLoading}
-				error={detailError}
+				error={tr(detailError)}
 				onClose={() => {
 					setDetail(null);
 					setDetailError("");
@@ -326,7 +330,7 @@ export default function DashboardOverview() {
 					>
 						<div>
 							<div style={{ fontSize: 15, fontWeight: 600, color: "#fff" }}>
-								Background tasks
+								{tr("Background tasks")}
 							</div>
 						</div>
 						<Link
@@ -341,7 +345,7 @@ export default function DashboardOverview() {
 								textDecoration: "none",
 							}}
 						>
-							Manage all
+							{tr("Manage all")}
 						</Link>
 					</div>
 					<div style={{ height: 1, background: "#111" }} />
@@ -377,8 +381,8 @@ export default function DashboardOverview() {
 											</div>
 											<div style={{ fontSize: 11, color: "#777", marginTop: 2 }}>
 												{activeRun
-													? activeRun.message || stateLabel(activeRun.state)
-													: `Last state ${task.triggers?.length ? stateLabel(task.lastState) : "paused"}`}
+													? activeRun.message || tr(stateLabel(activeRun.state))
+													: `Last state ${task.triggers?.length ? tr(stateLabel(task.lastState)) : "paused"}`}
 											</div>
 											{activeRun && detail && detail !== activeRun.message && (
 												<div
@@ -404,7 +408,7 @@ export default function DashboardOverview() {
 					})}
 					{!tasks.length && (
 						<div style={{ padding: "24px 22px", color: "#666", fontSize: 13 }}>
-							No scheduled tasks.
+							{tr("No scheduled tasks.")}
 						</div>
 					)}
 				</section>
@@ -414,7 +418,7 @@ export default function DashboardOverview() {
 					<div
 						style={{ fontSize: 15, fontWeight: 600, color: "#fff", marginBottom: 16 }}
 					>
-						Configuration
+						{tr("Configuration")}
 					</div>
 					<div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
 						{[
@@ -437,7 +441,7 @@ export default function DashboardOverview() {
 									fontSize: 13,
 								}}
 							>
-								{label}
+								{tr(label)}
 								<span>›</span>
 							</Link>
 						))}
@@ -451,7 +455,7 @@ export default function DashboardOverview() {
 							fontSize: 11,
 						}}
 					>
-						Signed in as {session?.username || "administrator"}
+						{tr("Signed in as")} {session?.username || "administrator"}
 					</p>
 				</section>
 			</div>

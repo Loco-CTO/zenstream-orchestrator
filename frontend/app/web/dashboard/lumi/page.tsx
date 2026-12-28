@@ -1,4 +1,5 @@
 "use client";
+import { useAdminTranslation } from "../../../admin/use-admin-translation";
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { IconDownload, IconRefresh, IconTrash } from "@tabler/icons-react";
@@ -576,6 +577,7 @@ function mergeModels(
 
 /** Renders release installation, local model management, and runtime settings. */
 export default function LumiSettingsPage() {
+	const tr = useAdminTranslation();
 	const [session, setSession] = useState<Session | null>(null);
 	const [integration, setIntegration] = useState<Integration | null>(null);
 	const [models, setModels] = useState<LumiModel[]>([]);
@@ -1059,8 +1061,10 @@ export default function LumiSettingsPage() {
 	return (
 		<div className="max-w-5xl">
 			<PageHeader
-				title="Lumi assistant"
-				description="Install a supported Lumi release and manage its local models. Lumi runs inside the Orchestrator when enabled."
+				title={tr("Lumi assistant")}
+				description={tr(
+					"Install a supported Lumi release and manage its local models. Lumi runs inside the Orchestrator when enabled.",
+				)}
 				actions={
 					<button
 						type="button"
@@ -1069,12 +1073,12 @@ export default function LumiSettingsPage() {
 						className="console-button inline-flex items-center gap-2 rounded-xl px-4 py-2 text-sm font-semibold disabled:opacity-40"
 					>
 						<IconRefresh size={16} />
-						Refresh
+						{tr("Refresh")}
 					</button>
 				}
 			/>
-			{message && <StatusMessage>{message}</StatusMessage>}
-			{error && <ErrorNotice message={error} />}
+			{message && <StatusMessage>{tr(message)}</StatusMessage>}
+			{error && <ErrorNotice message={tr(error)} />}
 			{loading || !session ? (
 				<DashboardAvailability loading={loading} />
 			) : (
@@ -1137,7 +1141,7 @@ export default function LumiSettingsPage() {
 						? `Delete the downloaded files for ${safeText(modelToDelete.label)}? You can download them again later.`
 						: ""
 				}
-				confirmLabel="Delete files"
+				confirmLabel={tr("Delete files")}
 				destructive
 				busy={modelAction?.kind === "delete"}
 				onClose={() => setModelToDelete(null)}
@@ -1146,8 +1150,10 @@ export default function LumiSettingsPage() {
 			<ConfirmDialog
 				open={confirmRemoveIntegration}
 				title="Remove Lumi runtime?"
-				description="This disables Lumi and removes its managed package and runtime wheels. Saved conversations and downloaded model files will be kept. You can install a release again later."
-				confirmLabel="Remove Lumi"
+				description={tr(
+					"This disables Lumi and removes its managed package and runtime wheels. Saved conversations and downloaded model files will be kept. You can install a release again later.",
+				)}
+				confirmLabel={tr("Remove Lumi")}
 				destructive
 				busy={integrationBusy}
 				onClose={() => setConfirmRemoveIntegration(false)}
@@ -1159,12 +1165,13 @@ export default function LumiSettingsPage() {
 
 /** Displays an accessible dashboard error message. */
 function ErrorNotice({ message }: { message: string }) {
+	const tr = useAdminTranslation();
 	return (
 		<p
 			role="alert"
 			className="mt-5 rounded-lg border border-red-900/70 bg-red-950/30 px-4 py-3 text-sm text-red-200"
 		>
-			{message}
+			{tr(message)}
 		</p>
 	);
 }
@@ -1209,14 +1216,16 @@ function IntegrationSummary({
 }: {
 	integration: Integration | null;
 }) {
+	const tr = useAdminTranslation();
 	return (
 		<>
 			<div className="flex flex-wrap items-start justify-between gap-4">
 				<div>
-					<h2 className="text-lg font-bold">Integration</h2>
+					<h2 className="text-lg font-bold">{tr("Integration")}</h2>
 					<p className="mt-2 text-sm leading-6 console-muted">
-						Lumi is installed from a supported release only after you select a version
-						and enable it. The selected package is loaded in-process.
+						{tr(
+							"Lumi is installed from a supported release only after you select a version and enable it. The selected package is loaded in-process.",
+						)}
 					</p>
 				</div>
 				{integration && <IntegrationBadges integration={integration} />}
@@ -1251,6 +1260,7 @@ function ReleasePicker({
 	integrationBusy,
 	onReleaseChange,
 }: IntegrationPanelProps) {
+	const tr = useAdminTranslation();
 	const installedReleaseMissing = Boolean(
 		integration?.releaseTag &&
 		!releases.some((release) => release.tag === integration.releaseTag),
@@ -1263,7 +1273,7 @@ function ReleasePicker({
 
 	return (
 		<label className="block min-w-0">
-			<span className="text-sm font-semibold">Supported release</span>
+			<span className="text-sm font-semibold">{tr("Supported release")}</span>
 			<select
 				value={selectedReleaseTag}
 				onChange={(event) => onReleaseChange(event.target.value)}
@@ -1368,6 +1378,7 @@ function IntegrationActions({
 	| "onIntegrationToggle"
 	| "onRequestRemove"
 >) {
+	const tr = useAdminTranslation();
 	return (
 		<div className="flex flex-wrap gap-2">
 			<IntegrationToggle
@@ -1387,7 +1398,7 @@ function IntegrationActions({
 					className="console-button inline-flex items-center gap-2 rounded-xl px-4 py-2.5 text-sm font-semibold text-red-200 disabled:opacity-40"
 				>
 					<IconTrash size={15} />
-					Remove Lumi
+					{tr("Remove Lumi")}
 				</button>
 			)}
 		</div>
@@ -1406,12 +1417,13 @@ function IntegrationControls(props: IntegrationPanelProps) {
 
 /** Renders the integration status badges. */
 function IntegrationBadges({ integration }: { integration: Integration }) {
+	const tr = useAdminTranslation();
 	return (
 		<div className="flex flex-wrap gap-2 text-xs font-semibold">
 			<span
 				className={`rounded-full px-3 py-1 ${integration.enabled ? "bg-emerald-950/60 text-emerald-300" : "bg-white/5 text-white/55"}`}
 			>
-				{integration.enabled ? "Enabled" : "Disabled"}
+				{integration.enabled ? tr("Enabled") : tr("Disabled")}
 			</span>
 			<span className="rounded-full bg-white/5 px-3 py-1 capitalize text-white/55">
 				{integration.state}
@@ -1458,14 +1470,16 @@ function ModelPanel({
 	onCancelDownload,
 	onRequestDelete,
 }: ModelPanelProps) {
+	const tr = useAdminTranslation();
 	return (
 		<SurfaceCard className="space-y-5 p-6">
 			<div className="flex flex-wrap items-start justify-between gap-3">
 				<div>
-					<h2 className="text-lg font-bold">Model files and access</h2>
+					<h2 className="text-lg font-bold">{tr("Model files and access")}</h2>
 					<p className="mt-2 text-sm leading-6 console-muted">
-						Enable downloaded models for chat users, set the default, or remove local
-						model files. Download size is shown for each model.
+						{tr(
+							"Enable downloaded models for chat users, set the default, or remove local model files. Download size is shown for each model.",
+						)}
 					</p>
 				</div>
 				{defaultModel && (
@@ -1555,6 +1569,7 @@ function ModelRow({
 	onCancelDownload,
 	onRequestDelete,
 }: ModelRowProps) {
+	const tr = useAdminTranslation();
 	const busy = modelAction?.id === model.id;
 	const progress = progressPercent(model.downloadProgress);
 	const defaultModelNeedsReplacement = model.enabled && model.isDefault;
@@ -1577,7 +1592,7 @@ function ModelRow({
 							onChange={(event) => onUpdateModel(model, event.target.checked)}
 							className="h-4 w-4 accent-cyan-400"
 						/>
-						<span>Enabled</span>
+						<span>{tr("Enabled")}</span>
 					</label>
 				)}
 				<button
@@ -1592,7 +1607,7 @@ function ModelRow({
 					}
 					className="console-button rounded-xl px-3 py-2 text-xs font-semibold disabled:opacity-40"
 				>
-					{busy && modelAction?.kind === "default" ? "Saving…" : "Make default"}
+					{busy && modelAction?.kind === "default" ? tr("Saving…") : "Make default"}
 				</button>
 				<ModelActionButton
 					model={model}
@@ -1606,7 +1621,7 @@ function ModelRow({
 				/>
 				{defaultModelNeedsReplacement && (
 					<span className="text-[11px] console-muted">
-						Choose another default before disabling or deleting.
+						{tr("Choose another default before disabling or deleting.")}
 					</span>
 				)}
 			</div>
@@ -1622,13 +1637,14 @@ function ModelSummary({
 	model: LumiModel;
 	progress: number | null;
 }) {
+	const tr = useAdminTranslation();
 	return (
 		<div className="min-w-0 flex-1">
 			<div className="flex flex-wrap items-center gap-2">
 				<h3 className="text-sm font-semibold text-white">{model.label}</h3>
 				{model.isDefault && (
 					<span className="rounded-full bg-violet-950/70 px-2.5 py-1 text-[11px] font-semibold text-violet-200">
-						Default
+						{tr("Default")}
 					</span>
 				)}
 				<span
@@ -1638,7 +1654,7 @@ function ModelSummary({
 				</span>
 				{model.enabled && (
 					<span className="rounded-full bg-cyan-950/60 px-2.5 py-1 text-[11px] font-semibold text-cyan-200">
-						Enabled for chat
+						{tr("Enabled for chat")}
 					</span>
 				)}
 			</div>
@@ -1715,6 +1731,7 @@ function ModelActionButton({
 	onCancelDownload: () => void;
 	onDelete: () => void;
 }) {
+	const tr = useAdminTranslation();
 	if (model.downloading) {
 		if (model.downloadCancelRequested) {
 			return (
@@ -1737,7 +1754,7 @@ function ModelActionButton({
 		}
 		return (
 			<span className="inline-flex items-center gap-2 text-xs text-cyan-200">
-				<IconDownload size={15} /> Downloading…
+				<IconDownload size={15} /> {tr("Downloading…")}
 			</span>
 		);
 	}
@@ -1777,7 +1794,7 @@ function ModelActionButton({
 			className="console-button inline-flex items-center gap-2 rounded-xl px-3 py-2 text-xs font-semibold text-red-200 disabled:opacity-40"
 		>
 			<IconTrash size={15} />
-			{busy && modelAction?.kind === "delete" ? "Deleting…" : "Delete files"}
+			{busy && modelAction?.kind === "delete" ? "Deleting…" : tr("Delete files")}
 		</button>
 	);
 }
@@ -1815,13 +1832,17 @@ function RuntimeSettingsPanel({
 	onLimitChange,
 	onSave,
 }: RuntimeSettingsPanelProps) {
+	const tr = useAdminTranslation();
 	return (
 		<SurfaceCard className="space-y-5 p-6">
 			<div>
-				<h2 className="text-lg font-bold">Default behavior and runtime limits</h2>
+				<h2 className="text-lg font-bold">
+					{tr("Default behavior and runtime limits")}
+				</h2>
 				<p className="mt-2 text-sm leading-6 console-muted">
-					These server-wide settings apply to new conversations and bound Lumi&apos;s
-					local inference workload.
+					{tr(
+						"These server-wide settings apply to new conversations and bound Lumi's local inference workload.",
+					)}
 				</p>
 			</div>
 			<label className="flex items-start gap-3 rounded-xl border border-white/10 bg-white/[0.025] p-4">
@@ -1837,14 +1858,15 @@ function RuntimeSettingsPanel({
 						Enable thinking by default
 					</span>
 					<span className="mt-1 block text-xs console-muted">
-						Users can still change thinking for each conversation when the selected
-						model supports it.
+						{tr(
+							"Users can still change thinking for each conversation when the selected model supports it.",
+						)}
 					</span>
 				</span>
 			</label>
 			<div className="grid gap-4 sm:grid-cols-2">
 				<label className="block">
-					<span className="text-sm font-semibold">Conversation context</span>
+					<span className="text-sm font-semibold">{tr("Conversation context")}</span>
 					<select
 						value={runtimeLimits.contextMode}
 						disabled={runtimeSettingsBusy}
@@ -1853,16 +1875,19 @@ function RuntimeSettingsPanel({
 						}
 						className="console-input mt-2 h-11 w-full rounded-xl px-4 text-sm outline-none disabled:opacity-40"
 					>
-						<option value="automatic">Automatic growth and history summaries</option>
-						<option value="manual">Manual fixed context limit</option>
+						<option value="automatic">
+							{tr("Automatic growth and history summaries")}
+						</option>
+						<option value="manual">{tr("Manual fixed context limit")}</option>
 					</select>
 					<span className="mt-1 block text-xs console-muted">
-						Automatic mode starts at 32,768 tokens, then grows within verified model
-						and available memory limits.
+						{tr(
+							"Automatic mode starts at 32,768 tokens, then grows within verified model and available memory limits.",
+						)}
 					</span>
 				</label>
 				<label className="block">
-					<span className="text-sm font-semibold">Answer output</span>
+					<span className="text-sm font-semibold">{tr("Answer output")}</span>
 					<select
 						value={runtimeLimits.outputMode}
 						disabled={runtimeSettingsBusy}
@@ -1871,17 +1896,18 @@ function RuntimeSettingsPanel({
 						}
 						className="console-input mt-2 h-11 w-full rounded-xl px-4 text-sm outline-none disabled:opacity-40"
 					>
-						<option value="automatic">Use available native context</option>
-						<option value="manual">Manual output token limit</option>
+						<option value="automatic">{tr("Use available native context")}</option>
+						<option value="manual">{tr("Manual output token limit")}</option>
 					</select>
 					<span className="mt-1 block text-xs console-muted">
-						Automatic output ends on the model end token, cancellation, context
-						exhaustion, or the overall deadline.
+						{tr(
+							"Automatic output ends on the model end token, cancellation, context exhaustion, or the overall deadline.",
+						)}
 					</span>
 				</label>
 			</div>
 			<label className="block max-w-xl">
-				<span className="text-sm font-semibold">GPU acceleration</span>
+				<span className="text-sm font-semibold">{tr("GPU acceleration")}</span>
 				<select
 					value={gpuMode}
 					disabled={runtimeSettingsBusy}
@@ -1891,13 +1917,14 @@ function RuntimeSettingsPanel({
 					}}
 					className="console-input mt-2 h-11 w-full rounded-xl px-4 text-sm outline-none disabled:opacity-40"
 				>
-					<option value="automatic">Automatic</option>
-					<option value="cpu_only">CPU only</option>
-					<option value="gpu_preferred">GPU preferred</option>
+					<option value="automatic">{tr("Automatic")}</option>
+					<option value="cpu_only">{tr("CPU only")}</option>
+					<option value="gpu_preferred">{tr("GPU preferred")}</option>
 				</select>
 				<span className="mt-1 block text-xs console-muted">
-					Automatic selects a supported accelerator and safe partial offload when
-					available, then falls back to CPU if initialization fails.
+					{tr(
+						"Automatic selects a supported accelerator and safe partial offload when available, then falls back to CPU if initialization fails.",
+					)}
 				</span>
 				<div className="mt-3 rounded-xl border border-white/10 bg-white/[0.025] p-4 text-xs console-muted">
 					<p>
@@ -1949,7 +1976,9 @@ function RuntimeSettingsPanel({
 				)}
 				{contextManagement.memoryGrowthCeilingContextTokens !== null && (
 					<p className="mt-1">
-						Memory availability is an estimate; native allocation can still fail.
+						{tr(
+							"Memory availability is an estimate; native allocation can still fail.",
+						)}
 					</p>
 				)}
 			</div>
@@ -1982,8 +2011,9 @@ function RuntimeSettingsPanel({
 			</div>
 			<div className="flex flex-wrap items-center justify-between gap-3">
 				<p className="text-xs console-muted">
-					Changes are saved to this Orchestrator and do not call an external model
-					API.
+					{tr(
+						"Changes are saved to this Orchestrator and do not call an external model API.",
+					)}
 				</p>
 				<button
 					type="button"
@@ -1991,7 +2021,7 @@ function RuntimeSettingsPanel({
 					disabled={!runtimeSettingsDirty || runtimeSettingsBusy}
 					className="console-button-primary rounded-xl px-4 py-2.5 text-sm font-semibold disabled:opacity-40"
 				>
-					{runtimeSettingsBusy ? "Saving…" : "Save runtime settings"}
+					{runtimeSettingsBusy ? tr("Saving…") : "Save runtime settings"}
 				</button>
 			</div>
 		</SurfaceCard>

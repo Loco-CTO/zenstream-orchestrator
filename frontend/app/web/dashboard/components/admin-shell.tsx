@@ -194,17 +194,17 @@ function AuthenticatedShell({ children }: { children: React.ReactNode }) {
 			>
 				{forbidden ? (
 					<div className="space-y-3 text-center text-sm text-white">
-						<p>This account does not have administrator access.</p>
+						<p>{tr("This account does not have administrator access.")}</p>
 						<a className="block underline" href="/">
-							Back to ZenStream
+							{tr("Back to ZenStream")}
 						</a>
 						<Link className="block underline" href="/admin/login/?signin=1">
-							Sign in with another account
+							{tr("Sign in with another account")}
 						</Link>
 					</div>
 				) : failed ? (
 					<button onClick={() => window.location.reload()}>
-						Unable to load administrator profile. Retry
+						{tr("Unable to load administrator profile. Retry")}
 					</button>
 				) : (
 					"Loading console…"

@@ -1,4 +1,5 @@
 "use client";
+import { useAdminTranslation } from "../../../admin/use-admin-translation";
 
 import { useState } from "react";
 import { DashboardModal } from "./dashboard-surface";
@@ -16,6 +17,7 @@ export function ReauthenticationDialog({
 	onConfirm: (password: string) => Promise<string | null>;
 	onClose: () => void;
 }) {
+	const tr = useAdminTranslation();
 	const [password, setPassword] = useState("");
 	const [busy, setBusy] = useState(false);
 	const [error, setError] = useState("");
@@ -47,9 +49,9 @@ export function ReauthenticationDialog({
 					}
 				}}
 			>
-				<p className="text-sm text-[var(--text-2)]">{description}</p>
+				<p className="text-sm text-[var(--text-2)]">{tr(description)}</p>
 				<label className="mt-4 block text-sm">
-					Your current password
+					{tr("Your current password")}
 					<input
 						autoFocus
 						required
@@ -62,7 +64,7 @@ export function ReauthenticationDialog({
 				</label>
 				{error && (
 					<p className="mt-3 text-sm text-[var(--danger)]" role="alert">
-						{error}
+						{tr(error)}
 					</p>
 				)}
 				<div className="mt-5 flex flex-wrap justify-end gap-3">
@@ -72,13 +74,13 @@ export function ReauthenticationDialog({
 						onClick={onClose}
 						className="material-icon-button px-3"
 					>
-						Cancel
+						{tr("Cancel")}
 					</button>
 					<button
 						disabled={busy || !password}
 						className="console-button min-h-10 rounded-lg px-4 text-sm font-semibold disabled:opacity-50"
 					>
-						{busy ? "Saving…" : confirmLabel}
+						{busy ? tr("Saving…") : confirmLabel}
 					</button>
 				</div>
 			</form>

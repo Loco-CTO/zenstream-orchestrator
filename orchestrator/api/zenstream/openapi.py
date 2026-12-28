@@ -23,8 +23,6 @@ from app.account_consolidation_devices import (
     NativeRecoveryRequest,
     NativeRecoveryResponse,
     NativeRecoveryStatus,
-    NativeStageRequest,
-    NativeStageResponse,
 )
 from app.models.syncplay import SYNCPLAY_PLAYBACK_RATES
 from app.offline_assets import OfflineAssetRequest, OfflineAssetResponse
@@ -888,10 +886,7 @@ class AdminReauthentication(DocsModel):
 
 
 class AdminLoginRequest(CredentialsRequest):
-    legacyUsername: bool = Field(
-        default=False,
-        description="Use an administrator name from before the account upgrade.",
-    )
+    pass
 
 
 class AdminProfileUpdateRequest(AdminReauthentication):
@@ -1773,7 +1768,6 @@ class AdminProfile(DocsModel):
     id: str | None = Field(default=None, examples=["user-0001"])
     username: str | None = Field(default=None, examples=["administrator"])
     is_root: bool | None = Field(default=None, examples=[False])
-    legacy_imported: bool | None = Field(default=None, examples=[False])
     disabled: bool | None = Field(default=None, examples=[False])
 
 
@@ -2015,8 +2009,6 @@ DOC_MODELS: tuple[type[BaseModel], ...] = (
     NativeRecoveryRequest,
     NativeRecoveryResponse,
     NativeRecoveryStatus,
-    NativeStageRequest,
-    NativeStageResponse,
     ErrorResponse,
     ValidationErrorItem,
     ValidationErrorResponse,
@@ -3210,10 +3202,6 @@ _REQUEST_MODELS: dict[tuple[str, str], type[BaseModel]] = {
     ("POST", "/api/account/consolidation-device-binding"): DesktopSyncBindingRequest,
     (
         "POST",
-        "/api/account/consolidation-preparations/{operation_id}/stage",
-    ): NativeStageRequest,
-    (
-        "POST",
         "/api/account/consolidation-preparations/{operation_id}/recover-device",
     ): NativeRecoveryRequest,
     ("POST", "/api/auth/login"): CredentialsRequest,
@@ -3410,10 +3398,6 @@ _RESPONSE_MODELS: dict[tuple[str, str], type[BaseModel]] = {
     ("DELETE", "/api/offline/selections/{selection_id}"): OfflineSelectionResponse,
     ("POST", "/api/account/sync"): AccountSyncResponse,
     ("POST", "/api/account/consolidation-device-binding"): DesktopSyncBindingResponse,
-    (
-        "POST",
-        "/api/account/consolidation-preparations/{operation_id}/stage",
-    ): NativeStageResponse,
     (
         "POST",
         "/api/account/consolidation-preparations/{operation_id}/recover-device",

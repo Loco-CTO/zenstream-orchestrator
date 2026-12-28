@@ -144,3 +144,20 @@ oasdiff finding, the reason it is safe, and the removal condition here. Keep
 the ignore entry path-specific and configure the matching `--err-ignore` or
 `--warn-ignore` input in the contract workflow. Broad component or wildcard
 ignores are not allowed.
+
+The root transfer workflow is retired. These removed endpoints can no longer initiate, approve or commit a transfer. Existing committed-transfer recovery remains available.
+
+POST /api/account/consolidation-preparations/{operation_id}/approve api path removed without deprecation
+POST /api/account/consolidation-preparations/{operation_id}/commit api path removed without deprecation
+POST /api/account/consolidation-preparations/{operation_id}/observe api path removed without deprecation
+POST /api/account/consolidation-preparations/{operation_id}/review api path removed without deprecation
+POST /api/account/consolidation-preparations/{operation_id}/stage api path removed without deprecation
+POST /api/admin/accounts/consolidation-preparations api path removed without deprecation
+POST /api/admin/accounts/consolidation-preparations/{operation_id}/cancel api path removed without deprecation
+POST /api/admin/accounts/consolidation-preview api path removed without deprecation
+POST /api/admin/accounts/transfer-legacy-role api path removed without deprecation
+
+Administrator sign-in now accepts only current usernames. The legacy alias parameter is intentionally removed to prevent alternate privileged identities.
+
+POST /api/admin/login deleted the `header` request parameter `legacy-username`
+POST /api/admin/login removed the request property `legacyUsername`

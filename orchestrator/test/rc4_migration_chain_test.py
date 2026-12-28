@@ -30,7 +30,7 @@ class Rc4MigrationChainTest(unittest.TestCase):
     def test_0080_upgrade_and_downgrade_preserves_existing_account(self):
         self.assertEqual(
             ScriptDirectory.from_config(self.config).get_heads(),
-            ["0087_consolidation_reviews"],
+            ["0088_remove_legacy_admin_mapping"],
         )
         command.upgrade(self.config, "head")
         with closing(sqlite3.connect(self.path)) as db, db:
@@ -134,7 +134,7 @@ class Rc4MigrationChainTest(unittest.TestCase):
             )
             self.assertEqual(
                 db.execute("SELECT version_num FROM alembic_version").fetchall(),
-                [("0087_consolidation_reviews",)],
+                [("0088_remove_legacy_admin_mapping",)],
             )
         command.downgrade(self.config, "0081_subtitle_permissions")
         with closing(sqlite3.connect(self.path)) as db:
@@ -206,7 +206,7 @@ class Rc4MigrationChainTest(unittest.TestCase):
             )
             self.assertEqual(
                 db.execute("SELECT version_num FROM alembic_version").fetchall(),
-                [("0087_consolidation_reviews",)],
+                [("0088_remove_legacy_admin_mapping",)],
             )
 
     def test_legacy_0083_partial_account_schema_fails_closed(self):

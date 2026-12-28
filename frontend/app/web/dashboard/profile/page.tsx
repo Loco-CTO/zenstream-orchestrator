@@ -15,11 +15,7 @@ export default function ProfilePage() {
 	const [username, setUsername] = useState(() => session?.username ?? "");
 	const [password, setPassword] = useState("");
 	const [currentPassword, setCurrentPassword] = useState("");
-	const [message, setMessage] = useState(() =>
-		session && new URLSearchParams(window.location.search).has("migrated")
-			? `Your administrator account is now named ${session.username}. Use this username to sign in to ZenStream.`
-			: "",
-	);
+	const [message, setMessage] = useState("");
 	async function submit(event: FormEvent) {
 		event.preventDefault();
 		if (!session) return;

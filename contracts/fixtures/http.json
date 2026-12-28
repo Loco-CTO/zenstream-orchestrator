@@ -107,100 +107,6 @@
       }
     },
     {
-      "operationId": "post_api_account_consolidation_preparations_by_operation_id_approve",
-      "request": {
-        "body": {
-          "contentType": "application/json",
-          "value": {
-            "currentPassword": "<redacted>",
-            "reviewId": "00000000-0000-4000-8000-000000000001"
-          }
-        },
-        "method": "POST",
-        "parameters": {
-          "path": {
-            "operation_id": "00000000-0000-4000-8000-000000000001"
-          }
-        },
-        "path": "/api/account/consolidation-preparations/00000000-0000-4000-8000-000000000001/approve",
-        "pathTemplate": "/api/account/consolidation-preparations/{operation_id}/approve"
-      },
-      "response": {
-        "body": {
-          "approved": true
-        },
-        "contentType": "application/json",
-        "schemaRef": "#/components/schemas/ConsolidationApprovalResponse",
-        "status": 200
-      }
-    },
-    {
-      "operationId": "post_api_account_consolidation_preparations_by_operation_id_commit",
-      "request": {
-        "body": {
-          "contentType": "application/json",
-          "value": {
-            "reviewId": "00000000-0000-4000-8000-000000000001"
-          }
-        },
-        "method": "POST",
-        "parameters": {
-          "path": {
-            "operation_id": "00000000-0000-4000-8000-000000000001"
-          }
-        },
-        "path": "/api/account/consolidation-preparations/00000000-0000-4000-8000-000000000001/commit",
-        "pathTemplate": "/api/account/consolidation-preparations/{operation_id}/commit"
-      },
-      "response": {
-        "body": {
-          "committedAt": "2026-09-29T12:00:00Z",
-          "destinationAccountId": "fixture-id",
-          "operationId": "00000000-0000-4000-8000-000000000001",
-          "serverInstanceId": "fixture-id",
-          "state": "committed",
-          "transferred": {
-            "fixtureKey": 1
-          },
-          "version": 1
-        },
-        "contentType": "application/json",
-        "schemaRef": "#/components/schemas/ConsolidationReceipt",
-        "status": 200
-      }
-    },
-    {
-      "operationId": "post_api_account_consolidation_preparations_by_operation_id_observe",
-      "request": {
-        "body": {
-          "contentType": "application/json",
-          "value": {
-            "version": 1
-          }
-        },
-        "method": "POST",
-        "parameters": {
-          "path": {
-            "operation_id": "00000000-0000-4000-8000-000000000001"
-          }
-        },
-        "path": "/api/account/consolidation-preparations/00000000-0000-4000-8000-000000000001/observe",
-        "pathTemplate": "/api/account/consolidation-preparations/{operation_id}/observe"
-      },
-      "response": {
-        "body": {
-          "clientAction": "none",
-          "observed": true,
-          "operationId": "00000000-0000-4000-8000-000000000001",
-          "transferAvailable": false,
-          "version": 1
-        },
-        "contentType": "application/json",
-        "schemaRef": "#/components/schemas/ConsolidationObservation",
-        "status": 200
-      }
-    },
-    {
       "operationId": "get_api_account_consolidation_preparations_by_operation_id_receipt",
       "request": {
         "method": "GET",
@@ -279,81 +185,6 @@
         },
         "contentType": "application/json",
         "schemaRef": "#/components/schemas/NativeRecoveryResponse",
-        "status": 200
-      }
-    },
-    {
-      "operationId": "post_api_account_consolidation_preparations_by_operation_id_review",
-      "request": {
-        "body": {
-          "contentType": "application/json",
-          "value": {}
-        },
-        "method": "POST",
-        "parameters": {
-          "path": {
-            "operation_id": "00000000-0000-4000-8000-000000000001"
-          }
-        },
-        "path": "/api/account/consolidation-preparations/00000000-0000-4000-8000-000000000001/review",
-        "pathTemplate": "/api/account/consolidation-preparations/{operation_id}/review"
-      },
-      "response": {
-        "body": {
-          "collisionChoices": {},
-          "destinationAccountId": "fixture-id",
-          "deviceChanges": {},
-          "nativeRevision": "x",
-          "operationId": "00000000-0000-4000-8000-000000000001",
-          "reviewId": "00000000-0000-4000-8000-000000000001",
-          "serverChanges": {},
-          "serverInstanceId": "fixture-id",
-          "sourceAccountId": "fixture-id",
-          "version": 1
-        },
-        "contentType": "application/json",
-        "schemaRef": "#/components/schemas/ConsolidationReviewResponse",
-        "status": 200
-      }
-    },
-    {
-      "operationId": "post_api_account_consolidation_preparations_by_operation_id_stage",
-      "request": {
-        "body": {
-          "contentType": "application/json",
-          "value": {
-            "acknowledgedOperationId": "00000000-0000-4000-8000-000000000001",
-            "collisions": {
-              "fixtureKey": "keep-source"
-            },
-            "deviceId": "fixture-id",
-            "inventoryDigest": "0000000000000000000000000000000000000000000000000000000000000000",
-            "sequence": 0,
-            "serverInstanceId": "fixture-id",
-            "stageId": "00000000-0000-4000-8000-000000000001",
-            "stageSecret": "0000000000000000000000000000000000000000000000000000000000000000",
-            "syncDeviceId": "fixture-id",
-            "version": 1
-          }
-        },
-        "method": "POST",
-        "parameters": {
-          "path": {
-            "operation_id": "00000000-0000-4000-8000-000000000001"
-          }
-        },
-        "path": "/api/account/consolidation-preparations/00000000-0000-4000-8000-000000000001/stage",
-        "pathTemplate": "/api/account/consolidation-preparations/{operation_id}/stage"
-      },
-      "response": {
-        "body": {
-          "expiresAt": "2026-09-29T12:00:00Z",
-          "stageId": "00000000-0000-4000-8000-000000000001",
-          "state": "staged",
-          "version": 1
-        },
-        "contentType": "application/json",
-        "schemaRef": "#/components/schemas/NativeStageResponse",
         "status": 200
       }
     },
@@ -11531,7 +11362,6 @@
           "disabled": true,
           "id": "fixture-id",
           "is_root": true,
-          "legacy_imported": true,
           "username": "fixture-user"
         },
         "contentType": "application/json",

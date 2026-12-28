@@ -1,11 +1,7 @@
 "use client";
 import { FormEvent, useEffect, useState } from "react";
 import { IconRefresh } from "@tabler/icons-react";
-import {
-	adminFetch,
-	readSession,
-	Session,
-} from "../components/admin-client";
+import { adminFetch, readSession, Session } from "../components/admin-client";
 import { ReauthenticationDialog } from "../components/reauthentication-dialog";
 import {
 	PageHeader,

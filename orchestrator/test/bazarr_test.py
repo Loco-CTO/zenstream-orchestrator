@@ -23,8 +23,10 @@ from app.bazarr import (
     _resolve_movie_values,
     _resolve_series_values,
     _search_candidates,
-    _target as resolve_subtitle_target,
     mapped_path,
+)
+from app.bazarr import (
+    _target as resolve_subtitle_target,
 )
 from app.database import DatabaseHandler
 from fastapi import HTTPException
@@ -638,9 +640,15 @@ class BazarrMappingCacheTest(unittest.TestCase):
     def test_source_target_uses_library_directory_when_override_is_absent(self):
         _seed_movie_inventory(self.db)
         self.db.execute("ALTER TABLE media_files ADD COLUMN language TEXT")
-        self.db.execute("CREATE TABLE media_sources(id TEXT, entity_id TEXT, media_file_id TEXT)")
-        self.db.execute("INSERT INTO media_sources VALUES('source', 'episode', 'media')")
-        self.db.execute("INSERT INTO media_sources VALUES('movie-source', 'movie', 'movie-media')")
+        self.db.execute(
+            "CREATE TABLE media_sources(id TEXT, entity_id TEXT, media_file_id TEXT)"
+        )
+        self.db.execute(
+            "INSERT INTO media_sources VALUES('source', 'episode', 'media')"
+        )
+        self.db.execute(
+            "INSERT INTO media_sources VALUES('movie-source', 'movie', 'movie-media')"
+        )
         self.db.execute("DELETE FROM bazarr_library_mappings")
         with patch("app.bazarr.Catalog") as catalog:
             catalog.return_value.db = self.db

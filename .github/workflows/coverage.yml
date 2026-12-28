@@ -152,3 +152,14 @@ jobs:
 
       - name: Smoke production Docker Compose image
         run: bash ./scripts/smoke-docker.sh
+
+  dependency-compatibility:
+    name: Dependency compatibility
+    needs: [test-coverage]
+    if: ${{ !cancelled() && !inputs.coverage_only }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Require successful validation
+        env:
+          RESULT: ${{ needs.test-coverage.result }}
+        run: test "$RESULT" = success

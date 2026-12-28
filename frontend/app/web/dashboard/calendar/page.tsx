@@ -9,6 +9,7 @@ import {
 	IconTrash,
 } from "@tabler/icons-react";
 import { adminFetch, readSession, Session } from "../components/admin-client";
+import { IntegrationConnectionTest } from "../components/integration-connection-test";
 import {
 	PageHeader,
 	StatusMessage,
@@ -222,6 +223,7 @@ export default function CalendarSettingsPage() {
 				<div className="mt-7 grid gap-5 xl:grid-cols-2">
 					<ServiceCard
 						provider="sonarr"
+						session={session}
 						service={services.sonarr}
 						libraries={libraries.filter((library) => library.type === "tv_series")}
 						saving={saving === "sonarr"}
@@ -231,6 +233,7 @@ export default function CalendarSettingsPage() {
 					/>
 					<ServiceCard
 						provider="radarr"
+						session={session}
 						service={services.radarr}
 						libraries={libraries.filter((library) => library.type === "movies")}
 						saving={saving === "radarr"}
@@ -246,6 +249,7 @@ export default function CalendarSettingsPage() {
 
 function ServiceCard({
 	provider,
+	session,
 	service,
 	libraries,
 	saving,
@@ -254,6 +258,7 @@ function ServiceCard({
 	onRemove,
 }: {
 	provider: Provider;
+	session: Session | null;
 	service: ServiceSettings;
 	libraries: Library[];
 	saving: boolean;
@@ -392,6 +397,18 @@ function ServiceCard({
 						</span>
 					)}
 				</label>
+				<IntegrationConnectionTest
+					session={session}
+					provider={provider}
+					values={{
+						address: service.address,
+						port: service.port,
+						baseUrl: service.baseUrl,
+						useSsl: service.useSsl,
+						apiVersion: service.apiVersion,
+						...(service.apiKey ? { apiKey: service.apiKey } : {}),
+					}}
+				/>
 				<div className="flex flex-wrap items-center justify-between gap-3 border-t border-white/8 pt-5">
 					{service.lastError ? (
 						<span className="max-w-[70%] text-xs text-amber-200/80">

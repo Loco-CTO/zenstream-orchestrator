@@ -2,6 +2,7 @@
 
 import { FormEvent, useEffect, useState } from "react";
 import { adminFetch, readSession, Session } from "../components/admin-client";
+import { IntegrationConnectionTest } from "../components/integration-connection-test";
 import {
 	PageHeader,
 	StatusMessage,
@@ -265,6 +266,17 @@ export default function BazarrSettingsPage() {
 							)}
 						</div>
 					</details>
+					<IntegrationConnectionTest
+						session={session}
+						provider="bazarr"
+						values={{
+							address: settings.address,
+							port: settings.port,
+							baseUrl: settings.baseUrl,
+							useSsl: settings.useSsl,
+							...(apiKey ? { apiKey } : {}),
+						}}
+					/>
 					<div className="flex items-center justify-between gap-3">
 						{settings.configured && (
 							<button

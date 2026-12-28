@@ -6,7 +6,6 @@ from datetime import UTC, datetime
 from typing import Any, Literal
 from uuid import UUID
 
-from app.account_consolidation_devices import native_sync_is_staged
 from app.account_sync import epochs, field_revision
 from app.artist_follow_repair import permits_repaired_artist_follow
 from app.notifications import FollowService
@@ -144,16 +143,6 @@ class AccountSyncService:
                         409, {"code": "sequence_gap", "expectedSequence": previous + 1}
                     )
                 else:
-                    if supports_consolidation and native_sync_is_staged(
-                        cursor, user_id, batch.deviceId, datetime.now(UTC).isoformat()
-                    ):
-                        raise HTTPException(
-                            409,
-                            {
-                                "code": "consolidation_sync_staged",
-                                "message": "This device has staged an account transfer. Keep the pending changes.",
-                            },
-                        )
                     cursor.execute("SAVEPOINT offline_operation")
                     try:
                         outcome = self._apply(user_id, operation)

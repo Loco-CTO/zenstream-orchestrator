@@ -16,11 +16,8 @@ from typing import Annotated
 from app import deezer_artwork, licensed_artwork, utaite_artwork
 from app.account_consolidation_devices import (
     NativeRecoveryRequest,
-    NativeStageRequest,
     recover_native_plan,
-    submit_native_stage,
 )
-from app.account_consolidation_review import AccountConsolidationReview
 from app.account_consolidation_transfer import AccountConsolidationTransfer
 from app.artwork_variants import (
     ArtworkVariantSource,
@@ -799,31 +796,6 @@ async def list_consolidation_preparations(request: Request):
     return JSONResponse(result, headers={"Cache-Control": "no-store"})
 
 
-@router.post("/api/account/consolidation-preparations/{operation_id}/observe")
-async def observe_consolidation_preparation(operation_id: str, request: Request):
-    if not bearer_token(
-        request.headers.get("authorization")
-    ) and not administrator_origin_allowed(request):
-        raise HTTPException(403, "Cross-site request rejected.")
-    account, token = await _require_account(request)
-    data = await _bounded_json_object(request)
-    try:
-        result = await run_control(
-            Account().observe_consolidation_preparation,
-            account["id"],
-            token,
-            operation_id,
-            data.get("version"),
-        )
-    except PermissionError as error:
-        raise HTTPException(401, "Authentication required.") from error
-    except ValueError as error:
-        raise HTTPException(409, str(error)) from error
-    except KeyError as error:
-        raise HTTPException(404, "Preparation not found.") from error
-    return JSONResponse(result, headers={"Cache-Control": "no-store"})
-
-
 @router.get("/api/account/consolidation-preparations/{operation_id}/receipt")
 async def recover_consolidation_receipt(operation_id: str, request: Request):
     account, token = await _require_account(request)
@@ -870,37 +842,6 @@ async def _run_consolidation_write(executor, action, *args):
     )
 
 
-@router.post("/api/account/consolidation-preparations/{operation_id}/review")
-async def review_consolidation(operation_id: str, request: Request):
-    account, token = await _require_consolidation_writer(request)
-    return await _run_consolidation_write(
-        run_control,
-        AccountConsolidationReview(Account()).review,
-        operation_id,
-        account["id"],
-        token,
-    )
-
-
-@router.post("/api/account/consolidation-preparations/{operation_id}/stage")
-async def stage_consolidation_device(operation_id: str, request: Request):
-    account, token = await _require_consolidation_writer(request)
-    data = await _bounded_json_object(request, limit=262144)
-    try:
-        stage = NativeStageRequest.model_validate(data)
-    except ValidationError as error:
-        raise HTTPException(422, "Invalid native transfer stage.") from error
-    return await _run_consolidation_write(
-        run_control,
-        submit_native_stage,
-        Account(),
-        account["id"],
-        token,
-        operation_id,
-        stage,
-    )
-
-
 @router.post("/api/account/consolidation-preparations/{operation_id}/recover-device")
 async def recover_consolidation_device(operation_id: str, request: Request):
     account, token = await _require_consolidation_writer(request)
@@ -917,48 +858,6 @@ async def recover_consolidation_device(operation_id: str, request: Request):
         token,
         operation_id,
         proof,
-    )
-
-
-@router.post("/api/account/consolidation-preparations/{operation_id}/approve")
-async def approve_consolidation(operation_id: str, request: Request):
-    account, token = await _require_consolidation_writer(request)
-    _enforce_rate_limit(request, "consolidation-reauthentication", 15)
-    data = await _bounded_json_object(request)
-    review_id, password = data.get("reviewId"), data.get("currentPassword")
-    if (
-        not isinstance(review_id, str)
-        or not review_id
-        or not isinstance(password, str)
-        or not password
-    ):
-        raise HTTPException(400, "Enter a review ID and the current password.")
-    return await _run_consolidation_write(
-        run_auth,
-        AccountConsolidationReview(Account()).approve,
-        operation_id,
-        review_id,
-        account["id"],
-        token,
-        password,
-    )
-
-
-@router.post("/api/account/consolidation-preparations/{operation_id}/commit")
-async def commit_consolidation(operation_id: str, request: Request):
-    account, token = await _require_consolidation_writer(request)
-    data = await _bounded_json_object(request)
-    review_id = data.get("reviewId")
-    if not isinstance(review_id, str) or not review_id:
-        raise HTTPException(400, "Enter the approved review ID.")
-    return await _run_consolidation_write(
-        run_control,
-        AccountConsolidationTransfer(AccountConsolidationReview(Account())).commit,
-        operation_id,
-        review_id,
-        account["id"],
-        token,
-        True,
     )
 
 

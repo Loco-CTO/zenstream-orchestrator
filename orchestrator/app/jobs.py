@@ -4378,7 +4378,9 @@ class BazarrSyncJob:
                 message += f"; deferred {deferred_movies} movies"
         incomplete = bool(deferred_series or deferred_movies)
         if incomplete:
-            message = f"Bazarr sync incomplete. {message}. Check the connection and retry."
+            message = (
+                f"Bazarr sync incomplete. {message}. Check the connection and retry."
+            )
         self.store.update_run(
             run_id,
             state="failed" if incomplete else "completed",
@@ -4386,7 +4388,9 @@ class BazarrSyncJob:
             progress_total=1,
             finished_at=now(),
             message=message,
-            error="Bazarr inventory or episode requests failed; see server logs." if incomplete else None,
+            error="Bazarr inventory or episode requests failed; see server logs."
+            if incomplete
+            else None,
         )
 
 

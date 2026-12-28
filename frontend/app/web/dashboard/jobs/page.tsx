@@ -1,4 +1,5 @@
 "use client";
+import { useAdminTranslation } from "../../../admin/use-admin-translation";
 
 import { useRouter, useSearchParams } from "next/navigation";
 import {
@@ -91,6 +92,7 @@ function ArtworkVariantStatusCard({
 	status: ArtworkVariantStatus | null;
 	error: string;
 }) {
+	const tr = useAdminTranslation();
 	const progress =
 		status && status.expectedVariants > 0
 			? Math.max(
@@ -119,7 +121,7 @@ function ArtworkVariantStatusCard({
 					marginBottom: 10,
 				}}
 			>
-				Artwork variants
+				{tr("Artwork variants")}
 			</div>
 			<div
 				style={{
@@ -147,7 +149,7 @@ function ArtworkVariantStatusCard({
 								color: "#ddd",
 							}}
 						>
-							Background prewarm
+							{tr("Background prewarm")}
 						</h2>
 						<div style={{ marginTop: 3, fontSize: 11, color: "#555" }}>{detail}</div>
 					</div>
@@ -200,7 +202,7 @@ function ArtworkVariantStatusCard({
 						}}
 					>
 						<div
-							aria-label="Artwork variant prewarm progress"
+							aria-label={tr("Artwork variant prewarm progress")}
 							role="progressbar"
 							aria-valuemin={0}
 							aria-valuemax={100}
@@ -227,27 +229,27 @@ function ArtworkVariantStatusCard({
 						}}
 					>
 						<div>
-							Queued / active / pending{" "}
+							{tr("Queued / active / pending")}{" "}
 							<span style={{ color: "#aaa", fontFamily: "var(--font-mono)" }}>
 								{status.queuedConversions} / {status.activeConversions} /{" "}
 								{status.pendingConversions}
 							</span>
 						</div>
 						<div>
-							Cache{" "}
+							{tr("Cache")}{" "}
 							<span style={{ color: "#aaa", fontFamily: "var(--font-mono)" }}>
 								{formatBytes(status.cacheBytes)} ·{" "}
 								{status.cacheFileCount.toLocaleString()} files
 							</span>
 						</div>
 						<div>
-							Remaining{" "}
+							{tr("Remaining")}{" "}
 							<span style={{ color: "#aaa", fontFamily: "var(--font-mono)" }}>
 								{status.remainingVariants.toLocaleString()}
 							</span>
 						</div>
 						<div>
-							Last sweep{" "}
+							{tr("Last sweep")}{" "}
 							<span style={{ color: "#aaa", fontFamily: "var(--font-mono)" }}>
 								{relativeTime(status.lastSuccessfulSweepAt)}
 							</span>
@@ -426,6 +428,7 @@ const TaskRow = memo(function TaskRow({
 });
 
 export default function JobsPage() {
+	const tr = useAdminTranslation();
 	const root = useContext(RootAdminContext);
 	const router = useRouter();
 	const params = useSearchParams();
@@ -613,7 +616,7 @@ export default function JobsPage() {
 			<DashboardModal
 				open={Boolean(runTask)}
 				onClose={() => setRunTask(null)}
-				title={runTask ? `Run ${runTask.name}` : "Run task"}
+				title={runTask ? `Run ${runTask.name}` : tr("Run task")}
 			>
 				{runTask?.optionDefinitions?.map((option) => (
 					<label
@@ -645,14 +648,14 @@ export default function JobsPage() {
 						onClick={() => setRunTask(null)}
 						className="rounded-lg border console-divider px-3 py-2 text-sm"
 					>
-						Cancel
+						{tr("Cancel")}
 					</button>
 					<button
 						type="button"
 						onClick={() => void confirmRun()}
 						className="console-button rounded-lg px-3 py-2 text-sm"
 					>
-						Run now
+						{tr("Run now")}
 					</button>
 				</div>
 			</DashboardModal>
@@ -675,7 +678,7 @@ export default function JobsPage() {
 							letterSpacing: "-0.02em",
 						}}
 					>
-						Tasks
+						{tr("Tasks")}
 					</h1>
 					<p
 						style={{
@@ -685,7 +688,7 @@ export default function JobsPage() {
 							lineHeight: 1.5,
 						}}
 					>
-						Review scheduled work, tune its cadence, and manage active runs.
+						{tr("Review scheduled work, tune its cadence, and manage active runs.")}
 					</p>
 				</div>
 				<button
@@ -694,8 +697,8 @@ export default function JobsPage() {
 						void load(session);
 						void refreshArtworkStatus(session);
 					}}
-					title="Refresh"
-					aria-label="Refresh tasks"
+					title={tr("Refresh")}
+					aria-label={tr("Refresh tasks")}
 					style={{
 						background: "none",
 						border: "none",
@@ -718,7 +721,7 @@ export default function JobsPage() {
 					role="alert"
 					style={{ color: "var(--danger)", fontSize: 12, marginBottom: 16 }}
 				>
-					{error}
+					{tr(error)}
 				</div>
 			)}
 
@@ -726,7 +729,7 @@ export default function JobsPage() {
 
 			<ArtworkVariantStatusCard
 				status={artworkStatus}
-				error={artworkStatusError}
+				error={tr(artworkStatusError)}
 			/>
 
 			{loading ? (
@@ -739,7 +742,7 @@ export default function JobsPage() {
 						fontSize: 13,
 					}}
 				>
-					Loading tasks…
+					{tr("Loading tasks…")}
 				</div>
 			) : (
 				<div style={{ display: "flex", flexDirection: "column", gap: 28 }}>
@@ -778,7 +781,7 @@ export default function JobsPage() {
 								fontSize: 13,
 							}}
 						>
-							No scheduled tasks.
+							{tr("No scheduled tasks.")}
 						</div>
 					)}
 				</div>

@@ -1,4 +1,5 @@
 "use client";
+import { useAdminTranslation } from "../../../admin/use-admin-translation";
 
 import { IconRefresh } from "@tabler/icons-react";
 import { useEffect, useState } from "react";
@@ -59,6 +60,7 @@ function MeasurementMessage({
 	delayed: string;
 	failed: string;
 }) {
+	const tr = useAdminTranslation();
 	if (status === "ready") return null;
 
 	const message = { pending, delayed, failed }[status];
@@ -71,12 +73,13 @@ function MeasurementMessage({
 					: "text-sm text-[var(--warning)]"
 			}
 		>
-			{message}
+			{tr(message)}
 		</p>
 	);
 }
 
 export default function StoragePage() {
+	const tr = useAdminTranslation();
 	const [overview, setOverview] = useState<StorageOverview | null>(null);
 	const [attempt, setAttempt] = useState(0);
 	const [loading, setLoading] = useState(true);
@@ -132,7 +135,7 @@ export default function StoragePage() {
 	return (
 		<div className="dashboard-page dashboard-design">
 			<PageHeader
-				title="Server storage"
+				title={tr("Server storage")}
 				actions={
 					<button
 						type="button"
@@ -145,18 +148,18 @@ export default function StoragePage() {
 						className="inline-flex min-h-9 items-center gap-2 rounded-lg border border-[var(--border-strong)] bg-[var(--surface)] px-3 text-xs font-medium text-[var(--text)] hover:bg-[var(--surface-2)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--primary)] disabled:opacity-60"
 					>
 						<IconRefresh size={15} aria-hidden="true" />
-						Refresh
+						{tr("Refresh")}
 					</button>
 				}
 			/>
 			{loading && !overview && (
 				<p role="status" className="mb-4 text-sm text-[var(--text-2)]">
-					Loading storage overview…
+					{tr("Loading storage overview…")}
 				</p>
 			)}
 			{error && (
 				<p role="alert" className="mb-4 text-sm text-[var(--danger)]">
-					{error}
+					{tr(error)}
 				</p>
 			)}
 			{overview && (
@@ -173,7 +176,9 @@ export default function StoragePage() {
 						</SurfaceCard>
 					)}
 					<SurfaceCard>
-						<h2 className="text-sm font-semibold">Free space by drive or share</h2>
+						<h2 className="text-sm font-semibold">
+							{tr("Free space by drive or share")}
+						</h2>
 						<div className="mt-2">
 							<MeasurementMessage
 								status={overview.volumeStatus}
@@ -192,7 +197,7 @@ export default function StoragePage() {
 										<dt className="min-w-0 break-all font-medium">{path}</dt>
 										<dd className="tabular-nums">
 											{freeBytes === null || totalBytes === null ? (
-												<span className="text-[var(--warning)]">Unavailable</span>
+												<span className="text-[var(--warning)]">{tr("Unavailable")}</span>
 											) : (
 												<>
 													{formatBytes(freeBytes)} free{" "}
@@ -208,7 +213,7 @@ export default function StoragePage() {
 						) : (
 							overview.volumeStatus === "ready" && (
 								<p className="text-sm text-[var(--text-2)]">
-									No drives or shares are available.
+									{tr("No drives or shares are available.")}
 								</p>
 							)
 						)}
@@ -216,7 +221,7 @@ export default function StoragePage() {
 					<SurfaceCard>
 						<div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-2">
 							<div>
-								<h2 className="text-sm font-semibold">Managed server data</h2>
+								<h2 className="text-sm font-semibold">{tr("Managed server data")}</h2>
 								{overview.cacheMeasuredAt && (
 									<p className="mt-1 text-2xl font-semibold tabular-nums">
 										{formatBytes(managedBytes)}
@@ -225,7 +230,7 @@ export default function StoragePage() {
 							</div>
 							{overview.cacheMeasuredAt && (
 								<p className="text-xs text-[var(--text-2)]">
-									Measured{" "}
+									{tr("Measured")}{" "}
 									<time dateTime={overview.cacheMeasuredAt}>
 										{new Date(overview.cacheMeasuredAt).toLocaleString(undefined, {
 											dateStyle: "medium",
@@ -245,8 +250,9 @@ export default function StoragePage() {
 						</div>
 						{partial && (
 							<p className="mt-3 text-sm text-[var(--warning)]">
-								Some locations could not be read. The total covers the files that were
-								measured.
+								{tr(
+									"Some locations could not be read. The total covers the files that were measured.",
+								)}
 							</p>
 						)}
 						{managed.length > 0 && (
@@ -266,13 +272,15 @@ export default function StoragePage() {
 											</dt>
 											<dd className="text-right tabular-nums">
 												{unreadablePaths > 0 && bytes === 0 ? (
-													<span className="text-xs text-[var(--warning)]">Unavailable</span>
+													<span className="text-xs text-[var(--warning)]">
+														{tr("Unavailable")}
+													</span>
 												) : (
 													formatBytes(bytes)
 												)}
 												{unreadablePaths > 0 && bytes > 0 && (
 													<span className="block text-xs text-[var(--warning)]">
-														Partial
+														{tr("Partial")}
 													</span>
 												)}
 											</dd>

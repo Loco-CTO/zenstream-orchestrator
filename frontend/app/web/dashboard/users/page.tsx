@@ -362,9 +362,9 @@ export default function UsersPage() {
 			)}
 			<ConfirmDialog
 				open={Boolean(userToDelete)}
-				title="Delete user?"
+				title={tr("Delete user?")}
 				description={`Delete ${userToDelete?.username || "this user"}. This permanently removes their preferences and watch state.`}
-				confirmLabel="Delete user"
+				confirmLabel={tr("Delete user")}
 				destructive
 				onClose={() => setUserToDelete(null)}
 				onConfirm={() => userToDelete && void deleteUser(userToDelete)}
@@ -374,7 +374,7 @@ export default function UsersPage() {
 				onClose={() => setAccountDialog(null)}
 				title={
 					accountDialog === "create"
-						? "Create user"
+						? tr("Create user")
 						: accountDialog === "role"
 							? `Change role for ${targetUser?.username || "user"}`
 							: accountDialog === "permissions"
@@ -393,7 +393,7 @@ export default function UsersPage() {
 					</p>
 					{accountDialog === "create" && (
 						<label className="mt-6 block text-sm">
-							<span className="console-muted">Username</span>
+							<span className="console-muted">{tr("Username")}</span>
 							<input
 								autoFocus
 								required
@@ -405,7 +405,7 @@ export default function UsersPage() {
 					)}
 					{accountDialog === "role" ? (
 						<label className="mt-5 block text-sm">
-							Role
+							{tr("Role")}
 							<select
 								className="console-input mt-2 h-11 w-full rounded-xl px-3"
 								value={draftRole}
@@ -421,7 +421,7 @@ export default function UsersPage() {
 					) : accountDialog !== "permissions" ? (
 						<label className="mt-5 block text-sm">
 							<span className="console-muted">
-								{accountDialog === "create" ? "Temporary password" : "New password"}
+								{accountDialog === "create" ? "Temporary password" : tr("New password")}
 							</span>
 							<input
 								required
@@ -466,7 +466,7 @@ export default function UsersPage() {
 					{accountDialog !== "create" &&
 						(accountDialog !== "permissions" || targetUser?.role !== "member") && (
 							<label className="mt-5 block text-sm">
-								Your current password
+								{tr("Your current password")}
 								<input
 									required
 									type="password"
@@ -484,34 +484,36 @@ export default function UsersPage() {
 							onClick={() => setAccountDialog(null)}
 							className="material-icon-button h-11 px-4 text-sm font-semibold"
 						>
-							Cancel
+							{tr("Cancel")}
 						</button>
 						<button
 							disabled={accountBusy}
 							className="console-button h-11 rounded-xl px-4 text-sm font-semibold disabled:opacity-60"
 						>
 							{accountBusy
-								? "Saving…"
+								? tr("Saving…")
 								: accountDialog === "create"
-									? "Create user"
+									? tr("Create user")
 									: accountDialog === "role"
 										? "Save role"
 										: accountDialog === "permissions"
 											? tr("Save permissions")
-											: "Reset password"}
+											: tr("Reset password")}
 						</button>
 					</div>
 				</form>
 			</DashboardModal>
 			<PageHeader
-				title="Users"
-				description="Create accounts, manage access to libraries, and control user sessions."
+				title={tr("Users")}
+				description={tr(
+					"Create accounts, manage access to libraries, and control user sessions.",
+				)}
 				actions={
 					<>
 						<button
 							onClick={() => void load()}
 							className="material-icon-button"
-							aria-label="Refresh users"
+							aria-label={tr("Refresh users")}
 						>
 							<IconRefresh size={17} />
 						</button>
@@ -519,7 +521,7 @@ export default function UsersPage() {
 							<input
 								value={query}
 								onChange={(event) => setQuery(event.target.value)}
-								placeholder="Search users"
+								placeholder={tr("Search users")}
 								className="console-input h-11 min-w-0 flex-1 rounded-xl px-4 text-sm outline-none placeholder:text-white/30"
 							/>
 							<button
@@ -527,13 +529,13 @@ export default function UsersPage() {
 								className="console-button flex shrink-0 items-center gap-2 whitespace-nowrap rounded-xl px-4 text-sm font-semibold"
 							>
 								<IconPlus size={16} />
-								Create user
+								{tr("Create user")}
 							</button>
 						</div>
 					</>
 				}
 			/>
-			{message && <StatusMessage>{message}</StatusMessage>}
+			{message && <StatusMessage>{tr(message)}</StatusMessage>}
 			<div className="mt-7 space-y-4">
 				{filtered.map((user) => (
 					<SurfaceCard key={user.id} className="p-5">
@@ -547,7 +549,7 @@ export default function UsersPage() {
 								<div className="min-w-0">
 									<p className="truncate font-semibold">{user.username}</p>
 									<p className="mt-1 text-xs console-muted">
-										{user.disabled ? "Disabled" : "Active"} · {roleLabels[user.role]}
+										{user.disabled ? tr("Disabled") : "Active"} · {roleLabels[user.role]}
 									</p>
 								</div>
 							</div>
@@ -569,7 +571,7 @@ export default function UsersPage() {
 										onClick={() => openRole(user)}
 										className="material-icon-button"
 										aria-label={`Change ${user.username} role`}
-										title="Change role"
+										title={tr("Change role")}
 									>
 										<IconShield size={16} />
 									</button>
@@ -580,7 +582,7 @@ export default function UsersPage() {
 											onClick={() => openPasswordReset(user)}
 											className="material-icon-button"
 											aria-label={`Reset ${user.username} password`}
-											title="Reset password"
+											title={tr("Reset password")}
 										>
 											<IconKey size={16} />
 										</button>
@@ -600,7 +602,7 @@ export default function UsersPage() {
 											}
 											className="material-icon-button text-[#5ee3d8]"
 											aria-label={`Delete ${user.username}`}
-											title="Delete user"
+											title={tr("Delete user")}
 										>
 											<IconTrash size={16} />
 										</button>
@@ -637,7 +639,7 @@ export default function UsersPage() {
 				))}
 				{filtered.length === 0 && (
 					<SurfaceCard>
-						<EmptyState>No users found.</EmptyState>
+						<EmptyState>{tr("No users found.")}</EmptyState>
 					</SurfaceCard>
 				)}
 			</div>

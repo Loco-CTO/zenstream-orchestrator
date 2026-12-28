@@ -1,4 +1,5 @@
 "use client";
+import { useAdminTranslation } from "../../../admin/use-admin-translation";
 import { FormEvent, useEffect, useState } from "react";
 import { IconRefresh } from "@tabler/icons-react";
 import { adminFetch, readSession, Session } from "../components/admin-client";
@@ -16,6 +17,7 @@ async function fetchAdministrators(session: Session, signal?: AbortSignal) {
 }
 
 export default function AdministratorsPage() {
+	const tr = useAdminTranslation();
 	const [session] = useState<Session | null>(readSession);
 	const [accounts, setAccounts] = useState<Admin[]>([]);
 	const [username, setUsername] = useState("");
@@ -99,14 +101,16 @@ export default function AdministratorsPage() {
 				/>
 			)}
 			<PageHeader
-				title="Administrators"
-				description="Manage the local accounts that can configure this ZenStream server."
+				title={tr("Administrators")}
+				description={tr(
+					"Manage the local accounts that can configure this ZenStream server.",
+				)}
 				actions={
 					<button
 						onClick={() => load()}
 						className="material-icon-button"
-						aria-label="Refresh administrators"
-						title="Refresh administrators"
+						aria-label={tr("Refresh administrators")}
+						title={tr("Refresh administrators")}
 					>
 						<IconRefresh size={17} />
 					</button>
@@ -115,7 +119,7 @@ export default function AdministratorsPage() {
 			<div className="mt-7 grid gap-6 lg:grid-cols-[1.4fr_1fr]">
 				<SurfaceCard className="overflow-hidden">
 					<div className="border-b console-divider px-5 py-4 text-[10px] font-bold uppercase tracking-[.16em] console-muted">
-						Local administrators
+						{tr("Local administrators")}
 					</div>
 					{accounts.map((account) => (
 						<div
@@ -128,7 +132,7 @@ export default function AdministratorsPage() {
 									{account.is_root
 										? "Root administrator"
 										: account.disabled
-											? "Disabled"
+											? tr("Disabled")
 											: "Administrator"}
 								</p>
 							</div>
@@ -145,15 +149,17 @@ export default function AdministratorsPage() {
 				</SurfaceCard>
 				{session?.isRoot && (
 					<form onSubmit={create} className="console-card rounded-2xl p-6">
-						<h2 className="text-xl font-bold">Add administrator</h2>
+						<h2 className="text-xl font-bold">{tr("Add administrator")}</h2>
 						<p className="mt-2 text-sm console-muted">
-							Create an account that can access ZenStream and administer the server.
+							{tr(
+								"Create an account that can access ZenStream and administer the server.",
+							)}
 						</p>
 						<input
 							required
 							value={username}
 							onChange={(e) => setUsername(e.target.value)}
-							placeholder="Username"
+							placeholder={tr("Username")}
 							className="console-input mt-5 h-11 w-full rounded-xl px-4 text-sm outline-none placeholder:text-white/30"
 						/>
 						<input
@@ -162,8 +168,8 @@ export default function AdministratorsPage() {
 							autoComplete="current-password"
 							value={currentPassword}
 							onChange={(e) => setCurrentPassword(e.target.value)}
-							placeholder="Your current password"
-							aria-label="Your current password"
+							placeholder={tr("Your current password")}
+							aria-label={tr("Your current password")}
 							className="console-input mt-3 h-11 w-full rounded-xl px-4 text-sm"
 						/>
 						<input
@@ -172,13 +178,13 @@ export default function AdministratorsPage() {
 							type="password"
 							value={password}
 							onChange={(e) => setPassword(e.target.value)}
-							placeholder="Password (8+ characters)"
+							placeholder={tr("Password (8+ characters)")}
 							className="console-input mt-3 h-11 w-full rounded-xl px-4 text-sm outline-none placeholder:text-white/30"
 						/>
 						<button className="console-button mt-4 rounded-xl px-4 py-3 text-sm font-semibold">
-							Create administrator
+							{tr("Create administrator")}
 						</button>
-						{message && <StatusMessage>{message}</StatusMessage>}
+						{message && <StatusMessage>{tr(message)}</StatusMessage>}
 					</form>
 				)}
 			</div>

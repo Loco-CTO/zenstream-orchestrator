@@ -1,4 +1,5 @@
 "use client";
+import { useAdminTranslation } from "../../../admin/use-admin-translation";
 
 import { FormEvent, useCallback, useEffect, useMemo, useState } from "react";
 import { IconCopy, IconKey, IconPlus, IconTrash } from "@tabler/icons-react";
@@ -48,6 +49,7 @@ function statusClass(status: Invite["status"]) {
 }
 
 export default function InvitesPage() {
+	const tr = useAdminTranslation();
 	const [session, setSession] = useState<Session | null>(null);
 	const [invites, setInvites] = useState<Invite[]>([]);
 	const [libraries, setLibraries] = useState<Library[]>([]);
@@ -222,9 +224,11 @@ export default function InvitesPage() {
 		<div className="max-w-6xl">
 			<ConfirmDialog
 				open={Boolean(inviteToDelete)}
-				title="Revoke invite?"
-				description="Anyone with the link will no longer be able to use it. The invite remains in the history."
-				confirmLabel="Revoke invite"
+				title={tr("Revoke invite?")}
+				description={tr(
+					"Anyone with the link will no longer be able to use it. The invite remains in the history.",
+				)}
+				confirmLabel={tr("Revoke invite")}
 				destructive
 				busy={busy}
 				onClose={() => setInviteToDelete(null)}
@@ -233,14 +237,14 @@ export default function InvitesPage() {
 			<DashboardModal
 				open={createOpen}
 				onClose={closeCreate}
-				title={inviteLink ? "Invite link ready" : "Create invite"}
+				title={inviteLink ? "Invite link ready" : tr("Create invite")}
 				closeDisabled={busy}
 			>
 				<form onSubmit={createInvite}>
 					{inviteLink ? (
 						<>
 							<p className="mt-5 text-sm leading-6 console-muted">
-								Treat this link as a credential. It is shown only once.
+								{tr("Treat this link as a credential. It is shown only once.")}
 							</p>
 							<div className="mt-5 break-all rounded-xl border border-[#5ee3d8]/25 bg-[#5ee3d8]/10 p-4 text-sm text-[#d8fffb]">
 								{inviteLink}
@@ -251,24 +255,24 @@ export default function InvitesPage() {
 									onClick={copyLink}
 									className="console-button flex items-center gap-2 rounded-xl px-4 py-3 text-sm font-semibold"
 								>
-									<IconCopy size={16} /> Copy link
+									<IconCopy size={16} /> {tr("Copy link")}
 								</button>
 								<button
 									type="button"
 									onClick={closeCreate}
 									className="material-icon-button h-11 px-4 text-sm font-semibold"
 								>
-									Done
+									{tr("Done")}
 								</button>
 							</div>
 						</>
 					) : (
 						<>
 							<p className="mt-5 text-sm leading-6 console-muted">
-								Choose the libraries and limits for the new account.
+								{tr("Choose the libraries and limits for the new account.")}
 							</p>
 							<label className="mt-6 block text-sm font-semibold text-white">
-								Libraries
+								{tr("Libraries")}
 							</label>
 							<div className="mt-3 grid max-h-44 gap-2 overflow-y-auto rounded-xl border console-divider p-3 sm:grid-cols-2">
 								{libraries.length ? (
@@ -287,15 +291,16 @@ export default function InvitesPage() {
 									))
 								) : (
 									<span className="col-span-full p-2 text-sm console-muted">
-										No libraries configured. The account will start without catalog
-										access.
+										{tr(
+											"No libraries configured. The account will start without catalog access.",
+										)}
 									</span>
 								)}
 							</div>
 							<div className="mt-6 grid gap-5 sm:grid-cols-2">
 								<div>
 									<label className="block text-sm font-semibold text-white">
-										Usage limit
+										{tr("Usage limit")}
 									</label>
 									<div className="mt-2 flex gap-2">
 										<input
@@ -312,13 +317,13 @@ export default function InvitesPage() {
 												checked={unlimitedUses}
 												onChange={(event) => setUnlimitedUses(event.target.checked)}
 											/>{" "}
-											Unlimited
+											{tr("Unlimited")}
 										</label>
 									</div>
 								</div>
 								<div>
 									<label className="block text-sm font-semibold text-white">
-										Expiry
+										{tr("Expiry")}
 									</label>
 									<div className="mt-2 flex gap-2">
 										<input
@@ -337,10 +342,10 @@ export default function InvitesPage() {
 											}
 											className="console-input h-10 w-28 rounded-lg px-3 text-sm outline-none"
 										>
-											<option value="seconds">seconds</option>
-											<option value="minutes">minutes</option>
-											<option value="hours">hours</option>
-											<option value="days">days</option>
+											<option value="seconds">{tr("seconds")}</option>
+											<option value="minutes">{tr("minutes")}</option>
+											<option value="hours">{tr("hours")}</option>
+											<option value="days">{tr("days")}</option>
 										</select>
 									</div>
 									<label className="mt-2 flex items-center gap-2 text-sm console-muted">
@@ -349,11 +354,11 @@ export default function InvitesPage() {
 											checked={neverExpires}
 											onChange={(event) => setNeverExpires(event.target.checked)}
 										/>{" "}
-										Never expires
+										{tr("Never expires")}
 									</label>
 								</div>
 							</div>
-							{message && <StatusMessage>{message}</StatusMessage>}
+							{message && <StatusMessage>{tr(message)}</StatusMessage>}
 							<div className="mt-7 flex justify-end gap-3">
 								<button
 									type="button"
@@ -361,14 +366,14 @@ export default function InvitesPage() {
 									onClick={closeCreate}
 									className="material-icon-button h-11 px-4 text-sm font-semibold"
 								>
-									Cancel
+									{tr("Cancel")}
 								</button>
 								<button
 									type="submit"
 									disabled={busy}
 									className="console-button h-11 rounded-xl px-4 text-sm font-semibold disabled:opacity-60"
 								>
-									{busy ? "Creating…" : "Create invite"}
+									{busy ? "Creating…" : tr("Create invite")}
 								</button>
 							</div>
 						</>
@@ -377,23 +382,25 @@ export default function InvitesPage() {
 			</DashboardModal>
 
 			<PageHeader
-				title="Invites"
-				description="Create public-web registration links with controlled library access, usage, and expiry."
+				title={tr("Invites")}
+				description={tr(
+					"Create public-web registration links with controlled library access, usage, and expiry.",
+				)}
 				actions={
 					<button
 						onClick={openCreate}
 						className="console-button flex items-center gap-2 rounded-xl px-4 py-3 text-sm font-semibold"
 					>
-						<IconPlus size={16} /> Create invite
+						<IconPlus size={16} /> {tr("Create invite")}
 					</button>
 				}
 			/>
-			{message && !createOpen && <StatusMessage>{message}</StatusMessage>}
+			{message && !createOpen && <StatusMessage>{tr(message)}</StatusMessage>}
 			<SurfaceCard className="mt-7 p-0">
 				{loading ? (
-					<EmptyState>Loading invites…</EmptyState>
+					<EmptyState>{tr("Loading invites…")}</EmptyState>
 				) : invites.length === 0 ? (
-					<EmptyState>No invites have been created.</EmptyState>
+					<EmptyState>{tr("No invites have been created.")}</EmptyState>
 				) : (
 					<div className="divide-y console-divider">
 						{invites.map((invite) => (
@@ -437,7 +444,7 @@ export default function InvitesPage() {
 											onClick={() => setInviteToDelete(invite)}
 											className="dashboard-danger-button flex items-center gap-2 rounded-xl px-3 py-2 text-sm font-semibold"
 										>
-											<IconTrash size={15} /> Revoke
+											<IconTrash size={15} /> {tr("Revoke")}
 										</button>
 									)}
 								</div>

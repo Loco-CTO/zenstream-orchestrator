@@ -50,7 +50,9 @@ export function ReauthenticationDialog({
 				}}
 			>
 				<p className="text-sm text-[var(--text-2)]">{description}</p>
-				<label className="mt-4 block text-sm">{tr("Your current password")}<input
+				<label className="mt-4 block text-sm">
+					{tr("Your current password")}
+					<input
 						autoFocus
 						required
 						type="password"
@@ -62,7 +64,7 @@ export function ReauthenticationDialog({
 				</label>
 				{error && (
 					<p className="mt-3 text-sm text-[var(--danger)]" role="alert">
-						{error}
+						{tr(error)}
 					</p>
 				)}
 				<div className="mt-5 flex flex-wrap justify-end gap-3">
@@ -71,12 +73,14 @@ export function ReauthenticationDialog({
 						disabled={busy}
 						onClick={onClose}
 						className="material-icon-button px-3"
-					>{tr("Cancel")}</button>
+					>
+						{tr("Cancel")}
+					</button>
 					<button
 						disabled={busy || !password}
 						className="console-button min-h-10 rounded-lg px-4 text-sm font-semibold disabled:opacity-50"
 					>
-						{busy ? "Saving…" : confirmLabel}
+						{busy ? tr("Saving…") : confirmLabel}
 					</button>
 				</div>
 			</form>

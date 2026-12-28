@@ -119,7 +119,9 @@ export default function ServerSetup() {
 
 	return (
 		<main className={styles.main}>
-			<div className="mb-4"><InterfaceLanguageSelector /></div>
+			<div className="mb-4">
+				<InterfaceLanguageSelector />
+			</div>
 			<form onSubmit={submit} className={styles.card} key={stage}>
 				<header>ZenStream Server</header>
 				{stage === "loading" && <p role="status">{tr("Checking setup…")}</p>}
@@ -127,8 +129,14 @@ export default function ServerSetup() {
 				{stage === "administrator" && (
 					<>
 						<h1>{tr("Create your root administrator")}</h1>
-						<p>{tr("Find .zenstream-setup-code in the server metadata folder. The code lasts 15 minutes. Restart the server if it expires.")}</p>
-						<label>{tr("Setup code")}<input
+						<p>
+							{tr(
+								"Find .zenstream-setup-code in the server metadata folder. The code lasts 15 minutes. Restart the server if it expires.",
+							)}
+						</p>
+						<label>
+							{tr("Setup code")}
+							<input
 								name="code"
 								required
 								autoComplete="one-time-code"
@@ -136,7 +144,9 @@ export default function ServerSetup() {
 								maxLength={128}
 							/>
 						</label>
-						<label>{tr("Administrator name")}<input
+						<label>
+							{tr("Administrator name")}
+							<input
 								name="username"
 								autoComplete="username"
 								defaultValue="root"
@@ -146,7 +156,9 @@ export default function ServerSetup() {
 								maxLength={64}
 							/>
 						</label>
-						<label>{tr("Password")}<input
+						<label>
+							{tr("Password")}
+							<input
 								name="password"
 								required
 								type="password"
@@ -158,9 +170,13 @@ export default function ServerSetup() {
 							/>
 						</label>
 						<small id="password-help">
-							{tr("Use 12–128 printable ASCII characters, without leading or trailing spaces.")}
+							{tr(
+								"Use 12–128 printable ASCII characters, without leading or trailing spaces.",
+							)}
 						</small>
-						<label>{tr("Confirm password")}<input
+						<label>
+							{tr("Confirm password")}
+							<input
 								name="confirmation"
 								required
 								type="password"
@@ -172,28 +188,51 @@ export default function ServerSetup() {
 				{stage === "library" && (
 					<>
 						<h1>{tr("Connect your first library")}</h1>
-						<p>{tr("Choose a folder the server can read. For Docker, use the mounted path such as /media. Scanning runs in the background.")}</p>
-						<label>{tr("Library name")}<input required name="name" placeholder={tr("Movies")} maxLength={128} />
+						<p>
+							{tr(
+								"Choose a folder the server can read. For Docker, use the mounted path such as /media. Scanning runs in the background.",
+							)}
+						</p>
+						<label>
+							{tr("Library name")}
+							<input required name="name" placeholder={tr("Movies")} maxLength={128} />
 						</label>
-						<label>{tr("Media type")}<select name="type">
+						<label>
+							{tr("Media type")}
+							<select name="type">
 								<option value="movies">{tr("Movies")}</option>
 								<option value="tv_series">{tr("TV shows")}</option>
 								<option value="music">{tr("Music")}</option>
 							</select>
 						</label>
-						<label>{tr("Server folder")}<input required name="directory" placeholder="/media" />
+						<label>
+							{tr("Server folder")}
+							<input required name="directory" placeholder="/media" />
 						</label>
 					</>
 				)}
 				{stage === "review" && (
 					<>
 						<h1>{tr("Your library is connected")}</h1>
-						<p>{tr("Optional settings open in a new tab. Return here to finish, or keep the defaults and configure them later.")}</p>
-						<a href="/admin/settings/" target="_blank" rel="noopener">{tr("Review server settings")}</a>
-						<a href="/admin/providers/" target="_blank" rel="noopener">{tr("Configure metadata providers")}</a>
-						<a href="/admin/libraries/" target="_blank" rel="noopener">{tr("Add another library")}</a>
 						<p>
-							<strong>{library}</strong> {tr("is available for scanning. You can add viewer accounts, configure metadata providers and manage more libraries from the dashboard.")}
+							{tr(
+								"Optional settings open in a new tab. Return here to finish, or keep the defaults and configure them later.",
+							)}
+						</p>
+						<a href="/admin/settings/" target="_blank" rel="noopener">
+							{tr("Review server settings")}
+						</a>
+						<a href="/admin/providers/" target="_blank" rel="noopener">
+							{tr("Configure metadata providers")}
+						</a>
+						<a href="/admin/libraries/" target="_blank" rel="noopener">
+							{tr("Add another library")}
+						</a>
+						<p>
+							<strong>{library}</strong>{" "}
+							{tr(
+								"is available for scanning. You can add viewer accounts, configure metadata providers and manage more libraries from the dashboard.",
+							)}
 						</p>
 					</>
 				)}
@@ -212,7 +251,9 @@ export default function ServerSetup() {
 					</button>
 				)}
 				{stage !== "loading" && stage !== "review" && stage !== "library" && (
-					<a href="/admin/login/?signin=1">{tr("Sign in with an existing administrator")}</a>
+					<a href="/admin/login/?signin=1">
+						{tr("Sign in with an existing administrator")}
+					</a>
 				)}
 			</form>
 		</main>

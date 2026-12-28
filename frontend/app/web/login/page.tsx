@@ -38,7 +38,7 @@ export default function AdminLogin() {
 	async function submit(event?: FormEvent) {
 		event?.preventDefault();
 		if (!username.trim() || !password.trim()) {
-			setError(tr("Enter your username and password."));
+			setError("Enter your username and password.");
 			return;
 		}
 		setError("");
@@ -53,8 +53,8 @@ export default function AdminLogin() {
 			if (!response.ok) {
 				setError(
 					response.status === 429
-						? tr("Too many attempts. Wait a minute and try again.")
-						: tr("Invalid administrator credentials."),
+						? "Too many attempts. Wait a minute and try again."
+						: "Invalid administrator credentials.",
 				);
 				return;
 			}
@@ -65,7 +65,7 @@ export default function AdminLogin() {
 				.catch(() => null);
 			router.push(setup?.state === "configuring" ? "/admin/setup/" : "/admin/");
 		} catch {
-			setError(tr("Unable to reach the Orchestrator."));
+			setError("Unable to reach the Orchestrator.");
 		} finally {
 			setLoading(false);
 		}
@@ -155,8 +155,12 @@ export default function AdminLogin() {
 								letterSpacing: "-0.02em",
 								lineHeight: 1.2,
 							}}
-						>{tr("Orchestrator console")}</h1>
-						<p style={{ margin: 0, fontSize: 13, color: "#444" }}>{tr("Administrator access only.")}</p>
+						>
+							{tr("Orchestrator console")}
+						</h1>
+						<p style={{ margin: 0, fontSize: 13, color: "#444" }}>
+							{tr("Administrator access only.")}
+						</p>
 					</div>
 					<div
 						style={{
@@ -192,7 +196,7 @@ export default function AdminLogin() {
 							role="alert"
 							style={{ fontSize: 12, color: "var(--danger)", marginBottom: 12 }}
 						>
-							{error}
+							{tr(error)}
 						</div>
 					)}
 					<button

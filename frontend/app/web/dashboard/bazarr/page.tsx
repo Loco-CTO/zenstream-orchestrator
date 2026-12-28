@@ -1,4 +1,5 @@
 "use client";
+import { useAdminTranslation } from "../../../admin/use-admin-translation";
 
 import { FormEvent, useEffect, useState } from "react";
 import { adminFetch, readSession, Session } from "../components/admin-client";
@@ -57,6 +58,7 @@ function normalizeSettings(value: unknown): Settings {
 }
 
 export default function BazarrSettingsPage() {
+	const tr = useAdminTranslation();
 	const [session, setSession] = useState<Session | null>(null);
 	const [settings, setSettings] = useState<Settings>(EMPTY);
 	const [apiKey, setApiKey] = useState("");
@@ -155,19 +157,21 @@ export default function BazarrSettingsPage() {
 		<div className="max-w-4xl">
 			<PageHeader
 				title="Bazarr"
-				description="Find subtitles for the exact movie or episode file selected in ZenStream. Each TV or movie library maps to its Bazarr-visible root path."
+				description={tr(
+					"Find subtitles for the exact movie or episode file selected in ZenStream. Each TV or movie library maps to its Bazarr-visible root path.",
+				)}
 			/>
-			{message && <StatusMessage>{message}</StatusMessage>}
+			{message && <StatusMessage>{tr(message)}</StatusMessage>}
 			{loading ? (
 				<SurfaceCard className="mt-7 p-6 console-muted">
-					Loading Bazarr settings…
+					{tr("Loading Bazarr settings…")}
 				</SurfaceCard>
 			) : (
 				<form onSubmit={save} className="mt-7 space-y-5">
 					<SurfaceCard className="space-y-5 p-6">
 						<div className="grid gap-4 sm:grid-cols-[1fr_120px]">
 							<label className="block">
-								<span className="text-sm font-semibold">Address</span>
+								<span className="text-sm font-semibold">{tr("Address")}</span>
 								<input
 									value={settings.address}
 									onChange={(event) =>
@@ -178,7 +182,7 @@ export default function BazarrSettingsPage() {
 								/>
 							</label>
 							<label className="block">
-								<span className="text-sm font-semibold">Port</span>
+								<span className="text-sm font-semibold">{tr("Port")}</span>
 								<input
 									type="number"
 									min={1}
@@ -192,7 +196,7 @@ export default function BazarrSettingsPage() {
 							</label>
 						</div>
 						<label className="block">
-							<span className="text-sm font-semibold">Base URL</span>
+							<span className="text-sm font-semibold">{tr("Base URL")}</span>
 							<input
 								value={settings.baseUrl}
 								onChange={(event) =>
@@ -210,10 +214,10 @@ export default function BazarrSettingsPage() {
 									setSettings({ ...settings, useSsl: event.target.checked })
 								}
 							/>
-							Use SSL / HTTPS
+							{tr("Use SSL / HTTPS")}
 						</label>
 						<label className="block">
-							<span className="text-sm font-semibold">API key</span>
+							<span className="text-sm font-semibold">{tr("API key")}</span>
 							<input
 								type="password"
 								value={apiKey}
@@ -233,23 +237,22 @@ export default function BazarrSettingsPage() {
 						style={{ background: "#080808", borderRadius: 12, padding: "20px 22px" }}
 					>
 						<summary className="cursor-pointer">
-							<span className="text-lg font-bold">Library path mappings</span>
+							<span className="text-lg font-bold">{tr("Library path mappings")}</span>
 							<span className="mt-1 block text-xs console-muted">
-								Optional overrides; blank fields use the library path stored by
-								ZenStream.
+								{tr(
+									"Optional overrides; blank fields use the library path stored by ZenStream.",
+								)}
 							</span>
 						</summary>
 						<div className="space-y-4">
 							<p className="text-xs console-muted">
-								Enter the root path as Bazarr sees it. ZenStream appends each indexed
-								file’s relative path; provider IDs are never used to choose between
-								duplicate libraries. Leave a field blank to use the same path ZenStream
-								uses for that library. Movies and TV episodes must be visible to Bazarr
-								at the resulting full path.
+								{tr(
+									"Enter the root path as Bazarr sees it. ZenStream appends each indexed file’s relative path; provider IDs are never used to choose between duplicate libraries. Leave a field blank to use the same path ZenStream uses for that library. Movies and TV episodes must be visible to Bazarr at the resulting full path.",
+								)}
 							</p>
 							{settings.libraries.length === 0 ? (
 								<p className="text-sm console-muted">
-									Create a TV or movie library before configuring Bazarr.
+									{tr("Create a TV or movie library before configuring Bazarr.")}
 								</p>
 							) : (
 								settings.libraries.map((library) => (
@@ -258,7 +261,7 @@ export default function BazarrSettingsPage() {
 										<input
 											value={mappingFor(library.id)}
 											onChange={(event) => updateMapping(library.id, event.target.value)}
-											placeholder="Leave blank for ZenStream path"
+											placeholder={tr("Leave blank for ZenStream path")}
 											className="console-input mt-2 h-11 w-full rounded-xl px-4 text-sm outline-none"
 										/>
 									</label>
@@ -285,7 +288,7 @@ export default function BazarrSettingsPage() {
 								disabled={saving}
 								className="rounded-xl px-4 py-2 text-sm font-semibold text-red-300 hover:bg-red-400/10 disabled:opacity-50"
 							>
-								Remove configuration
+								{tr("Remove configuration")}
 							</button>
 						)}
 						<button
@@ -293,7 +296,7 @@ export default function BazarrSettingsPage() {
 							disabled={saving}
 							className="console-button-primary ml-auto rounded-xl px-4 py-2 text-sm font-semibold"
 						>
-							{saving ? "Saving…" : "Save settings"}
+							{saving ? tr("Saving…") : "Save settings"}
 						</button>
 					</div>
 				</form>

@@ -70,7 +70,10 @@ class DockerLayoutTest(unittest.TestCase):
         self.assertIn(
             "COPY frontend/package.json frontend/package-lock.json ./", dockerfile
         )
-        self.assertIn("npm ci --strict-peer-deps --ignore-scripts --no-audit --no-fund", dockerfile)
+        self.assertIn(
+            "npm ci --strict-peer-deps --ignore-scripts --no-audit --no-fund",
+            dockerfile,
+        )
         self.assertNotRegex(dockerignore, r"(?m)^/?assets/?$")
         self.assertNotRegex(dockerignore, r"(?m)^/?frontend/?$")
 

@@ -145,7 +145,7 @@ class BazarrHealthTest(unittest.TestCase):
         find_mapping.assert_not_called()
         health.assert_not_called()
 
-    def test_source_target_requires_explicit_library_mapping(self):
+    def test_source_target_falls_back_to_library_directory(self):
         catalog = MagicMock()
         catalog.require_entity.return_value = (None, None, None, "movie")
         source = (
@@ -166,5 +166,5 @@ class BazarrHealthTest(unittest.TestCase):
         catalog.db.execute.side_effect = [[source], [], [], []]
         with patch("app.bazarr.Catalog", return_value=catalog):
             target = bazarr._target("user", "entity", "source")
-        self.assertIsNone(target.bazarr_root_path)
-        self.assertIsNone(target.target_path)
+        self.assertEqual(target.bazarr_root_path, "/local")
+        self.assertEqual(target.target_path, "/local/film.mkv")

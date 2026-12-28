@@ -1,4 +1,6 @@
 "use client";
+import { useAdminTranslation } from "../../admin/use-admin-translation";
+import { InterfaceLanguageSelector } from "../../admin/interface-language-selector";
 
 import { useEffect, useState, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
@@ -31,6 +33,7 @@ async function request(path: string, method = "GET", data?: object) {
 }
 
 export default function ServerSetup() {
+	const tr = useAdminTranslation();
 	const router = useRouter();
 	const [stage, setStage] = useState<Stage>("loading");
 	const [busy, setBusy] = useState(false);
@@ -116,20 +119,16 @@ export default function ServerSetup() {
 
 	return (
 		<main className={styles.main}>
+			<div className="mb-4"><InterfaceLanguageSelector /></div>
 			<form onSubmit={submit} className={styles.card} key={stage}>
 				<header>ZenStream Server</header>
-				{stage === "loading" && <p role="status">Checking setup…</p>}
-				{stage === "error" && <h1>Resume setup</h1>}
+				{stage === "loading" && <p role="status">{tr("Checking setup…")}</p>}
+				{stage === "error" && <h1>{tr("Resume setup")}</h1>}
 				{stage === "administrator" && (
 					<>
-						<h1>Create your root administrator</h1>
-						<p>
-							Find <code>.zenstream-setup-code</code> in the server metadata folder.
-							The code lasts 15 minutes. Restart the server if it expires.
-						</p>
-						<label>
-							Setup code
-							<input
+						<h1>{tr("Create your root administrator")}</h1>
+						<p>{tr("Find .zenstream-setup-code in the server metadata folder. The code lasts 15 minutes. Restart the server if it expires.")}</p>
+						<label>{tr("Setup code")}<input
 								name="code"
 								required
 								autoComplete="one-time-code"
@@ -137,9 +136,7 @@ export default function ServerSetup() {
 								maxLength={128}
 							/>
 						</label>
-						<label>
-							Administrator name
-							<input
+						<label>{tr("Administrator name")}<input
 								name="username"
 								autoComplete="username"
 								defaultValue="root"
@@ -149,9 +146,7 @@ export default function ServerSetup() {
 								maxLength={64}
 							/>
 						</label>
-						<label>
-							Password
-							<input
+						<label>{tr("Password")}<input
 								name="password"
 								required
 								type="password"
@@ -163,12 +158,9 @@ export default function ServerSetup() {
 							/>
 						</label>
 						<small id="password-help">
-							Use 12–128 printable ASCII characters, without leading or trailing
-							spaces.
+							{tr("Use 12–128 printable ASCII characters, without leading or trailing spaces.")}
 						</small>
-						<label>
-							Confirm password
-							<input
+						<label>{tr("Confirm password")}<input
 								name="confirmation"
 								required
 								type="password"
@@ -179,68 +171,48 @@ export default function ServerSetup() {
 				)}
 				{stage === "library" && (
 					<>
-						<h1>Connect your first library</h1>
-						<p>
-							Choose a folder the server can read. For Docker, use the mounted path
-							such as <code>/media</code>. Scanning runs in the background.
-						</p>
-						<label>
-							Library name
-							<input required name="name" placeholder="Movies" maxLength={128} />
+						<h1>{tr("Connect your first library")}</h1>
+						<p>{tr("Choose a folder the server can read. For Docker, use the mounted path such as /media. Scanning runs in the background.")}</p>
+						<label>{tr("Library name")}<input required name="name" placeholder={tr("Movies")} maxLength={128} />
 						</label>
-						<label>
-							Media type
-							<select name="type">
-								<option value="movies">Movies</option>
-								<option value="tv_series">TV shows</option>
-								<option value="music">Music</option>
+						<label>{tr("Media type")}<select name="type">
+								<option value="movies">{tr("Movies")}</option>
+								<option value="tv_series">{tr("TV shows")}</option>
+								<option value="music">{tr("Music")}</option>
 							</select>
 						</label>
-						<label>
-							Server folder
-							<input required name="directory" placeholder="/media" />
+						<label>{tr("Server folder")}<input required name="directory" placeholder="/media" />
 						</label>
 					</>
 				)}
 				{stage === "review" && (
 					<>
-						<h1>Your library is connected</h1>
+						<h1>{tr("Your library is connected")}</h1>
+						<p>{tr("Optional settings open in a new tab. Return here to finish, or keep the defaults and configure them later.")}</p>
+						<a href="/admin/settings/" target="_blank" rel="noopener">{tr("Review server settings")}</a>
+						<a href="/admin/providers/" target="_blank" rel="noopener">{tr("Configure metadata providers")}</a>
+						<a href="/admin/libraries/" target="_blank" rel="noopener">{tr("Add another library")}</a>
 						<p>
-							Optional settings open in a new tab. Return here to finish, or keep the
-							defaults and configure them later.
-						</p>
-						<a href="/admin/settings/" target="_blank" rel="noopener">
-							Review server settings
-						</a>
-						<a href="/admin/providers/" target="_blank" rel="noopener">
-							Configure metadata providers
-						</a>
-						<a href="/admin/libraries/" target="_blank" rel="noopener">
-							Add another library
-						</a>
-						<p>
-							<strong>{library}</strong> is available for scanning. You can add viewer
-							accounts, configure metadata providers and manage more libraries from the
-							dashboard.
+							<strong>{library}</strong> {tr("is available for scanning. You can add viewer accounts, configure metadata providers and manage more libraries from the dashboard.")}
 						</p>
 					</>
 				)}
-				{error && <div role="alert">{error}</div>}
+				{error && <div role="alert">{tr(error)}</div>}
 				{stage !== "loading" && (
 					<button type="submit" disabled={busy}>
 						{busy
-							? "Saving…"
+							? tr("Saving…")
 							: stage === "administrator"
-								? "Create administrator"
+								? tr("Create administrator")
 								: stage === "library"
-									? "Add library"
+									? tr("Add library")
 									: stage === "review"
-										? "Finish setup"
-										: "Retry"}
+										? tr("Finish setup")
+										: tr("Retry")}
 					</button>
 				)}
 				{stage !== "loading" && stage !== "review" && stage !== "library" && (
-					<a href="/admin/login/?signin=1">Sign in with an existing administrator</a>
+					<a href="/admin/login/?signin=1">{tr("Sign in with an existing administrator")}</a>
 				)}
 			</form>
 		</main>

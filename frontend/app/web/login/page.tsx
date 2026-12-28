@@ -1,4 +1,6 @@
 "use client";
+import { useAdminTranslation } from "../../admin/use-admin-translation";
+import { InterfaceLanguageSelector } from "../../admin/interface-language-selector";
 
 import { FormEvent, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
@@ -6,6 +8,7 @@ import { saveSession } from "../dashboard/components/admin-client";
 import { apiUrl } from "../api-url";
 
 export default function AdminLogin() {
+	const tr = useAdminTranslation();
 	const router = useRouter();
 	const [username, setUsername] = useState("");
 	const [password, setPassword] = useState("");
@@ -35,7 +38,7 @@ export default function AdminLogin() {
 	async function submit(event?: FormEvent) {
 		event?.preventDefault();
 		if (!username.trim() || !password.trim()) {
-			setError("Enter your username and password.");
+			setError(tr("Enter your username and password."));
 			return;
 		}
 		setError("");
@@ -50,8 +53,8 @@ export default function AdminLogin() {
 			if (!response.ok) {
 				setError(
 					response.status === 429
-						? "Too many attempts. Wait a minute and try again."
-						: "Invalid administrator credentials.",
+						? tr("Too many attempts. Wait a minute and try again.")
+						: tr("Invalid administrator credentials."),
 				);
 				return;
 			}
@@ -62,7 +65,7 @@ export default function AdminLogin() {
 				.catch(() => null);
 			router.push(setup?.state === "configuring" ? "/admin/setup/" : "/admin/");
 		} catch {
-			setError("Unable to reach the Orchestrator.");
+			setError(tr("Unable to reach the Orchestrator."));
 		} finally {
 			setLoading(false);
 		}
@@ -152,12 +155,8 @@ export default function AdminLogin() {
 								letterSpacing: "-0.02em",
 								lineHeight: 1.2,
 							}}
-						>
-							Orchestrator console
-						</h1>
-						<p style={{ margin: 0, fontSize: 13, color: "#444" }}>
-							Administrator access only.
-						</p>
+						>{tr("Orchestrator console")}</h1>
+						<p style={{ margin: 0, fontSize: 13, color: "#444" }}>{tr("Administrator access only.")}</p>
 					</div>
 					<div
 						style={{
@@ -171,7 +170,7 @@ export default function AdminLogin() {
 							ref={usernameRef}
 							value={username}
 							onChange={(e) => setUsername(e.target.value)}
-							placeholder="Username"
+							placeholder={tr("Username")}
 							autoComplete="username"
 							onFocus={(e) => (e.target.style.borderColor = "var(--primary)")}
 							onBlur={(e) => (e.target.style.borderColor = "#1c1c1c")}
@@ -181,7 +180,7 @@ export default function AdminLogin() {
 							type="password"
 							value={password}
 							onChange={(e) => setPassword(e.target.value)}
-							placeholder="Password"
+							placeholder={tr("Password")}
 							autoComplete="current-password"
 							onFocus={(e) => (e.target.style.borderColor = "var(--primary)")}
 							onBlur={(e) => (e.target.style.borderColor = "#1c1c1c")}
@@ -215,7 +214,7 @@ export default function AdminLogin() {
 							transition: "filter 0.15s, opacity 0.15s",
 						}}
 					>
-						{loading ? "Signing in…" : "Sign in"}
+						{loading ? tr("Signing in…") : tr("Sign in")}
 					</button>
 				</form>
 				<p

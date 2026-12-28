@@ -1,0 +1,42 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { createAdminLanguageStore, LANGUAGE_KEY, normalizePreference, resolveLanguage } from "./admin-language.mjs";
+
+function browser() {
+  const data = new Map(), events = new EventTarget();
+  return { navigator: { language: "en-US" }, localStorage: {
+    getItem: key => data.get(key) ?? null,
+    setItem: (key, value) => data.set(key, value),
+  }, addEventListener: events.addEventListener.bind(events),
+  removeEventListener: events.removeEventListener.bind(events),
+  dispatchEvent: events.dispatchEvent.bind(events) };
+}
+test("defaults, unsupported values and explicit overrides", () => {
+  assert.equal(normalizePreference("fr"), "system");
+  assert.equal(resolveLanguage("system", "ja-JP"), "ja");
+  assert.equal(resolveLanguage("system", "fr-FR"), "en");
+  assert.equal(resolveLanguage("en", "ja-JP"), "en");
+  assert.equal(resolveLanguage("ja", "en-US"), "ja");
+});
+test("selection persists and system follows browser language changes", () => {
+  const win = browser(), store = createAdminLanguageStore(() => win);
+  let changes = 0;
+  const stop = store.subscribe(() => changes++);
+  store.setPreference("ja");
+  assert.equal(createAdminLanguageStore(() => win).language(), "ja");
+  assert.equal(win.localStorage.getItem(LANGUAGE_KEY), "ja");
+  store.setPreference("system");
+  win.navigator.language = "ja-JP";
+  win.dispatchEvent(new Event("languagechange"));
+  assert.equal(store.language(), "ja");
+  win.navigator.language = "de-DE";
+  win.dispatchEvent(new Event("languagechange"));
+  assert.equal(store.language(), "en");
+  assert.equal(changes, 4);
+  stop();
+});
+test("server rendering defaults to system and English", () => {
+  const store = createAdminLanguageStore(() => undefined);
+  assert.equal(store.preference(), "system");
+  assert.equal(store.language(), "en");
+});

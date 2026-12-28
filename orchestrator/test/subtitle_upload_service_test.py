@@ -4,11 +4,15 @@ import tempfile
 import time
 import unittest
 from contextlib import contextmanager
+from email import policy
+from email.parser import BytesParser
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
 
+import httpx
 from app import subtitle_upload_service as subject
+from app.bazarr import BazarrClient
 from fastapi import HTTPException
 
 
@@ -37,9 +41,15 @@ class TemporaryDatabase:
 
 class SubtitleUploadServiceTest(unittest.TestCase):
     def test_upload_options_match_the_profile_and_do_not_reserve_a_write(self):
+        self.client.languages.return_value = [
+            {"code2": "ja", "name": "Japanese"},
+            {"code2": "en", "name": "English"},
+            {"code2": "zt", "name": "Chinese Traditional"},
+        ]
         self.service._fresh_media_profile.return_value = {
             "items": [
                 {"language": "ja", "forced": True, "hi": False},
+                {"language": "zt", "forced": False, "hi": False},
                 {"language": "ja", "forced": True, "hi": False},
                 {"language": "en", "forced": False, "hi": True},
                 {"language": "fr", "hi": False},
@@ -50,8 +60,27 @@ class SubtitleUploadServiceTest(unittest.TestCase):
             subject.upload_options("viewer", "item", "selected"),
             {
                 "options": [
-                    {"language": "en", "forced": False, "hi": True},
-                    {"language": "ja", "forced": True, "hi": False},
+                    {
+                        "language": "en",
+                        "languageTag": "en",
+                        "languageName": "English",
+                        "forced": False,
+                        "hi": True,
+                    },
+                    {
+                        "language": "ja",
+                        "languageTag": "ja",
+                        "languageName": "Japanese",
+                        "forced": True,
+                        "hi": False,
+                    },
+                    {
+                        "language": "zt",
+                        "languageTag": "zh-TW",
+                        "languageName": "Chinese Traditional",
+                        "forced": False,
+                        "hi": False,
+                    },
                 ]
             },
         )
@@ -60,6 +89,42 @@ class SubtitleUploadServiceTest(unittest.TestCase):
         self.assertEqual(
             self.db.read_execute("SELECT * FROM subtitle_pending_writes", ()), []
         )
+
+    def test_multilingual_upload_checks_the_regional_destination(self):
+        self.settings["general"]["single_language"] = False
+        self.settings["general"]["hi_extension"] = "sdh"
+        self.service._fresh_media_profile.return_value["items"] = [
+            {"language": "zt", "forced": False, "hi": False}
+        ]
+        (self.root / "movie.zh-TW.srt").write_text("existing", encoding="utf-8")
+        with self.assertRaises(HTTPException) as error:
+            subject.upload(
+                "viewer",
+                "item",
+                "source",
+                "zt",
+                False,
+                False,
+                "input.srt",
+                b"content",
+                False,
+            )
+        self.assertEqual(error.exception.status_code, 403)
+        self.client.upload_subtitle.assert_not_called()
+        (self.root / "movie.zh-TW.srt").unlink()
+        result = subject.upload(
+            "viewer",
+            "item",
+            "source",
+            "zt",
+            False,
+            False,
+            "input.srt",
+            b"content",
+            False,
+        )
+        self.assertEqual(result["state"], "processing")
+        self.client.upload_subtitle.assert_called_once()
 
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
@@ -181,6 +246,239 @@ class SubtitleUploadServiceTest(unittest.TestCase):
         with self.assertRaises(HTTPException) as error:
             self.upload()
         self.assertEqual(error.exception.status_code, 409)
+
+    def test_sync_enabled_upload_waits_for_the_exact_followup_job(self):
+        self.settings["subsync"]["use_subsync"] = True
+        self.settings["general"]["single_language"] = False
+        self.settings["general"]["hi_extension"] = "hi"
+        self.assertEqual(self.upload()["state"], "processing")
+        self.client.upload_subtitle.assert_called_once()
+        metadata = json.loads(
+            self.db.connection.execute(
+                "SELECT metadata FROM subtitle_pending_writes"
+            ).fetchone()[0]
+        )
+        self.assertTrue(metadata["syncEnabled"])
+        sync_path = "/fixture/movie.en.srt"
+        jobs = [
+            {"job_name": metadata["jobName"], "status": "completed"},
+            {"job_name": "Syncing " + sync_path, "status": "running"},
+        ]
+        self.client.request.side_effect = lambda method, path: (
+            {"data": {"start_time": 123.0}}
+            if path == "/system/status"
+            else {"data": jobs}
+            if path == "/system/jobs"
+            else self.settings
+        )
+        self.assertEqual(
+            subject.upload_status("viewer", "item", "source")["state"], "processing"
+        )
+        jobs[1] = {"job_name": "Synced " + sync_path, "status": "completed"}
+        with patch("app.library.runtime.request_reconcile"):
+            self.assertEqual(
+                subject.upload_status("viewer", "item", "source")["state"],
+                "unconfirmed",
+            )
+
+    def test_sync_enabled_upload_sends_stock_bazarr_multipart(self):
+        requests = []
+
+        def accept(request):
+            requests.append(request)
+            return httpx.Response(204)
+
+        client = BazarrClient(
+            {
+                "address": "bazarr.test",
+                "port": 6767,
+                "apiKey": "test-key",
+                "baseUrl": "",
+                "useSsl": False,
+            }
+        )
+        client._http_client.close()
+        client._http_client = httpx.Client(
+            transport=httpx.MockTransport(accept), headers={"X-Api-Key": "test-key"}
+        )
+        self.addCleanup(client.close)
+        self.client.upload_subtitle.side_effect = client.upload_subtitle
+        self.settings["subsync"]["use_subsync"] = True
+        self.assertEqual(self.upload()["state"], "processing")
+        self.assertEqual(len(requests), 1)
+        request = requests[0]
+        self.assertEqual(request.url.path, "/api/movies/subtitles")
+        self.assertEqual(request.headers["X-Api-Key"], "test-key")
+        message = BytesParser(policy=policy.default).parsebytes(
+            b"Content-Type: "
+            + request.headers["Content-Type"].encode()
+            + b"\r\nMIME-Version: 1.0\r\n\r\n"
+            + request.read()
+        )
+        parts = {
+            part.get_param("name", header="content-disposition"): part
+            for part in message.iter_parts()
+        }
+        self.assertEqual(parts["radarrid"].get_payload(decode=True), b"5")
+        self.assertEqual(parts["language"].get_payload(decode=True), b"en")
+        self.assertEqual(parts["forced"].get_payload(decode=True), b"false")
+        self.assertEqual(parts["hi"].get_payload(decode=True), b"false")
+        self.assertEqual(parts["file"].get_payload(decode=True), b"content")
+        self.assertTrue(parts["file"].get_filename().endswith(".srt"))
+
+    def test_episode_client_sends_bazarr_series_and_episode_ids(self):
+        requests = []
+        client = BazarrClient(
+            {
+                "address": "bazarr.test",
+                "port": 6767,
+                "apiKey": "test-key",
+                "baseUrl": "",
+                "useSsl": False,
+            }
+        )
+        client._http_client.close()
+        client._http_client = httpx.Client(
+            transport=httpx.MockTransport(
+                lambda request: (requests.append(request), httpx.Response(204))[1]
+            )
+        )
+        self.addCleanup(client.close)
+        client.upload_subtitle(
+            "episode",
+            {"seriesId": 12, "episodeId": 34},
+            "zt",
+            True,
+            True,
+            "upload.srt",
+            b"subtitle",
+        )
+        request = requests[0]
+        self.assertEqual(request.url.path, "/api/episodes/subtitles")
+        body = request.read()
+        for field, value in (
+            ("seriesid", "12"),
+            ("episodeid", "34"),
+            ("language", "zt"),
+            ("forced", "true"),
+            ("hi", "true"),
+        ):
+            self.assertIn((f'name="{field}"\r\n\r\n{value}').encode(), body)
+
+    def test_sync_temporary_file_is_never_replaced(self):
+        self.settings["subsync"]["use_subsync"] = True
+        (self.root / "movie.synced.srt").write_text("other sync", encoding="utf-8")
+        with self.assertRaises(HTTPException) as error:
+            self.upload(replace=True)
+        self.assertEqual(error.exception.status_code, 409)
+        self.client.upload_subtitle.assert_not_called()
+
+    def test_sync_job_for_another_path_does_not_release_the_reservation(self):
+        self.settings["subsync"]["use_subsync"] = True
+        self.upload()
+        metadata = json.loads(
+            self.db.connection.execute(
+                "SELECT metadata FROM subtitle_pending_writes"
+            ).fetchone()[0]
+        )
+        jobs = [
+            {"job_name": metadata["jobName"], "status": "completed"},
+            {"job_name": "Synced /other/movie.srt", "status": "completed"},
+        ]
+        self.client.request.side_effect = lambda method, path: (
+            {"data": {"start_time": 123.0}}
+            if path == "/system/status"
+            else {"data": jobs}
+            if path == "/system/jobs"
+            else self.settings
+        )
+        self.assertEqual(
+            subject.upload_status("viewer", "item", "source")["state"], "uncertain"
+        )
+
+    def test_long_sync_remains_reserved_until_the_matching_job_finishes(self):
+        self.settings["subsync"]["use_subsync"] = True
+        self.upload()
+        row = self.db.connection.execute(
+            "SELECT metadata FROM subtitle_pending_writes"
+        ).fetchone()
+        metadata = json.loads(row[0])
+        metadata["submittedAt"] = 100
+        self.db.write(
+            "UPDATE subtitle_pending_writes SET metadata=?", (json.dumps(metadata),)
+        )
+        pending = subject.SubtitlePendingWrites(self.db)
+        self.assertEqual(pending.recover_expired(now=5000), [])
+        jobs = [
+            {"job_name": metadata["jobName"], "status": "completed"},
+            {"job_name": "Syncing /fixture/movie.srt", "status": "running"},
+        ]
+        self.client.request.side_effect = lambda method, path: (
+            {"data": {"start_time": 123.0}}
+            if path == "/system/status"
+            else {"data": jobs}
+            if path == "/system/jobs"
+            else self.settings
+        )
+        self.assertEqual(
+            subject.upload_status("viewer", "item", "source")["state"], "processing"
+        )
+        jobs[1] = {"job_name": "Synced /fixture/movie.srt", "status": "completed"}
+        with patch("app.library.runtime.request_reconcile"):
+            self.assertEqual(
+                subject.upload_status("viewer", "item", "source")["state"],
+                "unconfirmed",
+            )
+
+    def test_expired_sync_with_no_remaining_jobs_is_reconciled(self):
+        self.settings["subsync"]["use_subsync"] = True
+        self.upload()
+        metadata = json.loads(
+            self.db.connection.execute(
+                "SELECT metadata FROM subtitle_pending_writes"
+            ).fetchone()[0]
+        )
+        metadata["submittedAt"] = 100
+        self.db.write(
+            "UPDATE subtitle_pending_writes SET metadata=?", (json.dumps(metadata),)
+        )
+        self.client.request.side_effect = lambda method, path: (
+            {"data": {"start_time": 123.0}}
+            if path == "/system/status"
+            else {"data": []}
+            if path == "/system/jobs"
+            else self.settings
+        )
+        with patch("app.library.runtime.request_reconcile"):
+            self.assertEqual(
+                subject.upload_status("viewer", "item", "source")["state"],
+                "unconfirmed",
+            )
+
+    def test_postprocessing_and_sync_debug_are_reported_before_dispatch(self):
+        self.settings["general"]["use_postprocessing"] = True
+        with self.assertRaises(HTTPException) as error:
+            self.upload()
+        self.assertEqual(
+            error.exception.detail["code"], "SUBTITLE_POSTPROCESSING_UNSAFE"
+        )
+        self.settings["general"]["use_postprocessing"] = False
+        self.settings["subsync"].update(use_subsync=True, debug=True)
+        with self.assertRaises(HTTPException) as error:
+            self.upload()
+        self.assertEqual(error.exception.detail["code"], "SUBTITLE_SYNC_DEBUG_UNSAFE")
+        self.client.upload_subtitle.assert_not_called()
+
+    def test_changed_settings_block_dispatch(self):
+        changed = {**self.settings, "subsync": {"use_subsync": True}}
+        self.client.request.side_effect = [
+            self.settings,
+            changed,
+        ]
+        with self.assertRaises(HTTPException) as error:
+            self.upload()
+        self.assertEqual(error.exception.status_code, 409)
+        self.client.upload_subtitle.assert_not_called()
 
     def test_bazarr_restart_and_missing_job_remain_uncertain(self):
         self.upload()

@@ -7,7 +7,9 @@ from app.bazarr_collision import (
     CollisionResult,
     check_candidates,
     stock_filename_candidates,
+    stock_sync_filenames,
 )
+from app.bazarr_languages import bazarr_language_tag
 
 
 class BazarrCandidateTest(unittest.TestCase):
@@ -36,6 +38,13 @@ class BazarrCandidateTest(unittest.TestCase):
             self.derive(upload_name="subtitle.ass", original_format=False),
             frozenset({"Example.Movie.en.forced.srt"}),
         )
+        self.assertEqual(
+            self.derive(upload_name="subtitle.SSA"),
+            frozenset({"Example.Movie.en.forced.ssa"}),
+        )
+        self.assertEqual(
+            stock_sync_filenames({"movie.en.ssa"}), {"movie.en.synced.srt"}
+        )
 
     def test_single_language_omits_language_and_variant(self):
         self.assertEqual(
@@ -59,22 +68,66 @@ class BazarrCandidateTest(unittest.TestCase):
             frozenset({"Example.Movie.ja.srt", "Example.Movie.ja.sdh.srt"}),
         )
 
+    def test_profile_languages_and_bazarr_regional_codes(self):
+        for language, tag in (
+            ("es", "es"),
+            ("ar", "ar"),
+            ("fr", "fr"),
+            ("de", "de"),
+            ("tl", "tl"),
+            ("sh", "sh"),
+            ("zt", "zh-TW"),
+            ("pb", "pt-BR"),
+            ("ea", "es-MX"),
+        ):
+            with self.subTest(language=language):
+                self.assertEqual(bazarr_language_tag(language), tag)
+                self.assertEqual(
+                    self.derive(language=language, forced=False, hi_extension="sdh"),
+                    frozenset(
+                        {f"Example.Movie.{tag}.srt", f"Example.Movie.{tag}.sdh.srt"}
+                    ),
+                )
+                self.assertEqual(
+                    self.derive(language=language),
+                    frozenset({f"Example.Movie.{tag}.forced.srt"}),
+                )
+        self.assertEqual(
+            self.derive(media_name="日本語.mkv", language="zt"),
+            frozenset({"日本語.zh-TW.forced.srt"}),
+        )
+        self.assertEqual(
+            self.derive(language="ea", m49_language_tag=True),
+            frozenset({"Example.Movie.es-419.forced.srt"}),
+        )
+        self.assertEqual(
+            self.derive(language="zt", m49_language_tag=True),
+            frozenset({"Example.Movie.zh-TW.forced.srt"}),
+        )
+
     def test_unknown_naming_fails_closed(self):
         for changes in (
             {"forced": False},
             {"forced": False, "hi_extension": "../unsupported"},
-            {"language": "pb"},
-            {"upload_name": "subtitle.ssa"},
+            {"language": "xx"},
             {"original_format": None},
             {"single_language": 1},
             {"postprocessing_enabled": True},
-            {"automatic_sync_enabled": True},
             {"media_name": "../Example.mkv"},
-            {"media_name": "日本語.mkv"},
-            {"upload_name": "subtitle.SRT"},
         ):
             with self.subTest(changes=changes):
                 self.assertIsNone(self.derive(**changes))
+
+    def test_sync_preserves_final_names_and_checks_temporary_names(self):
+        candidates = self.derive(
+            forced=False, hi=True, hi_extension="hi", automatic_sync_enabled=True
+        )
+        self.assertEqual(
+            stock_sync_filenames(candidates),
+            frozenset(
+                {"Example.Movie.en.synced.srt", "Example.Movie.en.hi.synced.srt"}
+            ),
+        )
 
 
 class BazarrCollisionTest(unittest.TestCase):
@@ -157,6 +210,26 @@ class BazarrCollisionTest(unittest.TestCase):
         (folder / "movie.ja.srt").unlink()
         (self.root / "movie.ja.srt").write_text("fallback")
         self.assertEqual(self.check(settings=settings), CollisionResult.CONFLICT)
+
+    def test_absolute_folder_is_mapped_inside_the_library(self):
+        folder = self.root / "subs"
+        folder.mkdir()
+        settings = {"subfolder": "absolute", "subfolder_custom": "/bazarr/media/subs"}
+
+        def check():
+            return check_candidates(
+                self.root,
+                "movie.mkv",
+                settings,
+                {"movie.en.srt"},
+                bazarr_root_path="/bazarr/media",
+            )
+
+        self.assertEqual(check(), CollisionResult.CLEAR)
+        (folder / "movie.en.srt").write_text("existing")
+        self.assertEqual(check(), CollisionResult.CONFLICT)
+        settings["subfolder_custom"] = "/bazarr/other"
+        self.assertEqual(check(), CollisionResult.INDETERMINATE)
 
     def test_indeterminate_for_unknown_destination_or_bad_source(self):
         for settings in (

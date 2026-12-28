@@ -1,13 +1,16 @@
 """Source-bound, best-effort admission for stock Bazarr subtitle uploads."""
 
 import hashlib
+import posixpath
 import re
+import time
 from pathlib import Path
 
 from app.bazarr import (
     BazarrError,
     BazarrSubtitleService,
     _find_mapped_target,
+    _path_key,
     _resolve_series_values,
     _target,
 )
@@ -15,11 +18,17 @@ from app.bazarr_collision import (
     CollisionResult,
     check_candidates,
     stock_filename_candidates,
+    stock_sync_filenames,
 )
+from app.bazarr_languages import bazarr_language_tag
 from app.config import Config
 from app.logging_config import get_logger
 from app.models.account import Account
-from app.subtitle_pending import SubtitlePendingWrites, subtitle_destination
+from app.subtitle_pending import (
+    UNCERTAIN_OUTCOME_RECOVERY_SECONDS,
+    SubtitlePendingWrites,
+    subtitle_destination,
+)
 from fastapi import HTTPException
 
 logger = get_logger("subtitle_upload")
@@ -50,6 +59,75 @@ def _source_profile(service, target, resolution, client):
     return service._fresh_media_profile(media, client)
 
 
+def _sync_job_paths(target, general, candidates):
+    """Possible Bazarr-side paths used in its synchronization job names."""
+    media_dir = posixpath.dirname(str(target.target_path).replace("\\", "/"))
+    directories = {media_dir}
+    custom = (general.get("subfolder_custom") or "").strip().replace("\\", "/")
+    if custom and general.get("subfolder") == "relative":
+        directories.add(posixpath.join(media_dir, custom))
+    elif custom and general.get("subfolder") == "absolute":
+        directories.add(custom)
+    return sorted(
+        {
+            _path_key(posixpath.join(directory, name))
+            for directory in directories
+            for name in candidates
+        }
+    )
+
+
+def _sync_job_state(jobs, paths):
+    """Find the exact follow-up sync job, including its terminal name."""
+    prefixes = ("Syncing ", "Synced ", "Sync failed ", "Sync canceled ")
+    matches = [
+        job
+        for job in jobs
+        if isinstance(job, dict)
+        and isinstance(job.get("job_name"), str)
+        and any(
+            job["job_name"].startswith(prefix)
+            and _path_key(job["job_name"][len(prefix) :]) in paths
+            for prefix in prefixes
+        )
+    ]
+    if len(matches) > 1:
+        return "ambiguous"
+    return matches[0].get("status") if matches else None
+
+
+def _sync_expired(metadata):
+    submitted_at = metadata.get("submittedAt")
+    return (
+        metadata.get("syncEnabled") is True
+        and type(submitted_at) is int
+        and time.time() - submitted_at >= UNCERTAIN_OUTCOME_RECOVERY_SECONDS
+    )
+
+
+def _destination_settings(settings):
+    """Select the settings that can affect an upload's destination."""
+    if not isinstance(settings, dict):
+        return None
+    general, sync = settings.get("general"), settings.get("subsync")
+    if not isinstance(general, dict) or not isinstance(sync, dict):
+        return None
+    return (
+        tuple(
+            general.get(key)
+            for key in (
+                "single_language",
+                "use_m49_language_tag",
+                "use_postprocessing",
+                "hi_extension",
+                "subfolder",
+                "subfolder_custom",
+            )
+        ),
+        tuple(sync.get(key) for key in ("use_subsync", "debug", "engine")),
+    )
+
+
 def upload_options(user_id, entity_id, source_id):
     target = _target(user_id, entity_id, source_id)
     resolution = _find_mapped_target(target)
@@ -57,6 +135,18 @@ def upload_options(user_id, entity_id, source_id):
     client = service._client(target)
     try:
         profile = _source_profile(service, target, resolution, client)
+        try:
+            names = {
+                item["code2"]: item["name"]
+                for item in client.languages()
+                if isinstance(item.get("code2"), str)
+                and isinstance(item.get("name"), str)
+                and item["name"].strip()
+            }
+        except BazarrError:
+            # Profiles still contain the allowed codes when the language list
+            # endpoint is unavailable. The client can use the language tag.
+            names = {}
     finally:
         client.close()
     languages = {
@@ -68,8 +158,15 @@ def upload_options(user_id, entity_id, source_id):
     }
     return {
         "options": [
-            {"language": language, "forced": forced, "hi": hi}
+            {
+                "language": language,
+                "languageTag": bazarr_language_tag(language),
+                "languageName": names.get(language),
+                "forced": forced,
+                "hi": hi,
+            }
             for language in sorted(languages)
+            if bazarr_language_tag(language) is not None
             for forced, hi in (
                 (False, False),
                 (True, False),
@@ -107,12 +204,28 @@ def upload(
         subsync = settings.get("subsync") if isinstance(settings, dict) else None
         if not isinstance(general, dict) or not isinstance(subsync, dict):
             raise HTTPException(503, "Subtitle destination settings are unavailable.")
-        if (
-            general.get("use_m49_language_tag") is not False
-            and general.get("single_language") is not True
-        ):
+        if not isinstance(general.get("use_m49_language_tag"), bool):
             raise HTTPException(
                 503, "Subtitle language naming settings are unavailable."
+            )
+        if general.get("use_postprocessing") is True:
+            raise HTTPException(
+                503,
+                {
+                    "code": "SUBTITLE_POSTPROCESSING_UNSAFE",
+                    "message": "Subtitle post-processing can write outside the checked destination.",
+                },
+            )
+        if (
+            subsync.get("use_subsync") is True
+            and subsync.get("debug", False) is not False
+        ):
+            raise HTTPException(
+                503,
+                {
+                    "code": "SUBTITLE_SYNC_DEBUG_UNSAFE",
+                    "message": "Subtitle synchronization debug output cannot be checked safely.",
+                },
             )
         original = profile.get("originalFormat")
         if original not in (0, 1, False, True):
@@ -128,14 +241,42 @@ def upload(
             postprocessing_enabled=general.get("use_postprocessing"),
             automatic_sync_enabled=subsync.get("use_subsync"),
             hi_extension=general.get("hi_extension"),
+            m49_language_tag=general.get("use_m49_language_tag"),
         )
-        collision = check_candidates(
-            target.library_directory, target.relative_path, general, candidates
-        )
+
+        def check(names):
+            return check_candidates(
+                target.library_directory,
+                target.relative_path,
+                general,
+                names,
+                bazarr_root_path=target.bazarr_root_path,
+            )
+
+        collision = check(candidates)
         if collision is CollisionResult.INDETERMINATE:
             raise HTTPException(
                 503, "The subtitle destination could not be checked safely."
             )
+        sync_enabled = subsync.get("use_subsync") is True
+        sync_candidates = (
+            stock_sync_filenames(candidates) if sync_enabled else frozenset()
+        )
+        if sync_enabled:
+            sync_collision = check(sync_candidates)
+            if sync_collision is CollisionResult.INDETERMINATE:
+                raise HTTPException(
+                    503,
+                    "The subtitle synchronization destination could not be checked safely.",
+                )
+            if sync_collision is CollisionResult.CONFLICT:
+                raise HTTPException(
+                    409,
+                    {
+                        "code": "SUBTITLE_SYNC_DESTINATION_EXISTS",
+                        "message": "The subtitle synchronization destination is already occupied.",
+                    },
+                )
         permissions = Account().subtitle_permissions(user_id)
         if not permissions["allowSubtitleUploads"]:
             raise HTTPException(403, "Subtitle upload is not permitted.")
@@ -169,11 +310,18 @@ def upload(
         ):
             raise HTTPException(409, "The playback source changed; retry the upload.")
         service._fresh_matched_media(fresh_target, resolution, client)
-        if (
-            check_candidates(
-                target.library_directory, target.relative_path, general, candidates
+        if _destination_settings(
+            client.request("GET", "/system/settings")
+        ) != _destination_settings(settings):
+            raise HTTPException(
+                409,
+                {
+                    "code": "SUBTITLE_SETTINGS_CHANGED",
+                    "message": "Subtitle destination settings changed; retry the upload.",
+                },
             )
-            is not collision
+        if check(candidates) is not collision or (
+            sync_enabled and check(sync_candidates) is not CollisionResult.CLEAR
         ):
             raise HTTPException(
                 409, "The subtitle destination changed; retry the upload."
@@ -209,6 +357,10 @@ def upload(
                 "candidates": sorted(candidates),
                 "subfolder": general.get("subfolder"),
                 "subfolderCustom": general.get("subfolder_custom"),
+                "syncEnabled": sync_enabled,
+                "syncJobPaths": _sync_job_paths(target, general, candidates)
+                if sync_enabled
+                else [],
             },
         )
         submitted = True
@@ -281,6 +433,18 @@ def upload_status(user_id, entity_id, source_id, *, _recover_other=False):
         # and never infer success from a generic queue entry. The persisted
         # lease is reaped by recover_expired after its bounded recovery window.
         return {"state": "uncertain", "sourceId": source_id}
+
+    def finish_unconfirmed():
+        pending.release_terminal(record["id"], "unconfirmed")
+        if is_current:
+            from app.library import runtime
+
+            runtime.request_reconcile(
+                target.library_id,
+                str(Path(target.library_directory) / target.relative_path),
+            )
+        return {"state": "unconfirmed", "sourceId": source_id}
+
     service = BazarrSubtitleService()
     client = service._client(target)
     try:
@@ -291,6 +455,8 @@ def upload_status(user_id, entity_id, source_id, *, _recover_other=False):
             else None
         )
         if current is None or str(current) != metadata.get("startTime"):
+            if current is not None and _sync_expired(metadata):
+                return finish_unconfirmed()
             return {"state": "uncertain", "sourceId": source_id}
         response = client.request("GET", "/system/jobs")
         jobs = response.get("data") if isinstance(response, dict) else None
@@ -304,6 +470,15 @@ def upload_status(user_id, entity_id, source_id, *, _recover_other=False):
                 and job.get("job_name") == metadata.get("jobName")
             ]
         if len(matches) != 1:
+            if not matches and _sync_expired(metadata):
+                paths = metadata.get("syncJobPaths")
+                if not isinstance(paths, list) or not paths:
+                    return {"state": "uncertain", "sourceId": source_id}
+                sync_state = _sync_job_state(jobs, paths)
+                if sync_state in {"pending", "running"}:
+                    return {"state": "processing", "sourceId": source_id}
+                if sync_state != "ambiguous":
+                    return finish_unconfirmed()
             return {"state": "uncertain", "sourceId": source_id}
         job_state = matches[0].get("status")
         if job_state in {"pending", "running"}:
@@ -317,8 +492,24 @@ def upload_status(user_id, entity_id, source_id, *, _recover_other=False):
             not isinstance(general, dict)
             or not isinstance(sync, dict)
             or general.get("use_postprocessing") is not False
-            or sync.get("use_subsync") is not False
+            or not isinstance(sync.get("use_subsync"), bool)
         ):
+            return {"state": "uncertain", "sourceId": source_id}
+        # Uploads can enqueue a separate synchronization job. Keep the
+        # reservation until the exact follow-up job has finished.
+        if metadata.get("syncEnabled") is True:
+            paths = metadata.get("syncJobPaths")
+            if not isinstance(paths, list) or not paths:
+                return {"state": "uncertain", "sourceId": source_id}
+            sync_state = _sync_job_state(jobs, paths)
+            if sync_state in {"pending", "running"}:
+                return {"state": "processing", "sourceId": source_id}
+            if sync_state not in {"completed", "failed", "canceled"}:
+                if sync_state is None and _sync_expired(metadata):
+                    return finish_unconfirmed()
+                return {"state": "uncertain", "sourceId": source_id}
+        elif sync.get("use_subsync") is True:
+            # Older reservations do not record the expected follow-up paths.
             return {"state": "uncertain", "sourceId": source_id}
         # Terminal worker means no more direct upload writes. A completed worker
         # may still have swallowed a save error, so report unconfirmed until a

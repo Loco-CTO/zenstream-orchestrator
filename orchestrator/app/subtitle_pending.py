@@ -80,6 +80,10 @@ class SubtitlePendingWrites:
                         (operation_id,),
                     )
                 continue
+            # A sync can run longer than the generic recovery window. Only
+            # the source-bound status check can verify that its jobs stopped.
+            if metadata.get("syncEnabled") is True:
+                continue
             submitted_at = metadata.get("submittedAt", created_at)
             if (
                 state != "submitted"

@@ -516,6 +516,9 @@ class BazarrClient:
     def language_profiles(self) -> list[dict]:
         return _data_list(self.request("GET", "/system/languages/profiles"))
 
+    def languages(self) -> list[dict]:
+        return _data_list(self.request("GET", "/system/languages"))
+
     def upload_subtitle(
         self, media_type, resolution, language, forced, hi, filename, content
     ):

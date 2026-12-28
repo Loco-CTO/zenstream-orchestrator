@@ -37,6 +37,28 @@ The upload form reads `GET /api/catalog/items/{entity_id}/bazarr/upload/options`
 with the selected `sourceId`. It requires upload permission and resolves the
 exact mapped movie or episode to its current Bazarr language profile. It returns
 the language, Forced and hearing-impaired combinations the profile permits.
-The client displays localized language names. This read does not reserve a
+Language codes are taken from the profile and names from Bazarr's language
+list. A language tag lets clients localize names, including Bazarr's custom
+regional codes. Unknown codes whose filename tags cannot be determined are
+excluded. The client displays localized language names. This read does not reserve a
 write. Upload still checks permission, mapping, profile and replacement
 confirmation before writing because settings can change after the form loads.
+
+Upload destination checks use Bazarr's single-language, regional naming,
+hearing-impaired suffix, original-format and subtitle-folder settings. The
+media directory is checked as a fallback if Bazarr cannot create its configured
+folder. An absolute subtitle folder can be checked when it maps inside the
+library root. Locations outside the mapped library remain unavailable.
+
+Automatic synchronization is supported. The preflight also checks the temporary
+synced filename, and an occupied temporary file prevents the upload even
+when replacement is permitted. A submitted upload retains its reservation
+while the matching Bazarr synchronization job is pending or running.
+Synchronization may take several minutes. The Web dialog checks status at
+increasing intervals while it remains open.
+
+Custom post-processing commands can write outside the checked destination,
+and synchronization debug mode can create additional files. Uploads are
+unavailable with either setting enabled. The API reports the specific reason.
+Bazarr may complete a worker without confirming the file was saved, so a
+terminal job is reported as unconfirmed until the available tracks refresh.

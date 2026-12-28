@@ -1950,6 +1950,36 @@
             "pattern": "^[a-z]{2}$",
             "title": "Language",
             "type": "string"
+          },
+          "languageName": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "examples": [
+              "English"
+            ],
+            "title": "Languagename"
+          },
+          "languageTag": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "examples": [
+              "en"
+            ],
+            "title": "Languagetag"
           }
         },
         "required": [

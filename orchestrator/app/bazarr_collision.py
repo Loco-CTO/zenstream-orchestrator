@@ -5,9 +5,12 @@ Callers must establish the complete set of possible stock output filenames.
 """
 
 import os
+import re
 import stat
 from enum import Enum
 from pathlib import Path
+
+from app.bazarr_languages import bazarr_language_tag
 
 
 class CollisionResult(Enum):
@@ -28,6 +31,7 @@ def stock_filename_candidates(
     postprocessing_enabled,
     automatic_sync_enabled,
     hi_extension=None,
+    m49_language_tag=False,
 ):
     """Return known stock output names, or None when naming is uncertain.
 
@@ -45,18 +49,18 @@ def stock_filename_candidates(
             original_format,
             postprocessing_enabled,
             automatic_sync_enabled,
+            m49_language_tag,
         )
     ):
         return None
-    # A command can write arbitrary paths; sync can also write a .synced file.
-    if postprocessing_enabled or automatic_sync_enabled:
+    # A configured post-processing command can write arbitrary paths.
+    if postprocessing_enabled:
         return None
     if not all(isinstance(value, str) for value in (media_name, upload_name, language)):
         return None
     for name in (media_name, upload_name):
         if (
             not name
-            or not name.isascii()
             or any(ord(char) < 32 or ord(char) == 127 for char in name)
             or any(char in name for char in ("/", "\\", ":"))
             or name in {".", ".."}
@@ -65,19 +69,21 @@ def stock_filename_candidates(
     media_stem, media_extension = os.path.splitext(media_name)
     if not media_stem or not media_extension:
         return None
-    upload_extension = os.path.splitext(upload_name)[1]
+    upload_extension = os.path.splitext(upload_name)[1].lower()
     if upload_extension not in {".srt", ".ass", ".ssa"}:
-        return None
-    if original_format and upload_extension not in {".srt", ".ass"}:
         return None
     output_extension = upload_extension if original_format else ".srt"
     if single_language:
         return frozenset({media_stem + output_extension})
-    # The stock custom language map makes some code2 values differ from their
-    # filename tags. Only these plain, unregioned languages are established.
-    if language not in {"en", "ja"}:
+    # Bazarr converts its code2 to a language object before saving. Custom
+    # codes such as zt use a regional tag in the resulting filename.
+    language_tag = bazarr_language_tag(language)
+    if language_tag is None:
         return None
-    tagged_stem = f"{media_stem}.{language}"
+    # Stock Bazarr uses the M.49 region for Mexican Spanish when enabled.
+    if m49_language_tag and language_tag == "es-MX":
+        language_tag = "es-419"
+    tagged_stem = f"{media_stem}.{language_tag}"
     # Forced takes precedence in stock Bazarr's filename calculation.
     if forced:
         return frozenset({f"{tagged_stem}.forced{output_extension}"})
@@ -93,7 +99,46 @@ def stock_filename_candidates(
     )
 
 
-def check_candidates(library_directory, relative_media_path, general, candidates):
+def stock_sync_filenames(candidates):
+    """Names used temporarily by stock ffsubsync and LAPSE before replacing input."""
+    return frozenset(
+        os.path.splitext(name)[0]
+        + ".synced"
+        + (".ass" if os.path.splitext(name)[1].lower() == ".ass" else ".srt")
+        for name in candidates
+    )
+
+
+def _absolute_subfolder_parts(value, bazarr_root):
+    """Map a Bazarr absolute subtitle folder back into the library root."""
+    if not isinstance(bazarr_root, str) or not bazarr_root.strip():
+        return None
+    root = bazarr_root.strip().replace("\\", "/").rstrip("/")
+    folder = value.replace("\\", "/").rstrip("/")
+    if not (root.startswith("/") or re.match(r"^[A-Za-z]:/", root)):
+        return None
+    if any(part == ".." for part in folder.split("/")):
+        return None
+    windows = bool(re.match(r"^[A-Za-z]:", root))
+    compare_root = root.casefold() if windows else root
+    compare_folder = folder.casefold() if windows else folder
+    if compare_folder == compare_root:
+        return []
+    if not compare_folder.startswith(compare_root + "/"):
+        return None
+    return [
+        part for part in folder[len(root) + 1 :].split("/") if part not in ("", ".")
+    ]
+
+
+def check_candidates(
+    library_directory,
+    relative_media_path,
+    general,
+    candidates,
+    *,
+    bazarr_root_path=None,
+):
     """Check verified candidate names in every supported possible destination.
 
     Stock Bazarr can fall back to the media directory if creation of its
@@ -130,18 +175,25 @@ def check_candidates(library_directory, relative_media_path, general, candidates
         custom = general.get("subfolder_custom")
         if (
             "subfolder_custom" not in general
-            or mode not in {"current", "relative"}
+            or mode not in {"current", "relative", "absolute"}
             or not isinstance(custom, (str, type(None)))
         ):
             return CollisionResult.INDETERMINATE
         custom = custom or ""
         directories = {media.parent}
-        if mode == "relative" and custom.strip():
-            subfolder = Path(custom.strip())
-            if subfolder.is_absolute() or ".." in subfolder.parts:
+        if mode in {"relative", "absolute"} and custom.strip():
+            if mode == "absolute":
+                parts = _absolute_subfolder_parts(custom.strip(), bazarr_root_path)
+                directory = root
+            else:
+                subfolder = Path(custom.strip())
+                if subfolder.is_absolute() or ".." in subfolder.parts:
+                    return CollisionResult.INDETERMINATE
+                parts = subfolder.parts
+                directory = media.parent
+            if parts is None:
                 return CollisionResult.INDETERMINATE
-            directory = media.parent
-            for part in subfolder.parts:
+            for part in parts:
                 entry = directory / part
                 try:
                     entry.lstat()

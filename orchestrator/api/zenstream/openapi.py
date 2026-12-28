@@ -1592,6 +1592,8 @@ class BazarrUploadResponse(DocsModel):
 
 class BazarrUploadOption(DocsModel):
     language: str = Field(pattern=r"^[a-z]{2}$", examples=["en"])
+    languageTag: str | None = Field(default=None, examples=["en"])
+    languageName: str | None = Field(default=None, examples=["English"])
     forced: bool = Field(examples=[False])
     hi: bool = Field(examples=[False])
 

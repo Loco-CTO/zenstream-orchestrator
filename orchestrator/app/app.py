@@ -17,6 +17,7 @@ from api.zenstream.calendar_routes import router as calendar_router
 from api.zenstream.client_routes import media, prune_rate_limit_events
 from api.zenstream.client_routes import router as client_router
 from api.zenstream.documentation_routes import router as documentation_router
+from api.zenstream.integration_routes import router as integration_router
 from api.zenstream.library_routes import router as library_router
 from api.zenstream.lumi_routes import router as lumi_router
 from api.zenstream.notification_routes import router as notification_router
@@ -263,6 +264,7 @@ app.include_router(webhook_router)
 app.include_router(offline_router)
 app.include_router(bazarr_router)
 app.include_router(calendar_router)
+app.include_router(integration_router)
 app.include_router(notification_router)
 app.include_router(library_router)
 app.include_router(application_router)

@@ -5662,6 +5662,90 @@
         "title": "HealthResponse",
         "type": "object"
       },
+      "IntegrationConnectionTestRequest": {
+        "additionalProperties": true,
+        "properties": {
+          "address": {
+            "title": "Address",
+            "type": "string"
+          },
+          "apiKey": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Apikey",
+            "writeOnly": true
+          },
+          "apiVersion": {
+            "anyOf": [
+              {
+                "enum": [
+                  "v3",
+                  "v5"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Apiversion"
+          },
+          "baseUrl": {
+            "default": "",
+            "title": "Baseurl",
+            "type": "string"
+          },
+          "port": {
+            "maximum": 65535,
+            "minimum": 1,
+            "title": "Port",
+            "type": "integer"
+          },
+          "useSsl": {
+            "title": "Usessl",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "address",
+          "port",
+          "useSsl"
+        ],
+        "title": "IntegrationConnectionTestRequest",
+        "type": "object"
+      },
+      "IntegrationConnectionTestResponse": {
+        "additionalProperties": true,
+        "properties": {
+          "code": {
+            "title": "Code",
+            "type": "string"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          },
+          "ok": {
+            "title": "Ok",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "ok",
+          "code",
+          "message"
+        ],
+        "title": "IntegrationConnectionTestResponse",
+        "type": "object"
+      },
       "IntroOutroInspection": {
         "additionalProperties": true,
         "properties": {
@@ -18732,6 +18816,112 @@
           }
         ],
         "summary": "Retry a reserved failed preparation",
+        "tags": [
+          "Admin · Identity & Access"
+        ]
+      }
+    },
+    "/api/admin/integrations/{provider}/test": {
+      "post": {
+        "description": "Post /api/admin/integrations/{provider}/test. Administrator authentication is required; existing cookie and legacy-header clients remain supported. Method: `POST`; path: `/api/admin/integrations/{provider}/test`.",
+        "operationId": "post_api_admin_integrations_by_provider_test",
+        "parameters": [
+          {
+            "description": "Metadata provider identifier.",
+            "example": "tmdb",
+            "in": "path",
+            "name": "provider",
+            "required": true,
+            "schema": {
+              "enum": [
+                "tmdb",
+                "tvdb",
+                "musicbrainz",
+                "coverartarchive"
+              ],
+              "title": "Provider",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/IntegrationConnectionTestRequest"
+              }
+            }
+          },
+          "required": false
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IntegrationConnectionTestResponse"
+                }
+              }
+            },
+            "description": "The operation completed successfully."
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is malformed or contains an unsupported value."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Authentication is required or the supplied credential has expired."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The authenticated principal is not allowed to perform this operation."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The requested resource is not available to this principal."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The resource is in conflict or the supplied revision is stale."
+          }
+        },
+        "security": [
+          {
+            "AdminSessionCookie": []
+          }
+        ],
+        "summary": "Post /api/admin/integrations/{provider}/test",
         "tags": [
           "Admin · Identity & Access"
         ]

@@ -1531,6 +1531,21 @@ class CalendarFollowResponse(DocsModel):
     following: bool = Field(examples=[True])
 
 
+class IntegrationConnectionTestRequest(DocsModel):
+    address: str
+    port: int = Field(ge=1, le=65535)
+    baseUrl: str = ""
+    useSsl: bool
+    apiVersion: Literal["v3", "v5"] | None = None
+    apiKey: str | None = Field(default=None, json_schema_extra={"writeOnly": True})
+
+
+class IntegrationConnectionTestResponse(DocsModel):
+    ok: bool
+    code: str
+    message: str
+
+
 class BazarrSettings(DocsModel):
     enabled: bool | None = Field(default=None, examples=[True])
     url: str | None = Field(default=None, examples=["http://bazarr.example.invalid"])
@@ -2113,6 +2128,8 @@ DOC_MODELS: tuple[type[BaseModel], ...] = (
     CalendarSettingsUpdate,
     CalendarFollowRequest,
     CalendarFollowResponse,
+    IntegrationConnectionTestRequest,
+    IntegrationConnectionTestResponse,
     BazarrSettings,
     BazarrStatus,
     BazarrSearchRequest,
@@ -3263,6 +3280,10 @@ _REQUEST_MODELS: dict[tuple[str, str], type[BaseModel]] = {
     ("PUT", "/api/admin/bazarr/settings"): BazarrSettings,
     ("PATCH", "/api/calendar/events/{event_id}/follow"): CalendarFollowRequest,
     ("PUT", "/api/admin/calendar/settings"): CalendarSettingsUpdate,
+    (
+        "POST",
+        "/api/admin/integrations/{provider}/test",
+    ): IntegrationConnectionTestRequest,
     ("PATCH", "/api/notifications/{notification_id}"): NotificationPatchRequest,
     ("PUT", "/api/admin/metadata/languages"): MetadataLanguageSettingsResponse,
     ("PATCH", "/api/admin/metadata/artist-artwork"): ArtistArtworkSettingsPatch,
@@ -3564,6 +3585,10 @@ _RESPONSE_MODELS: dict[tuple[str, str], type[BaseModel]] = {
     ("PATCH", "/api/calendar/events/{event_id}/follow"): CalendarFollowResponse,
     ("GET", "/api/admin/calendar/settings"): CalendarSettings,
     ("PUT", "/api/admin/calendar/settings"): CalendarSettings,
+    (
+        "POST",
+        "/api/admin/integrations/{provider}/test",
+    ): IntegrationConnectionTestResponse,
     ("GET", "/api/notifications"): NotificationPage,
     ("PATCH", "/api/notifications/{notification_id}"): NotificationReadResponse,
     ("DELETE", "/api/notifications/{notification_id}"): NotificationDeleteResponse,

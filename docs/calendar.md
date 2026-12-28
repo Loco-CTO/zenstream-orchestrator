@@ -7,6 +7,7 @@ Calendar integration is owned by `orchestrator/app/calendar.py`, `orchestrator/a
 ## Provider and event rules
 
 - Sonarr and Radarr connections are mapped to libraries, and API keys are encrypted. Select Sonarr v3 or v5 explicitly; a sync calls only that version. Radarr remains on v3.
+- Use **Test connection** in the calendar or Bazarr settings to check the entered address and API key from the Orchestrator. The test reads the provider's status endpoint without saving changes. Leave the API key blank to use the saved key for the same address. Enter the key again when changing the address, port, base URL, or HTTPS setting.
 - Sonarr episodes need a usable episode or series TVDB identity. Treat a non-empty response without usable identities as an error so existing events remain available.
 - Normalize provider dates, timestamps, and IDs. Calculate public `hasFile` per user from grant-visible playable catalog media; do not trust provider flags for authorization.
 - After a successful library scan or watcher reconcile, relink that library's stored events before the scan becomes ready. A relink failure is logged and must not fail catalog admission.

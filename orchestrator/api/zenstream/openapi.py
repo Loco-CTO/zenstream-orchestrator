@@ -3292,7 +3292,10 @@ _REQUEST_MODELS: dict[tuple[str, str], type[BaseModel]] = {
     ("PUT", "/api/admin/bazarr/settings"): BazarrSettings,
     ("PATCH", "/api/calendar/events/{event_id}/follow"): CalendarFollowRequest,
     ("PUT", "/api/admin/calendar/settings"): CalendarSettingsUpdate,
-    ("POST", "/api/admin/integrations/{provider}/test"): IntegrationConnectionTestRequest,
+    (
+        "POST",
+        "/api/admin/integrations/{provider}/test",
+    ): IntegrationConnectionTestRequest,
     ("PATCH", "/api/notifications/{notification_id}"): NotificationPatchRequest,
     ("PUT", "/api/admin/metadata/languages"): MetadataLanguageSettingsResponse,
     ("PATCH", "/api/admin/metadata/artist-artwork"): ArtistArtworkSettingsPatch,
@@ -3598,7 +3601,10 @@ _RESPONSE_MODELS: dict[tuple[str, str], type[BaseModel]] = {
     ("PATCH", "/api/calendar/events/{event_id}/follow"): CalendarFollowResponse,
     ("GET", "/api/admin/calendar/settings"): CalendarSettings,
     ("PUT", "/api/admin/calendar/settings"): CalendarSettings,
-    ("POST", "/api/admin/integrations/{provider}/test"): IntegrationConnectionTestResponse,
+    (
+        "POST",
+        "/api/admin/integrations/{provider}/test",
+    ): IntegrationConnectionTestResponse,
     ("GET", "/api/notifications"): NotificationPage,
     ("PATCH", "/api/notifications/{notification_id}"): NotificationReadResponse,
     ("DELETE", "/api/notifications/{notification_id}"): NotificationDeleteResponse,

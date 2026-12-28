@@ -14,10 +14,10 @@ from api.zenstream.application_routes import (
 )
 from api.zenstream.bazarr_routes import router as bazarr_router
 from api.zenstream.calendar_routes import router as calendar_router
-from api.zenstream.integration_routes import router as integration_router
 from api.zenstream.client_routes import media, prune_rate_limit_events
 from api.zenstream.client_routes import router as client_router
 from api.zenstream.documentation_routes import router as documentation_router
+from api.zenstream.integration_routes import router as integration_router
 from api.zenstream.library_routes import router as library_router
 from api.zenstream.lumi_routes import router as lumi_router
 from api.zenstream.notification_routes import router as notification_router

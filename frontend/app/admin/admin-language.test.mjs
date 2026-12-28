@@ -60,3 +60,23 @@ test("missing and empty translations fall back to English", () => {
 	assert.equal(translateAdminText("ja", "Unknown", dictionary), "Unknown");
 	assert.equal(translateAdminText("en", "Save", dictionary), "Save");
 });
+
+test("translated notifications preserve names and counts", () => {
+	const dictionary = {
+		"Scan queued for {name}.": "{name} をキューに追加しました。",
+		"Count: {count}.": "件数 {count}。",
+	};
+	assert.equal(
+		translateAdminText("ja", "Scan queued for A$&.", dictionary),
+		"A$& をキューに追加しました。",
+	);
+	assert.equal(translateAdminText("ja", "Count: 12.", dictionary), "件数 12。");
+	assert.equal(
+		translateAdminText("ja", "Count: unknown.", dictionary),
+		"Count: unknown.",
+	);
+	assert.equal(
+		translateAdminText("en", "Scan queued for A.", dictionary),
+		"Scan queued for A.",
+	);
+});

@@ -964,7 +964,7 @@ function EntityDetailView({
 			{refreshMessage && (
 				<div className="dashboard-alert material-alert mt-5" role="status">
 					<IconRefresh size={18} />
-					{refreshMessage}
+					{tr(refreshMessage)}
 				</div>
 			)}
 			{error && (

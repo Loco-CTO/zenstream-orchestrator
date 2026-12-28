@@ -11362,7 +11362,6 @@
           "disabled": true,
           "id": "fixture-id",
           "is_root": true,
-          "legacy_imported": true,
           "username": "fixture-user"
         },
         "contentType": "application/json",

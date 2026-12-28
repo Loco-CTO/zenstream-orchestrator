@@ -11,7 +11,6 @@ export type Session = {
 	username: string;
 	isRoot?: boolean;
 	userId?: string;
-	legacyImported?: boolean;
 };
 
 export function readSession(): Session | null {
@@ -24,7 +23,6 @@ export function readSession(): Session | null {
 		return {
 			username: value.username,
 			isRoot: value.isRoot === true,
-			legacyImported: value.legacyImported === true,
 			userId: typeof value.userId === "string" ? value.userId : undefined,
 		};
 	} catch {

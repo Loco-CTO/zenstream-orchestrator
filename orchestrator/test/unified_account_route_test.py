@@ -517,26 +517,29 @@ class UnifiedAccountRouteTest(unittest.TestCase):
         self.assertEqual(new_login.status_code, 200, new_login.text)
         self.assertEqual(self.client.get("/api/admin/profile").status_code, 200)
 
-    def test_legacy_alias_requires_explicit_administrator_sign_in(self):
-        self.db.execute(
-            "INSERT INTO legacy_admin_identities(username,user_id,requires_password_reset) "
-            "VALUES(?,?,0)",
-            ("viewer", self.ids["owner"]),
-        )
-        self.login("viewer")
-        self.assertEqual(self.client.get("/api/admin/profile").status_code, 403)
-        denied = self.client.post(
+    def test_administrator_login_uses_only_current_account_credentials(self):
+        response = self.client.post(
             "/api/admin/login", json={"username": "viewer", "password": PASSWORD}
         )
-        self.assertEqual(denied.status_code, 403)
-        migrated = self.client.post(
+        self.assertEqual(response.status_code, 403)
+        response = self.client.post(
             "/api/admin/login",
             json={"username": "viewer", "password": PASSWORD, "legacyUsername": True},
         )
-        self.assertEqual(migrated.status_code, 202, migrated.text)
-        self.assertEqual(migrated.json()["username"], "owner")
+        self.assertEqual(response.status_code, 400)
+        response = self.client.post(
+            "/api/admin/login", json={"username": "owner", "password": PASSWORD}
+        )
+        self.assertEqual(response.status_code, 202, response.text)
+        self.assertEqual(response.json()["username"], "owner")
+        self.assertNotIn(
+            "legacy_imported", self.client.get("/api/admin/profile").json()
+        )
         self.assertEqual(
-            self.client.get("/api/auth/me").json()["user"]["id"], self.ids["owner"]
+            self.db.execute(
+                "SELECT name FROM sqlite_master WHERE name='legacy_admin_identities'"
+            ),
+            [],
         )
 
     def test_admin_mutation_requires_cookie_origin_and_valid_target_role(self):

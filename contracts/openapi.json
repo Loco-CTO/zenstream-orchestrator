@@ -761,12 +761,6 @@
             ],
             "title": "Deviceid"
           },
-          "legacyUsername": {
-            "default": false,
-            "description": "Use an administrator name from before the account upgrade.",
-            "title": "Legacyusername",
-            "type": "boolean"
-          },
           "password": {
             "default": "",
             "description": "Account password. Never log or persist this value.",
@@ -1056,21 +1050,6 @@
               false
             ],
             "title": "Is Root"
-          },
-          "legacy_imported": {
-            "anyOf": [
-              {
-                "type": "boolean"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "default": null,
-            "examples": [
-              false
-            ],
-            "title": "Legacy Imported"
           },
           "username": {
             "anyOf": [
@@ -9341,134 +9320,6 @@
           "stageId"
         ],
         "title": "NativeRecoveryStatus",
-        "type": "object"
-      },
-      "NativeStageRequest": {
-        "additionalProperties": false,
-        "properties": {
-          "acknowledgedOperationId": {
-            "anyOf": [
-              {
-                "format": "uuid",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Acknowledgedoperationid"
-          },
-          "collisions": {
-            "additionalProperties": {
-              "enum": [
-                "keep-source",
-                "keep-destination"
-              ],
-              "type": "string"
-            },
-            "maxProperties": 1000,
-            "propertyNames": {
-              "maxLength": 200,
-              "minLength": 1
-            },
-            "title": "Collisions",
-            "type": "object"
-          },
-          "deviceId": {
-            "maxLength": 200,
-            "minLength": 1,
-            "title": "Deviceid",
-            "type": "string"
-          },
-          "inventoryDigest": {
-            "examples": [
-              "0000000000000000000000000000000000000000000000000000000000000000"
-            ],
-            "pattern": "^[a-f0-9]{64}$",
-            "title": "Inventorydigest",
-            "type": "string"
-          },
-          "sequence": {
-            "maximum": 9223372036854775807,
-            "minimum": 0,
-            "title": "Sequence",
-            "type": "integer"
-          },
-          "serverInstanceId": {
-            "maxLength": 200,
-            "minLength": 1,
-            "title": "Serverinstanceid",
-            "type": "string"
-          },
-          "stageId": {
-            "format": "uuid",
-            "title": "Stageid",
-            "type": "string"
-          },
-          "stageSecret": {
-            "examples": [
-              "0000000000000000000000000000000000000000000000000000000000000000"
-            ],
-            "pattern": "^[a-f0-9]{64}$",
-            "title": "Stagesecret",
-            "type": "string"
-          },
-          "syncDeviceId": {
-            "maxLength": 200,
-            "minLength": 1,
-            "title": "Syncdeviceid",
-            "type": "string"
-          },
-          "version": {
-            "const": 1,
-            "title": "Version",
-            "type": "integer"
-          }
-        },
-        "required": [
-          "version",
-          "serverInstanceId",
-          "deviceId",
-          "stageId",
-          "stageSecret",
-          "syncDeviceId",
-          "sequence",
-          "acknowledgedOperationId",
-          "inventoryDigest",
-          "collisions"
-        ],
-        "title": "NativeStageRequest",
-        "type": "object"
-      },
-      "NativeStageResponse": {
-        "properties": {
-          "expiresAt": {
-            "title": "Expiresat",
-            "type": "string"
-          },
-          "stageId": {
-            "format": "uuid",
-            "title": "Stageid",
-            "type": "string"
-          },
-          "state": {
-            "const": "staged",
-            "title": "State",
-            "type": "string"
-          },
-          "version": {
-            "const": 1,
-            "title": "Version",
-            "type": "integer"
-          }
-        },
-        "required": [
-          "version",
-          "state",
-          "stageId",
-          "expiresAt"
-        ],
-        "title": "NativeStageResponse",
         "type": "object"
       },
       "Notification": {
@@ -23030,18 +22881,6 @@
               ],
               "title": "Password",
               "writeOnly": true
-            }
-          },
-          {
-            "description": "Legacy-Username value supplied in the header component.",
-            "example": false,
-            "in": "header",
-            "name": "Legacy-Username",
-            "required": false,
-            "schema": {
-              "default": false,
-              "title": "Legacy-Username",
-              "type": "boolean"
             }
           }
         ],

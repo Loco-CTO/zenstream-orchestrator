@@ -156,3 +156,8 @@ POST /api/admin/accounts/consolidation-preparations api path removed without dep
 POST /api/admin/accounts/consolidation-preparations/{operation_id}/cancel api path removed without deprecation
 POST /api/admin/accounts/consolidation-preview api path removed without deprecation
 POST /api/admin/accounts/transfer-legacy-role api path removed without deprecation
+
+Administrator sign-in now accepts only current usernames. The legacy alias parameter is intentionally removed to prevent alternate privileged identities.
+
+POST /api/admin/login deleted the `header` request parameter `legacy-username`
+POST /api/admin/login removed the request property `legacyUsername`

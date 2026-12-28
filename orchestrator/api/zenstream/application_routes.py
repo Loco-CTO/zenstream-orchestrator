@@ -25,7 +25,7 @@ from app.jobs import AnalysisMaintenanceTimeout, scheduler
 from app.logging_config import get_logger
 from app.models import Invite
 from app.models.account import Account
-from app.models.admin import ADMIN_SESSION_COOKIE, LEGACY_ADMIN_SESSION_COOKIE, Admin
+from app.models.admin import Admin
 from app.models.playback_settings import PlaybackSettings
 from app.models.playback_viewer import PlaybackViewerStore
 from app.models.syncplay import (
@@ -918,7 +918,6 @@ async def admin_login(
     request: Request,
     Username: str | None = Header(None),
     Password: str | None = Header(None),
-    Legacy_Username: bool = Header(False),
 ):
     if not administrator_origin_allowed(request):
         raise HTTPException(403, "Cross-site administrator request rejected.")
@@ -927,16 +926,16 @@ async def admin_login(
     else:
         data = await _bounded_json_object(request)
         username, password = _user_headers(data.get("username"), data.get("password"))
-        Legacy_Username = data.get("legacyUsername") is True
+        if set(data) - {"username", "password"}:
+            raise HTTPException(400, "Unexpected sign-in fields.")
     _enforce_rate_limit(request, "administrator-login", 30)
-    return await _admin_session(request, username, password, 202, Legacy_Username)
+    return await _admin_session(request, username, password, 202)
 
 
-async def _admin_session(request, username, password, status, legacy_username=False):
+async def _admin_session(request, username, password, status):
     authenticated = await run_auth(
         Admin(username).login_session,
         password,
-        legacy_username=legacy_username,
         ip_address=_client_address(request),
         browser=True,
     )
@@ -949,17 +948,7 @@ async def _admin_session(request, username, password, status, legacy_username=Fa
         headers={"Cache-Control": "no-store"},
     )
     _set_browser_session_cookies(response, request, session)
-    _expire_legacy_admin_cookies(response)
     return response
-
-
-def _expire_legacy_admin_cookies(response):
-    response.delete_cookie(
-        ADMIN_SESSION_COOKIE, secure=True, httponly=True, samesite="strict", path="/"
-    )
-    response.delete_cookie(
-        LEGACY_ADMIN_SESSION_COOKIE, httponly=True, samesite="strict", path="/"
-    )
 
 
 @router.post("/api/admin/logout", status_code=204)
@@ -972,7 +961,6 @@ async def admin_logout(
     await run_control(Account().revoke, token)
     response = Response(status_code=204)
     _clear_browser_session_cookies(response, request)
-    _expire_legacy_admin_cookies(response)
     return response
 
 

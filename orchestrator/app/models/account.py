@@ -10,10 +10,6 @@ import uuid
 from datetime import datetime, timedelta, timezone
 from typing import ClassVar
 
-from app.account_consolidation_scope import (
-    require_current_preparation,
-    server_scope_digest,
-)
 from app.config import Config
 from app.models.metadata import _fernet
 from app.passwords import password_hash_is_supported, password_hasher, verify_password
@@ -936,10 +932,6 @@ class Account:
             )
             if cursor.rowcount != 1:
                 raise KeyError("User not found.")
-            cursor.execute(
-                "UPDATE legacy_admin_identities SET requires_password_reset=0 WHERE user_id=?",
-                (user_id,),
-            )
             self.revoke_user(user_id)
         return self.public(self._row(user_id=user_id, read_only=True))
 
@@ -1014,17 +1006,9 @@ class Account:
                 raise ValueError(
                     "This account was retired by a completed consolidation."
                 )
-            if (
-                not disabled
-                and cursor.execute(
-                    "SELECT 1 FROM legacy_admin_identities WHERE user_id=? AND requires_password_reset=1",
-                    (user_id,),
-                ).fetchone()
-            ):
-                raise ValueError("Reset this account's password before enabling it.")
             if not disabled:
                 credential = cursor.execute(
-                    "SELECT password,password_scheme FROM users WHERE id=? AND role='root'",
+                    "SELECT password,password_scheme FROM users WHERE id=?",
                     (user_id,),
                 ).fetchone()
                 if credential and not password_hash_is_supported(*credential):
@@ -1147,114 +1131,6 @@ class Account:
             raise PermissionError("Administrator session is no longer valid.")
         return row[0]
 
-    def preview_legacy_consolidation(
-        self,
-        actor_id: str,
-        current_password: str,
-        target_username: str,
-        target_password: str,
-        session_token: str,
-    ) -> dict:
-        """Preview server-owned records without authorizing a transfer."""
-        proof = self._management_proof(actor_id, current_password)
-        target = self._row(username=target_username, read_only=True)
-        if (
-            not target
-            or target[0] == actor_id
-            or target[4]
-            or not target_password.strip()
-            or not verify_password(target[2], target[3], target_password)
-        ):
-            raise PermissionError("Could not verify the destination account.")
-        if proof is None:
-            raise PermissionError("Reauthentication is required.")
-        tables = {
-            "libraryGrants": "SELECT COUNT(*) FROM user_library_access WHERE user_id=?",
-            "itemState": "SELECT COUNT(*) FROM user_item_state WHERE user_id=?",
-            "playEvents": "SELECT COUNT(*) FROM user_play_events WHERE user_id=?",
-            "playlists": "SELECT COUNT(*) FROM user_playlists WHERE user_id=?",
-            "follows": "SELECT COUNT(*) FROM user_follow_targets WHERE user_id=?",
-            "devices": "SELECT COUNT(*) FROM user_devices WHERE user_id=?",
-            "offlineSelections": "SELECT COUNT(*) FROM offline_selections WHERE user_id=?",
-            "assetReservations": "SELECT COUNT(*) FROM offline_asset_reservations WHERE user_id=?",
-            "syncDevices": "SELECT COUNT(*) FROM account_sync_devices WHERE user_id=?",
-            "syncFields": "SELECT COUNT(*) FROM account_sync_fields WHERE user_id=?",
-            "sessions": "SELECT COUNT(*) FROM user_sessions WHERE user_id=?",
-            "preferences": "SELECT COUNT(*) FROM account_preferences WHERE user_id=?",
-            "avatars": "SELECT COUNT(*) FROM user_avatars WHERE user_id=?",
-            "notifications": "SELECT COUNT(*) FROM notifications WHERE user_id=?",
-        }
-        with self.db.transaction() as cursor:
-            self._require_consolidation_session(cursor, actor_id, session_token)
-            if self._authorize_management(cursor, actor_id, actor_id, proof) != "root":
-                raise PermissionError("Root administrator access is required.")
-            if not cursor.execute(
-                "SELECT 1 FROM legacy_admin_identities WHERE user_id=?", (actor_id,)
-            ).fetchone():
-                raise ValueError("Only an imported administrator can use this preview.")
-            current = cursor.execute(
-                "SELECT username,password,password_scheme,disabled,role FROM users WHERE id=?",
-                (target[0],),
-            ).fetchone()
-            if not current or current != (target[1], target[2], target[3], 0, "member"):
-                raise PermissionError("Could not verify the destination account.")
-            source = cursor.execute(
-                "SELECT username FROM users WHERE id=?", (actor_id,)
-            ).fetchone()
-            counts = {}
-            for name, query in tables.items():
-                counts[name] = {
-                    "source": cursor.execute(query, (actor_id,)).fetchone()[0],
-                    "destination": cursor.execute(query, (target[0],)).fetchone()[0],
-                }
-            overlaps = {
-                "itemState": cursor.execute(
-                    "SELECT COUNT(*) FROM user_item_state s JOIN user_item_state d ON d.entity_id=s.entity_id WHERE s.user_id=? AND d.user_id=?",
-                    (actor_id, target[0]),
-                ).fetchone()[0],
-                "deviceKeys": cursor.execute(
-                    "SELECT COUNT(*) FROM user_devices s JOIN user_devices d ON d.device_key=s.device_key WHERE s.user_id=? AND d.user_id=?",
-                    (actor_id, target[0]),
-                ).fetchone()[0],
-                "libraryGrants": cursor.execute(
-                    "SELECT COUNT(*) FROM user_library_access s JOIN user_library_access d ON d.library_id=s.library_id WHERE s.user_id=? AND d.user_id=?",
-                    (actor_id, target[0]),
-                ).fetchone()[0],
-                "preferences": int(
-                    bool(
-                        counts["preferences"]["source"]
-                        and counts["preferences"]["destination"]
-                    )
-                ),
-                "avatars": int(
-                    bool(
-                        counts["avatars"]["source"] and counts["avatars"]["destination"]
-                    )
-                ),
-            }
-            source_only_library_ids = [
-                row[0]
-                for row in cursor.execute(
-                    "SELECT s.library_id FROM user_library_access s "
-                    "WHERE s.user_id=? AND NOT EXISTS "
-                    "(SELECT 1 FROM user_library_access d WHERE d.user_id=? AND d.library_id=s.library_id) "
-                    "ORDER BY s.library_id",
-                    (actor_id, target[0]),
-                ).fetchall()
-            ]
-        return {
-            "version": 1,
-            "transferAvailable": False,
-            "source": {"id": actor_id, "username": source[0]},
-            "destination": {"id": target[0], "username": target[1]},
-            "serverRecords": counts,
-            "serverRecordsComplete": False,
-            "overlaps": overlaps,
-            "sourceOnlyLibraryIds": source_only_library_ids,
-            "currentRoles": {"source": "root", "destination": "member"},
-            "deviceLocalData": "unknown",
-        }
-
     @staticmethod
     def _consolidation_preparation(row: tuple) -> dict:
         (
@@ -1286,102 +1162,6 @@ class Account:
             "clientAction": "none",
         }
 
-    def prepare_legacy_consolidation(
-        self,
-        actor_id: str,
-        current_password: str,
-        target_username: str,
-        target_password: str,
-        request_id: str,
-        session_token: str,
-    ) -> dict:
-        try:
-            request_id = str(uuid.UUID(request_id))
-        except (ValueError, TypeError, AttributeError) as error:
-            raise ValueError("A valid request ID is required.") from error
-        proof = self._management_proof(actor_id, current_password)
-        target = self._row(username=target_username, read_only=True)
-        if (
-            not target
-            or target[0] == actor_id
-            or target[4]
-            or not target_password.strip()
-            or not verify_password(target[2], target[3], target_password)
-        ):
-            raise PermissionError("Could not verify the destination account.")
-        if proof is None:
-            raise PermissionError("Reauthentication is required.")
-        with self.db.transaction() as cursor:
-            self._require_consolidation_session(cursor, actor_id, session_token)
-            if self._authorize_management(cursor, actor_id, actor_id, proof) != "root":
-                raise PermissionError("Root administrator access is required.")
-            if not cursor.execute(
-                "SELECT 1 FROM legacy_admin_identities WHERE user_id=?", (actor_id,)
-            ).fetchone():
-                raise ValueError(
-                    "Only an imported administrator can prepare consolidation."
-                )
-            current = cursor.execute(
-                "SELECT username,password,password_scheme,disabled,role FROM users WHERE id=?",
-                (target[0],),
-            ).fetchone()
-            if not current or current != (target[1], target[2], target[3], 0, "member"):
-                raise PermissionError("Could not verify the destination account.")
-            server = cursor.execute(
-                "SELECT instance_id FROM offline_server WHERE id=1"
-            ).fetchone()
-            if not server or not server[0]:
-                raise ValueError("Server identity is unavailable.")
-            row = cursor.execute(
-                "SELECT id,request_id,server_id,source_id,destination_id,created_at,expires_at,cancelled_at "
-                "FROM account_consolidation_preparations WHERE request_id=?",
-                (request_id,),
-            ).fetchone()
-            if row:
-                if row[3] != actor_id or row[4] != target[0]:
-                    raise PermissionError("This request ID is unavailable.")
-                if row[2] != server[0]:
-                    raise ValueError(
-                        "Server identity changed; start a new preparation."
-                    )
-                return self._consolidation_preparation(row)
-            now = _iso()
-            active = cursor.execute(
-                "SELECT 1 FROM account_consolidation_preparations WHERE server_id=? AND cancelled_at IS NULL AND expires_at>? AND (source_id IN (?,?) OR destination_id IN (?,?)) LIMIT 1",
-                (server[0], now, actor_id, target[0], actor_id, target[0]),
-            ).fetchone()
-            if active:
-                raise ValueError("An account already has a pending preparation.")
-            row = (
-                str(uuid.uuid4()),
-                request_id,
-                server[0],
-                actor_id,
-                target[0],
-                now,
-                _iso(_now() + timedelta(hours=1)),
-                None,
-            )
-            cursor.execute(
-                "INSERT INTO account_consolidation_preparations(id,request_id,server_id,source_id,destination_id,created_at,expires_at,cancelled_at,server_scope_digest) VALUES(?,?,?,?,?,?,?,?,?)",
-                (*row, server_scope_digest(cursor, actor_id, target[0])),
-            )
-            for participant in (actor_id, target[0]):
-                epochs = cursor.execute(
-                    "SELECT history_epoch,privacy_epoch FROM account_sync_epochs WHERE user_id=?",
-                    (participant,),
-                ).fetchone() or (0, 0)
-                cursor.execute(
-                    "INSERT INTO account_consolidation_epoch_snapshots(preparation_id,participant_id,history_epoch,privacy_epoch) VALUES(?,?,?,?)",
-                    (row[0], participant, *epochs),
-                )
-                cursor.execute(
-                    "INSERT INTO account_consolidation_sync_snapshots(preparation_id,participant_id,device_id,sequence) "
-                    "SELECT ?,user_id,device_id,sequence FROM account_sync_devices WHERE user_id=?",
-                    (row[0], participant),
-                )
-            return self._consolidation_preparation(row)
-
     def list_consolidation_preparations(self, user_id: str, session_token: str) -> dict:
         """List inert preparations only to a current participant on this server."""
         with self.db.transaction() as cursor:
@@ -1396,7 +1176,6 @@ class Account:
                 "FROM account_consolidation_preparations p "
                 "JOIN users s ON s.id=p.source_id AND s.role='root' AND s.disabled=0 "
                 "JOIN users d ON d.id=p.destination_id AND d.role='member' AND d.disabled=0 "
-                "JOIN legacy_admin_identities l ON l.user_id=s.id "
                 "WHERE p.server_id=? AND (p.source_id=? OR p.destination_id=?) "
                 "ORDER BY p.created_at DESC LIMIT 25",
                 (server[0], user_id, user_id),
@@ -1407,66 +1186,3 @@ class Account:
                 del item["requestId"]
                 result.append(item)
         return {"version": 1, "preparations": result}
-
-    def observe_consolidation_preparation(
-        self, user_id: str, session_token: str, operation_id: str, protocol_version: int
-    ) -> dict:
-        """Record device observation only; this never authorizes a data move."""
-        if type(protocol_version) is not int or protocol_version != 1:
-            raise ValueError("Unsupported consolidation preparation version.")
-        with self.db.transaction() as cursor:
-            self._require_consolidation_session(cursor, user_id, session_token)
-            require_current_preparation(cursor, operation_id, user_id, _iso())
-            device = cursor.execute(
-                "SELECT d.id,d.device_key FROM user_sessions s JOIN user_devices d ON d.id=s.device_id AND d.user_id=s.user_id "
-                "WHERE s.user_id=? AND s.token_hash=?",
-                (user_id, _token_hash(session_token)),
-            ).fetchone()
-            if (
-                not device
-                or not device[1]
-                or str(device[1]).lower()
-                in {"legacy", "browser-ephemeral", "browser-server"}
-            ):
-                raise ValueError("A registered device is required.")
-            cursor.execute(
-                "INSERT INTO account_consolidation_observations(preparation_id,participant_id,device_id,observed_at) "
-                "VALUES(?,?,?,?) ON CONFLICT(preparation_id,participant_id,device_id) DO NOTHING",
-                (operation_id, user_id, device[0], _iso()),
-            )
-        return {
-            "version": 1,
-            "operationId": operation_id,
-            "observed": True,
-            "transferAvailable": False,
-            "clientAction": "none",
-        }
-
-    def cancel_legacy_consolidation(
-        self,
-        actor_id: str,
-        current_password: str,
-        operation_id: str,
-        session_token: str,
-    ) -> dict:
-        proof = self._management_proof(actor_id, current_password)
-        if proof is None:
-            raise PermissionError("Reauthentication is required.")
-        with self.db.transaction() as cursor:
-            self._require_consolidation_session(cursor, actor_id, session_token)
-            if self._authorize_management(cursor, actor_id, actor_id, proof) != "root":
-                raise PermissionError("Root administrator access is required.")
-            row = cursor.execute(
-                "SELECT id,request_id,server_id,source_id,destination_id,created_at,expires_at,cancelled_at FROM account_consolidation_preparations WHERE id=? AND source_id=?",
-                (operation_id, actor_id),
-            ).fetchone()
-            if not row:
-                raise KeyError("Preparation not found.")
-            if not row[7] and row[6] > _iso():
-                cancelled = _iso()
-                cursor.execute(
-                    "UPDATE account_consolidation_preparations SET cancelled_at=? WHERE id=? AND source_id=?",
-                    (cancelled, operation_id, actor_id),
-                )
-                row = (*row[:7], cancelled)
-            return self._consolidation_preparation(row)

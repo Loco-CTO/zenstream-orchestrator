@@ -7,9 +7,6 @@ from app.config import Config
 from app.models.account import Account
 from app.passwords import password_hasher
 
-ADMIN_SESSION_COOKIE = "__Host-zenstream-admin"
-LEGACY_ADMIN_SESSION_COOKIE = "zenstream-admin-session"
-
 
 class Admin:
     """Keep administrator-facing account operations on the shared users table."""
@@ -26,23 +23,12 @@ class Admin:
         self,
         password: str,
         *,
-        legacy_username: bool = False,
         supports_refresh: bool = True,
         ip_address: str | None = None,
         browser: bool = False,
     ) -> tuple[dict, dict] | None:
-        username = self.username
-        if legacy_username:
-            rows = self.accounts.db.read_execute(
-                "SELECT u.username FROM legacy_admin_identities old "
-                "JOIN users u ON u.id=old.user_id WHERE old.username=?",
-                (username,),
-            )
-            if not rows:
-                return None
-            username = rows[0][0]
         return self.accounts.login_session(
-            username,
+            self.username,
             password,
             device_metadata={"deviceId": "browser-server"} if browser else None,
             ip_address=ip_address,
@@ -73,20 +59,18 @@ class Admin:
 
     def profile(self) -> dict | None:
         rows = self.accounts.db.read_execute(
-            "SELECT id, username, role, disabled, EXISTS("
-            "SELECT 1 FROM legacy_admin_identities WHERE user_id=users.id"
-            ") FROM users WHERE username=? AND role IN ('admin','root')",
+            "SELECT id, username, role, disabled FROM users "
+            "WHERE username=? AND role IN ('admin','root')",
             (self.username,),
         )
         if not rows:
             return None
-        user_id, username, role, disabled, imported = rows[0]
+        user_id, username, role, disabled = rows[0]
         return {
             "id": user_id,
             "username": username,
             "is_root": role == "root",
             "disabled": bool(disabled),
-            "legacy_imported": bool(imported),
         }
 
     def list_accounts(self) -> list[dict]:

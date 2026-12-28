@@ -157,7 +157,6 @@ function AuthenticatedShell({ children }: { children: React.ReactNode }) {
 				username: profile.username,
 				isRoot: profile.is_root === true,
 				userId: profile.id,
-				legacyImported: profile.legacy_imported === true,
 			};
 			saveSession(identity);
 			setRoot(profile.is_root === true);

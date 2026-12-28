@@ -1,8 +1,10 @@
 # Subtitle service availability
 
 The subtitle status endpoint reports `available: true` only when the selected
-source has an explicit library mapping, a matching media record, and a recently
-successful authenticated connection check. Older servers may omit `available`;
+source has a matching media record and a recently successful authenticated
+connection check. The Bazarr root uses the library path override when supplied
+and otherwise uses the library's stored directory, as mapping sync does.
+Older servers may omit `available`;
 clients must treat an absent value as unavailable.
 
 The background check also re-reads the specific movie or episode and its

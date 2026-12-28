@@ -666,7 +666,7 @@ def _target(user_id: str, entity_id: str, source_id: str | None) -> BazarrTarget
     )
     bazarr_root = _effective_bazarr_root(
         mapping_rows[0][0] if mapping_rows else None,
-        None,
+        row[3],
     )
     target_path = mapped_path(bazarr_root, row[4]) if bazarr_root else None
     file_rows = db.execute(

@@ -25,6 +25,9 @@ from app.bazarr import (
     _search_candidates,
     mapped_path,
 )
+from app.bazarr import (
+    _target as resolve_subtitle_target,
+)
 from app.database import DatabaseHandler
 from fastapi import HTTPException
 
@@ -633,6 +636,32 @@ class BazarrMappingCacheTest(unittest.TestCase):
 
     def tearDown(self):
         self.db.close()
+
+    def test_source_target_uses_library_directory_when_override_is_absent(self):
+        _seed_movie_inventory(self.db)
+        self.db.execute("ALTER TABLE media_files ADD COLUMN language TEXT")
+        self.db.execute(
+            "CREATE TABLE media_sources(id TEXT, entity_id TEXT, media_file_id TEXT)"
+        )
+        self.db.execute(
+            "INSERT INTO media_sources VALUES('source', 'episode', 'media')"
+        )
+        self.db.execute(
+            "INSERT INTO media_sources VALUES('movie-source', 'movie', 'movie-media')"
+        )
+        self.db.execute("DELETE FROM bazarr_library_mappings")
+        with patch("app.bazarr.Catalog") as catalog:
+            catalog.return_value.db = self.db
+            catalog.return_value.require_entity.side_effect = [
+                (None, None, None, "episode"),
+                (None, None, None, "movie"),
+            ]
+            episode = resolve_subtitle_target("user", "episode", "source")
+            movie = resolve_subtitle_target("user", "movie", "movie-source")
+        self.assertEqual(episode.bazarr_root_path, "/media")
+        self.assertEqual(episode.target_path, "/media/Show/Season 1/Show - S01E02.mkv")
+        self.assertEqual(movie.bazarr_root_path, "/media")
+        self.assertEqual(movie.target_path, "/media/Film/Film.mkv")
 
     def _insert_mapping(self, *, size=100, modified_ns=200, fingerprint="fingerprint"):
         self.db.execute(

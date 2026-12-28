@@ -116,7 +116,10 @@ jobs:
           repository: Loco-CTO/zenstream-orchestrator
           ref: ${{ github.event.pull_request.head.sha || github.sha }}
           path: web/_contracts/zenstream-orchestrator
-          sparse-checkout: contracts/fixtures
+          sparse-checkout: |
+            .node-version
+            contracts/fixtures
+          sparse-checkout-cone-mode: false
 
       - name: Set up pnpm
         if: steps.web-contract-tests.outputs.ready == 'true'
@@ -128,7 +131,7 @@ jobs:
         if: steps.web-contract-tests.outputs.ready == 'true'
         uses: actions/setup-node@v7
         with:
-          node-version-file: .node-version
+          node-version-file: web/_contracts/zenstream-orchestrator/.node-version
           package-manager-cache: false
 
       - name: Install Web dependencies

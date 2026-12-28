@@ -24,6 +24,13 @@ Removing the configuration uses the existing Admin action and clears its
 mappings. Saving or removing configuration invalidates the cached check.
 Availability responses never include the service credentials or health payload.
 
+The Sync Bazarr mappings task reports a failed run when Bazarr inventory or
+episode requests leave any series or movies deferred. Its summary retains the
+mapping counts and the server log records the request failure. Check the Bazarr
+connection and retry the task after correcting the problem. Existing mappings
+for deferred records are preserved. A completed run can still have unmatched
+episodes when no exact media match exists.
+
 The upload form reads `GET /api/catalog/items/{entity_id}/bazarr/upload/options`
 with the selected `sourceId`. It requires upload permission and resolves the
 exact mapped movie or episode to its current Bazarr language profile. It returns

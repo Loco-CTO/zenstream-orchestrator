@@ -4361,6 +4361,8 @@ class BazarrSyncJob:
             should_terminate=should_terminate,
             progress=progress,
         )
+        deferred_series = int(result.get("deferred_series", 0) or 0)
+        deferred_movies = int(result.get("deferred_movies", 0) or 0)
         if result.get("skipped"):
             message = "Bazarr is not configured"
         else:
@@ -4370,19 +4372,21 @@ class BazarrSyncJob:
                 f"{result.get('series', 0)} series; "
                 f"{result.get('matched_movies', 0)}/{result.get('movies', 0)} movies"
             )
-            deferred = int(result.get("deferred_series", 0) or 0)
-            if deferred:
-                message += f"; deferred {deferred} series"
-            deferred_movies = int(result.get("deferred_movies", 0) or 0)
+            if deferred_series:
+                message += f"; deferred {deferred_series} series"
             if deferred_movies:
                 message += f"; deferred {deferred_movies} movies"
+        incomplete = bool(deferred_series or deferred_movies)
+        if incomplete:
+            message = f"Bazarr sync incomplete. {message}. Check the connection and retry."
         self.store.update_run(
             run_id,
-            state="completed",
+            state="failed" if incomplete else "completed",
             progress_current=1,
             progress_total=1,
             finished_at=now(),
             message=message,
+            error="Bazarr inventory or episode requests failed; see server logs." if incomplete else None,
         )
 
 

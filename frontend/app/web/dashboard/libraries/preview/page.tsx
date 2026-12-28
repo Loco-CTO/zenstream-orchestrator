@@ -246,7 +246,9 @@ function LibraryViewPage() {
 		},
 		[libraryId, locale, searchQuery],
 	);
-	loadRef.current = load;
+	useEffect(() => {
+		loadRef.current = load;
+	}, [load]);
 
 	useEffect(() => {
 		const current = readSession();

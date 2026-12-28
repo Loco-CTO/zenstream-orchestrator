@@ -39,6 +39,9 @@ jobs:
           python -m pip install --disable-pip-version-check
           -r requirements.txt -r requirements-contracts.txt
 
+      - name: Check Python dependency compatibility
+        run: python -m pip check
+
       - name: Check OpenAPI snapshot and fixtures
         run: |
           python orchestrator/scripts/export_openapi.py --check
@@ -125,13 +128,13 @@ jobs:
         if: steps.web-contract-tests.outputs.ready == 'true'
         uses: actions/setup-node@v7
         with:
-          node-version: 22
+          node-version-file: .node-version
           package-manager-cache: false
 
       - name: Install Web dependencies
         if: steps.web-contract-tests.outputs.ready == 'true'
         working-directory: web
-        run: pnpm install --frozen-lockfile
+        run: pnpm install --frozen-lockfile --strict-peer-dependencies
 
       - name: Run Web contract tests
         if: steps.web-contract-tests.outputs.ready == 'true'

@@ -87,7 +87,7 @@ if ((git -C $WebRoot rev-parse HEAD) -ne $webSha -or (git -C $WebRoot status --p
 }
 Push-Location $WebRoot
 try {
-    & pnpm.cmd install --frozen-lockfile
+    & pnpm.cmd install --frozen-lockfile --strict-peer-dependencies
     if ($LASTEXITCODE) { throw "Player dependencies failed" }
     $declarations = Join-Path $WebRoot "next-env.d.ts"
     $original = [IO.File]::ReadAllBytes($declarations)
@@ -99,7 +99,7 @@ try {
 Write-Host "Building the exported administrator dashboard..."
 Push-Location (Join-Path $projectRoot "frontend")
 try {
-    & npm.cmd ci --ignore-scripts --no-audit --no-fund
+    & npm.cmd ci --strict-peer-deps --ignore-scripts --no-audit --no-fund
     if ($LASTEXITCODE -ne 0) { throw "Dashboard dependency installation failed." }
     & npm.cmd run build
     if ($LASTEXITCODE -ne 0) { throw "Dashboard build failed." }
@@ -113,6 +113,8 @@ if (-not (Test-Path -LiteralPath $venvPython)) {
 }
 & $venvPython -m pip install --disable-pip-version-check -r (Join-Path $projectRoot "requirements.txt")
 if ($LASTEXITCODE -ne 0) { throw "Backend virtual-environment installation failed." }
+& $venvPython -m pip check
+if ($LASTEXITCODE -ne 0) { throw "Backend dependency compatibility check failed." }
 
 Write-Host "Staging backend source and its dedicated Python environment..."
 $resolvedDistRoot = [IO.Path]::GetFullPath((Join-Path $projectRoot "dist"))
@@ -155,7 +157,7 @@ Set-Content -LiteralPath (Join-Path $backendDist "runtime-version.txt") -Value $
 
 Push-Location (Join-Path $projectRoot "launcher")
 try {
-    & npm.cmd ci --no-audit --no-fund
+    & npm.cmd ci --strict-peer-deps --no-audit --no-fund
     if ($LASTEXITCODE -ne 0) { throw "Launcher dependency installation failed." }
     & npm.cmd test
     if ($LASTEXITCODE -ne 0) { throw "Launcher tests failed." }

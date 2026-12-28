@@ -61,17 +61,19 @@ jobs:
       - name: Set up Node.js
         uses: actions/setup-node@v7
         with:
-          node-version: 24
+          node-version-file: .node-version
           package-manager-cache: false
+      - name: Set up npm
+        run: npm install --global npm@11.8.0
       - name: Install dashboard dependencies
         working-directory: frontend
-        run: npm ci --ignore-scripts --no-audit --no-fund
+        run: npm ci --strict-peer-deps --ignore-scripts --no-audit --no-fund
       - name: Format dashboard files with Prettier
         working-directory: frontend
         run: npm run format
       - name: Install launcher dependencies
         working-directory: launcher
-        run: npm ci --ignore-scripts --no-audit --no-fund
+        run: npm ci --strict-peer-deps --ignore-scripts --no-audit --no-fund
       - name: Format launcher files
         working-directory: launcher
         run: npm run lint:fix

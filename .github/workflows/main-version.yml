@@ -25,8 +25,10 @@ jobs:
       - name: Set up Node.js
         uses: actions/setup-node@v7
         with:
-          node-version: 24
+          node-version-file: .node-version
           package-manager-cache: false
+      - name: Set up npm
+        run: npm install --global npm@11.8.0
       - name: Set up Ruff
         uses: astral-sh/ruff-action@v3
         with:
@@ -45,12 +47,12 @@ jobs:
             base=$(git rev-parse HEAD)
             (
               cd frontend
-              npm ci --ignore-scripts --no-audit --no-fund
+              npm ci --strict-peer-deps --ignore-scripts --no-audit --no-fund
               npm run format
             )
             (
               cd launcher
-              npm ci --ignore-scripts --no-audit --no-fund
+              npm ci --strict-peer-deps --ignore-scripts --no-audit --no-fund
               npm run lint:fix
             )
             ruff check --fix-only

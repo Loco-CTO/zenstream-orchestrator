@@ -79,6 +79,9 @@ jobs:
           python -m pip install --disable-pip-version-check
           -r requirements.txt -r requirements-contracts.txt coverage
 
+      - name: Check Python dependency compatibility
+        run: python -m pip check
+
       - name: Run Python tests with coverage
         run: |
           python -m coverage run --branch --source=orchestrator -m unittest discover -s orchestrator/test -p '*_test.py'
@@ -88,13 +91,29 @@ jobs:
       - name: Set up Node.js
         uses: actions/setup-node@v7
         with:
-          node-version: 24
+          node-version-file: .node-version
           cache: npm
           cache-dependency-path: launcher/package-lock.json
 
+      - name: Set up npm
+        run: npm install --global npm@11.8.0
+      - name: Check dashboard dependencies and production build
+        working-directory: frontend
+        run: |
+          npm ci --strict-peer-deps
+          npm run check:dependencies
+          npm run lint
+          npm run format:check
+          npm run typecheck
+          npm run build
+
       - name: Install launcher dependencies
         working-directory: launcher
-        run: npm ci --ignore-scripts --no-audit --no-fund
+        run: npm ci --strict-peer-deps --ignore-scripts --no-audit --no-fund
+
+      - name: Check launcher dependency compatibility
+        working-directory: launcher
+        run: npm run check:dependencies
 
       - name: Run launcher tests with coverage
         working-directory: launcher

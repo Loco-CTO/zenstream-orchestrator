@@ -1,0 +1,72 @@
+{
+	"app/web/dashboard/bazarr/page.tsx": {
+		"react-hooks/set-state-in-effect": {
+			"count": 1
+		}
+	},
+	"app/web/dashboard/calendar/page.tsx": {
+		"react-hooks/set-state-in-effect": {
+			"count": 1
+		}
+	},
+	"app/web/dashboard/components/integration-connection-test.tsx": {
+		"react-hooks/set-state-in-effect": {
+			"count": 1
+		}
+	},
+	"app/web/dashboard/devices/page.tsx": {
+		"react-hooks/set-state-in-effect": {
+			"count": 1
+		}
+	},
+	"app/web/dashboard/intro-outro/page.tsx": {
+		"react-hooks/set-state-in-effect": {
+			"count": 1
+		}
+	},
+	"app/web/dashboard/invites/page.tsx": {
+		"react-hooks/set-state-in-effect": {
+			"count": 1
+		}
+	},
+	"app/web/dashboard/jobs/job-detail.tsx": {
+		"react-hooks/set-state-in-effect": {
+			"count": 1
+		}
+	},
+	"app/web/dashboard/jobs/page.tsx": {
+		"react-hooks/set-state-in-effect": {
+			"count": 1
+		}
+	},
+	"app/web/dashboard/libraries/page.tsx": {
+		"react-hooks/set-state-in-effect": {
+			"count": 1
+		}
+	},
+	"app/web/dashboard/libraries/preview/page.tsx": {
+		"react-hooks/set-state-in-effect": {
+			"count": 9
+		}
+	},
+	"app/web/dashboard/lumi/page.tsx": {
+		"react-hooks/set-state-in-effect": {
+			"count": 1
+		}
+	},
+	"app/web/dashboard/metadata/page.tsx": {
+		"react-hooks/set-state-in-effect": {
+			"count": 1
+		}
+	},
+	"app/web/dashboard/playback/page.tsx": {
+		"react-hooks/set-state-in-effect": {
+			"count": 1
+		}
+	},
+	"app/web/dashboard/webhooks/page.tsx": {
+		"react-hooks/set-state-in-effect": {
+			"count": 1
+		}
+	}
+}

@@ -168,7 +168,7 @@ function ArtworkVariantStatusCard({
 							flexShrink: 0,
 						}}
 					>
-						{status ? stateLabel(status.state) : "loading"}
+						{status ? tr(stateLabel(status.state)) : "loading"}
 					</div>
 				</div>
 				<div style={{ marginTop: 16 }}>
@@ -639,7 +639,7 @@ export default function JobsPage() {
 								}))
 							}
 						/>
-						{option.label}
+						{tr(option.label)}
 					</label>
 				))}
 				<div style={{ display: "flex", justifyContent: "flex-end", gap: 8 }}>

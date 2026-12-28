@@ -424,7 +424,7 @@ export default function MetadataPage() {
 										className="rounded-xl border console-divider"
 									>
 										<summary className="flex cursor-pointer list-none items-center justify-between gap-3 px-4 py-4 text-sm font-semibold">
-											<span>{label}</span>
+											<span>{tr(label)}</span>
 											<label
 												className="flex items-center gap-2 text-xs font-normal console-muted"
 												onClick={(event) => event.stopPropagation()}
@@ -709,9 +709,10 @@ function NumberSetting({
 	value: number;
 	onChange: (value: number) => void;
 }) {
+	const tr = useAdminTranslation();
 	return (
 		<label className="text-xs">
-			<span className="font-semibold">{label}</span>
+			<span className="font-semibold">{tr(label)}</span>
 			<input
 				type="number"
 				value={value}

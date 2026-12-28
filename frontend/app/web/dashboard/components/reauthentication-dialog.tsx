@@ -49,7 +49,7 @@ export function ReauthenticationDialog({
 					}
 				}}
 			>
-				<p className="text-sm text-[var(--text-2)]">{description}</p>
+				<p className="text-sm text-[var(--text-2)]">{tr(description)}</p>
 				<label className="mt-4 block text-sm">
 					{tr("Your current password")}
 					<input

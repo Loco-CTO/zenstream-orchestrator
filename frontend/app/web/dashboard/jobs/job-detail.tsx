@@ -570,7 +570,7 @@ export default function JobDetailPage() {
 											}
 										/>
 										<span>
-											<span style={{ color: "#ddd" }}>{option.label}</span>
+											<span style={{ color: "#ddd" }}>{tr(option.label)}</span>
 											{option.description && (
 												<span style={{ display: "block", color: "#666", marginTop: 3 }}>
 													{option.description}
@@ -622,7 +622,7 @@ export default function JobDetailPage() {
 										}
 									/>
 									<span>
-										{option.label}
+										{tr(option.label)}
 										{option.description && (
 											<span style={{ display: "block", color: "#666", marginTop: 3 }}>
 												{option.description}
@@ -825,9 +825,9 @@ export default function JobDetailPage() {
 						}}
 					>
 						{selected.historyOnly
-							? stateLabel(selected.lastState)
+							? tr(stateLabel(selected.lastState))
 							: selected.triggers?.length
-								? stateLabel(selected.lastState)
+								? tr(stateLabel(selected.lastState))
 								: "paused"}
 					</span>
 				</div>

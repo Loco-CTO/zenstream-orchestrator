@@ -72,10 +72,13 @@ function NumberField({
 	minimum?: number;
 	maximum?: number;
 }) {
+	const tr = useAdminTranslation();
 	return (
 		<label className="block text-sm">
-			<span className="font-medium text-white">{label}</span>
-			<span className="mt-1 block text-xs leading-5 console-muted">{hint}</span>
+			<span className="font-medium text-white">{tr(label)}</span>
+			<span className="mt-1 block text-xs leading-5 console-muted">
+				{tr(hint)}
+			</span>
 			<input
 				className="mt-2 w-full rounded-lg border console-divider bg-black/20 px-3 py-2 text-sm"
 				type="number"
@@ -444,7 +447,7 @@ export default function IntroOutroPage() {
 					<div className="space-y-2 text-sm">
 						<p>
 							<span className="console-muted">{tr("Status:")} </span>
-							{task.triggers?.length ? stateLabel(task.lastState) : "paused"}
+							{task.triggers?.length ? tr(stateLabel(task.lastState)) : "paused"}
 						</p>
 						<p>
 							<span className="console-muted">{tr("Schedule:")} </span>

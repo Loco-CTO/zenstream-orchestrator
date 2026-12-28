@@ -265,9 +265,9 @@ export default function StoragePage() {
 											className="grid grid-cols-[minmax(0,1fr)_auto] items-start gap-x-3 py-3 text-sm"
 										>
 											<dt className="font-medium">
-												{label}
+												{tr(label)}
 												<span className="mt-1 block text-xs font-normal text-[var(--text-2)]">
-													{description}
+													{tr(description)}
 												</span>
 											</dt>
 											<dd className="text-right tabular-nums">

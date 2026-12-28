@@ -335,9 +335,12 @@ function DetailRow({
 	label: string;
 	value: React.ReactNode;
 }) {
+	const tr = useAdminTranslation();
 	return (
 		<div>
-			<div style={{ color: "#555", fontSize: 10, marginBottom: 4 }}>{label}</div>
+			<div style={{ color: "#555", fontSize: 10, marginBottom: 4 }}>
+				{tr(label)}
+			</div>
 			<div style={{ color: "#ddd", fontSize: 12, wordBreak: "break-word" }}>
 				{value || "—"}
 			</div>

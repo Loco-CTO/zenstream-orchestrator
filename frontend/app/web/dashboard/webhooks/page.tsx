@@ -213,7 +213,7 @@ export default function WebhooksPage() {
 								{groups.map(({ label, prefixes }) => (
 									<fieldset key={label} className="min-w-0">
 										<legend className="mb-1 text-xs font-semibold console-muted">
-											{label}
+											{tr(label)}
 										</legend>
 										{events
 											.filter(([key]) => prefixes.some((prefix) => key.startsWith(prefix)))

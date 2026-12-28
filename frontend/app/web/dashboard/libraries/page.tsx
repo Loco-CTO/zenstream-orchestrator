@@ -294,7 +294,7 @@ export default function LibrariesPage() {
 										{library.name}
 									</div>
 									<div style={{ fontSize: 11, color: "#555", marginTop: 2 }}>
-										{labels[library.type]} ·{" "}
+										{tr(labels[library.type])} ·{" "}
 										<span style={{ fontFamily: "var(--font-mono)", color: "#444" }}>
 											{library.directory || "derived collection"}
 										</span>

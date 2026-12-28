@@ -700,7 +700,7 @@ function EpisodeCard({
 				/>
 			</div>
 			<div className="min-w-0 flex-1 self-center p-4">
-				<p className="truncate text-sm font-semibold">{label}</p>
+				<p className="truncate text-sm font-semibold">{tr(label)}</p>
 				<p className="mt-2 text-xs material-muted">
 					S{item.seasonNumber ?? "—"}E{item.episodeNumber ?? "—"}
 				</p>

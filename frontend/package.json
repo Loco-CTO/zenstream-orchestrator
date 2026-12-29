@@ -14,7 +14,7 @@
 		"typecheck": "node ./node_modules/typescript/bin/tsc --noEmit --incremental false && node ./node_modules/typescript-7/bin/tsc --noEmit --incremental false"
 	},
 	"dependencies": {
-		"@fontsource/dm-mono": "^5.3.1",
+		"@fontsource/dm-mono": "^6.0.0",
 		"@fontsource/inter": "^6.0.0",
 		"@tabler/icons-react": "^3.62.0",
 		"cookies-next": "^6.2.0",

@@ -5,6 +5,7 @@ import imports from "eslint-plugin-import-x";
 import hooks from "eslint-plugin-react-hooks";
 import globals from "globals";
 import tseslint from "typescript-eslint";
+import reactRules from "./eslint/react-rules.mjs";
 
 const eslintConfig = [
 	{
@@ -32,6 +33,7 @@ const eslintConfig = [
 			"@eslint-react": react,
 			"jsx-a11y": jsxAccessibility,
 			import: imports,
+			"react-rules": reactRules,
 		},
 		rules: {
 			"@eslint-react/no-missing-key": "error",
@@ -46,6 +48,10 @@ const eslintConfig = [
 			"@eslint-react/dom-no-find-dom-node": "error",
 			"@eslint-react/dom-no-render-return-value": "error",
 			"@eslint-react/dom-no-dangerously-set-innerhtml-with-children": "error",
+			"react-rules/no-duplicate-props": "error",
+			"react-rules/no-undefined-components": "error",
+			"react-rules/no-unescaped-text": "error",
+			"react-rules/render-returns-value": "error",
 			"no-restricted-syntax": [
 				"error",
 				{

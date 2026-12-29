@@ -20,17 +20,19 @@ jobs:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
         with:
-          node-version: 24
+          node-version-file: .node-version
           package-manager-cache: false
+      - name: Set up npm
+        run: npm install --global npm@11.8.0
       - name: Install dashboard dependencies
         working-directory: frontend
-        run: npm ci --legacy-peer-deps --no-audit --no-fund
+        run: npm ci --strict-peer-deps --no-audit --no-fund
       - name: Test language preferences
         working-directory: frontend
         run: node --test app/admin/admin-language.test.mjs
       - name: Type-check dashboard
         working-directory: frontend
-        run: npm exec -- tsc --noEmit --incremental false
+        run: npm run typecheck
       - name: Build dashboard
         working-directory: frontend
         run: npm run build

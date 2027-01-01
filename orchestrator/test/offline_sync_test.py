@@ -1,3 +1,4 @@
+import sqlite3
 import time
 import unittest
 import uuid
@@ -201,6 +202,24 @@ class OfflinePlaybackSyncTest(unittest.TestCase):
         apply_online_catalog_state(self.catalog, "viewer", "movie", {"favorite": True})
         result = self.send(self.operation(kind="unfavorite"))[0]
         self.assertEqual(result["outcome"], "superseded")
+        self.assertTrue(self.catalog._state("viewer", "movie")["favorite"])
+
+    def test_online_state_rolls_back_if_sync_revision_cannot_be_written(self):
+        self.db.execute(
+            "CREATE TRIGGER reject_sync_revision BEFORE INSERT ON account_sync_fields "
+            "BEGIN SELECT RAISE(ABORT, 'revision write failed'); END"
+        )
+        with self.assertRaises(sqlite3.IntegrityError):
+            apply_online_catalog_state(
+                self.catalog, "viewer", "movie", {"favorite": True}
+            )
+        self.assertFalse(self.catalog._state("viewer", "movie")["favorite"])
+        self.assertEqual(
+            self.db.read_execute("SELECT count(*) FROM account_sync_fields")[0][0], 0
+        )
+
+        self.db.execute("DROP TRIGGER reject_sync_revision")
+        apply_online_catalog_state(self.catalog, "viewer", "movie", {"favorite": True})
         self.assertTrue(self.catalog._state("viewer", "movie")["favorite"])
 
     def test_online_watched_cannot_be_reversed_by_an_older_queued_change(self):

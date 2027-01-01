@@ -19,7 +19,7 @@
     "check:dependencies": "npm ls --all --parseable"
   },
   "dependencies": {
-    "@tabler/icons-react": "^3.62.0",
+    "@tabler/icons-react": "^3.63.0",
     "react": "^19.2.8",
     "react-dom": "^19.3.1"
   },

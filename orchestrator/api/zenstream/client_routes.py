@@ -13,7 +13,7 @@ from contextlib import suppress
 from pathlib import Path
 from typing import Annotated
 
-from app import deezer_artwork, licensed_artwork, utaite_artwork
+from app import account_sync, deezer_artwork, licensed_artwork, utaite_artwork
 from app.account_consolidation_devices import (
     NativeRecoveryRequest,
     recover_native_plan,
@@ -2085,7 +2085,13 @@ async def item_detail(
 async def update_item_state(entity_id: str, request: Request):
     account, _ = await _require_account(request)
     state = await request.json()
-    return await run_control(catalog.update_state, account["id"], entity_id, state)
+    return await run_control(
+        account_sync.apply_online_catalog_state,
+        catalog,
+        account["id"],
+        entity_id,
+        state,
+    )
 
 
 @router.patch("/api/catalog/items/{entity_id}/progress")
@@ -2093,7 +2099,12 @@ async def update_item_progress(entity_id: str, request: Request):
     account, _ = await _require_account(request)
     progress = await _bounded_json_object(request)
     return await run_control(
-        catalog.update_progress, account["id"], entity_id, progress
+        account_sync.apply_online_catalog_state,
+        catalog,
+        account["id"],
+        entity_id,
+        progress,
+        progress=True,
     )
 
 

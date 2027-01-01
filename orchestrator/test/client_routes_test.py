@@ -1145,7 +1145,7 @@ class ClientPreferenceRouteTest(unittest.TestCase):
 
         self.assertEqual(response, {"played": False})
         control.assert_awaited_once_with(
-            client_routes.apply_online_catalog_state,
+            client_routes.account_sync.apply_online_catalog_state,
             client_routes.catalog,
             "user-1",
             "item-1",

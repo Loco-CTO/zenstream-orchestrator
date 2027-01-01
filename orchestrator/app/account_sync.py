@@ -60,12 +60,17 @@ def apply_online_catalog_state(catalog, user_id, target_id, changes, *, progress
                 fields.add("favorite")
             if changes.get("following") is not None:
                 fields.add("following")
-            if any(key in changes for key in ("played", "positionSeconds", "durationSeconds")):
+            if any(
+                key in changes
+                for key in ("played", "positionSeconds", "durationSeconds")
+            ):
                 fields.add("playback")
             playback_targets = {target_id}
             if isinstance(changes.get("played"), bool):
                 if entity[3] in {"series", "season", "collection", "artist", "release"}:
-                    _, children, _ = catalog._relationship_graph_for_entity(user_id, target_id)
+                    _, children, _ = catalog._relationship_graph_for_entity(
+                        user_id, target_id
+                    )
                     playback_targets.update(catalog._walk_children(target_id, children))
             now = time.time_ns() // 1_000_000
             event_id = str(uuid.uuid4())
@@ -77,7 +82,9 @@ def apply_online_catalog_state(catalog, user_id, target_id, changes, *, progress
                 [
                     (user_id, target, field, now, event_id)
                     for field in fields
-                    for target in (playback_targets if field == "playback" else {target_id})
+                    for target in (
+                        playback_targets if field == "playback" else {target_id}
+                    )
                 ],
             )
     # Catalog writes defer track maintenance when called inside a transaction.

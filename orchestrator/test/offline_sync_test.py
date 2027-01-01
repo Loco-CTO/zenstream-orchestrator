@@ -211,7 +211,9 @@ class OfflinePlaybackSyncTest(unittest.TestCase):
 
     def test_newer_queued_change_can_follow_an_online_change(self):
         apply_online_catalog_state(self.catalog, "viewer", "movie", {"favorite": True})
-        result = self.send(self.operation(kind="unfavorite", activityMs=self.now + 20000))[0]
+        result = self.send(
+            self.operation(kind="unfavorite", activityMs=self.now + 20000)
+        )[0]
         self.assertEqual(result["outcome"], "applied")
         self.assertFalse(self.catalog._state("viewer", "movie")["favorite"])
 
@@ -227,7 +229,9 @@ class OfflinePlaybackSyncTest(unittest.TestCase):
     def test_aggregate_watched_stamps_descendants_but_favorite_does_not(self):
         with (
             patch.object(
-                self.catalog, "require_entity", return_value=("series", "library", None, "series")
+                self.catalog,
+                "require_entity",
+                return_value=("series", "library", None, "series"),
             ),
             patch.object(self.catalog, "update_state", return_value={}),
             patch.object(
@@ -236,16 +240,24 @@ class OfflinePlaybackSyncTest(unittest.TestCase):
                 return_value=({}, {"series": ["season"], "season": ["episode"]}, {}),
             ) as graph,
         ):
-            apply_online_catalog_state(self.catalog, "viewer", "series", {"favorite": True})
+            apply_online_catalog_state(
+                self.catalog, "viewer", "series", {"favorite": True}
+            )
             graph.assert_not_called()
             apply_online_catalog_state(
                 self.catalog, "viewer", "series", {"favorite": True, "played": True}
             )
-        fields = set(self.db.read_execute("SELECT target_id,field FROM account_sync_fields"))
+        fields = set(
+            self.db.read_execute("SELECT target_id,field FROM account_sync_fields")
+        )
         self.assertEqual(
             fields,
-            {("series", "favorite"), ("series", "playback"),
-             ("season", "playback"), ("episode", "playback")},
+            {
+                ("series", "favorite"),
+                ("series", "playback"),
+                ("season", "playback"),
+                ("episode", "playback"),
+            },
         )
 
     @patch("app.offline_sync.FollowService")

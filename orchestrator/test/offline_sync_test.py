@@ -3,7 +3,7 @@ import unittest
 import uuid
 from unittest.mock import MagicMock, patch
 
-from app.account_sync import clear_history_barrier
+from app.account_sync import apply_online_catalog_state, clear_history_barrier
 from app.catalog import Catalog
 from app.database import DatabaseHandler
 from app.offline_sync import AccountSyncRequest, AccountSyncService
@@ -195,6 +195,57 @@ class OfflinePlaybackSyncTest(unittest.TestCase):
         )
         self.assertEqual(
             self.send(self.operation(kind="unfavorite"))[0]["outcome"], "superseded"
+        )
+
+    def test_online_favorite_cannot_be_reversed_by_an_older_queued_change(self):
+        apply_online_catalog_state(self.catalog, "viewer", "movie", {"favorite": True})
+        result = self.send(self.operation(kind="unfavorite"))[0]
+        self.assertEqual(result["outcome"], "superseded")
+        self.assertTrue(self.catalog._state("viewer", "movie")["favorite"])
+
+    def test_online_watched_cannot_be_reversed_by_an_older_queued_change(self):
+        apply_online_catalog_state(self.catalog, "viewer", "movie", {"played": True})
+        result = self.send(self.operation(kind="unwatched"))[0]
+        self.assertEqual(result["outcome"], "superseded")
+        self.assertTrue(self.catalog._state("viewer", "movie")["played"])
+
+    def test_newer_queued_change_can_follow_an_online_change(self):
+        apply_online_catalog_state(self.catalog, "viewer", "movie", {"favorite": True})
+        result = self.send(self.operation(kind="unfavorite", activityMs=self.now + 20000))[0]
+        self.assertEqual(result["outcome"], "applied")
+        self.assertFalse(self.catalog._state("viewer", "movie")["favorite"])
+
+    def test_disabled_history_does_not_advance_progress_revision(self):
+        self.catalog._watch_history_enabled = lambda _user: False
+        apply_online_catalog_state(
+            self.catalog, "viewer", "movie", {"positionSeconds": 20}, progress=True
+        )
+        self.assertEqual(
+            self.db.read_execute("SELECT count(*) FROM account_sync_fields")[0][0], 0
+        )
+
+    def test_aggregate_watched_stamps_descendants_but_favorite_does_not(self):
+        with (
+            patch.object(
+                self.catalog, "require_entity", return_value=("series", "library", None, "series")
+            ),
+            patch.object(self.catalog, "update_state", return_value={}),
+            patch.object(
+                self.catalog,
+                "_relationship_graph_for_entity",
+                return_value=({}, {"series": ["season"], "season": ["episode"]}, {}),
+            ) as graph,
+        ):
+            apply_online_catalog_state(self.catalog, "viewer", "series", {"favorite": True})
+            graph.assert_not_called()
+            apply_online_catalog_state(
+                self.catalog, "viewer", "series", {"favorite": True, "played": True}
+            )
+        fields = set(self.db.read_execute("SELECT target_id,field FROM account_sync_fields"))
+        self.assertEqual(
+            fields,
+            {("series", "favorite"), ("series", "playback"),
+             ("season", "playback"), ("episode", "playback")},
         )
 
     @patch("app.offline_sync.FollowService")

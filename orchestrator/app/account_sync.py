@@ -67,9 +67,15 @@ def apply_online_catalog_state(catalog, user_id, target_id, changes, *, progress
                 fields.add("playback")
             playback_targets = {target_id}
             if isinstance(changes.get("played"), bool) and entity[3] in {
-                "series", "season", "collection", "artist", "release"
+                "series",
+                "season",
+                "collection",
+                "artist",
+                "release",
             }:
-                _, children, _ = catalog._relationship_graph_for_entity(user_id, target_id)
+                _, children, _ = catalog._relationship_graph_for_entity(
+                    user_id, target_id
+                )
                 playback_targets.update(catalog._walk_children(target_id, children))
             now = time.time_ns() // 1_000_000
             event_id = str(uuid.uuid4())
